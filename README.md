@@ -1,6 +1,6 @@
 # Daymark
 
-Daymark is an iPhone-first personal task planner. The initial Expo app stores a local workspace in SQLite. The hosted staging backend contains a Neon schema and account API foundation. Sync and attachments are still in development.
+Daymark is an iPhone-first personal task planner. The initial Expo app stores a local workspace in SQLite. The hosted staging backend contains a Neon schema and account API foundation. Task and note cloud sync is implemented for the staging rollout. See [Cloud sync setup and behavior](docs/cloud-sync.md). Media attachments are pending.
 
 ## Run locally
 

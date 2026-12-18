@@ -1,0 +1,95 @@
+export type Area = 'Work' | 'Study' | 'Personal'
+export type Task = {
+  id: string
+  title: string
+  area: Area
+  minutes: number
+  priority: number
+  workAt: number | null
+  dueAt: number | null
+  remindBefore?: number | null
+  doneAt: number | null
+  focusedSeconds: number
+  steps: { id: string; title: string; done: boolean }[]
+}
+export type Block = { id: string; title: string; start: number; end: number }
+export type Note = { id: string; title: string; body: string; updatedAt: number }
+export type Session = {
+  taskId: string
+  plannedSeconds: number
+  startedAt: number
+  deadline: number | null
+  pausedSeconds: number
+}
+export type ThemeMode = 'system' | 'light' | 'dark'
+export type Plan = {
+  tasks: Task[]
+  notes: Note[]
+  blocks: Block[]
+  session: Session | null
+  window: number
+  theme: ThemeMode
+  welcomed: boolean
+  hideTitles?: boolean
+  snoozes?: Record<string,number>
+}
+export const emptyPlan: Plan = {
+  tasks: [], notes: [], blocks: [], session: null, window: 30, theme: 'system', welcomed: false,
+}
+export const dayStart = (value: number) => new Date(value).setHours(0,0,0,0)
+export function addDays(value: number, count: number) {
+  const day = new Date(value)
+  return day.setDate(day.getDate() + count)
+}
+export const localDate = (value: number) => {
+  const date = new Date(value)
+  return [date.getFullYear(), date.getMonth()+1, date.getDate()].map((n) => String(n).padStart(2,'0')).join('-')
+}
+export const localTime = (value: number) => {
+  const date = new Date(value)
+  return [date.getHours(), date.getMinutes()].map((n) => String(n).padStart(2,'0')).join(':')
+}
+export function readLocalDateTime(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})\s([01]\d|2[0-3]):([0-5]\d)$/)
+  if (!match) return null
+  const [, year, month, day, hour, minute] = match.map(Number)
+  const date = new Date(year, month - 1, day, hour, minute)
+  return localDate(date.getTime()) + ' ' + localTime(date.getTime()) === value ? date.getTime() : null
+}
+export const remainingMinutes = (task: Task) => Math.max(1, task.minutes - Math.floor(task.focusedSeconds / 60))
+export function recommendations(plan: Plan, now: number) {
+  const activeBlock = plan.blocks.filter((block) => block.start <= now && block.end > now).sort((a,b) => b.end-a.end)[0]
+  const nextBlock = plan.blocks.filter((block) => block.start > now).sort((a,b) => a.start-b.start)[0]
+  const minutes = activeBlock ? 0 : Math.min(plan.window, nextBlock ? Math.floor((nextBlock.start-now)/60_000) : plan.window)
+  const ranked = plan.tasks.filter((task) => task.doneAt === null && remainingMinutes(task) <= minutes)
+    .sort((a,b) => {
+      const due = (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER)
+      return due || b.priority-a.priority || Number(b.focusedSeconds>0)-Number(a.focusedSeconds>0)
+        || remainingMinutes(b)-remainingMinutes(a) || (a.id < b.id ? -1 : 1)
+    })
+  return { minutes, ranked, activeBlock, nextBlock }
+}
+export function parseCapture(input: string, now: number) {
+  const duration = input.match(/\b(\d{1,4})[- ](?:minutes?|mins?)\b/i)
+  const tomorrow = /\btomorrow\b/i.test(input)
+  const time = input.match(/\bat\s+(\d{1,2})(?::([0-5]\d))?\s*(AM|PM)\b/i)
+  let workAt: number | null = null
+  if (time) {
+    const hour = Number(time[1])
+    if (hour >= 1 && hour <= 12) workAt = new Date(addDays(now, Number(tomorrow)))
+      .setHours(hour % 12 + (time[3].toUpperCase() === 'PM' ? 12 : 0), Number(time[2] ?? 0), 0, 0)
+  }
+  const minutes = duration ? Number(duration[1]) : null
+  const reminder = input.match(/\b(\d{1,4})[- ](?:minutes?|mins?)\s+(?:prior|before)\s+reminder\b/i)
+  return { workAt, minutes: minutes && minutes <= 1440 ? minutes : null, reminder: reminder ? Number(reminder[1]) : null }
+}
+export function remainingSeconds(session: Session, now: number) {
+  return session.deadline === null ? session.pausedSeconds : Math.min(session.plannedSeconds, Math.max(0, Math.ceil((session.deadline - now) / 1000)))
+}
+export function finishSession(plan: Plan, now: number, complete: boolean): Plan {
+  const session = plan.session
+  if (!session) return plan
+  const elapsed = session.plannedSeconds - remainingSeconds(session, now)
+  return { ...plan, session: null, tasks: plan.tasks.map((task) => task.id === session.taskId
+    ? { ...task, focusedSeconds: task.focusedSeconds + elapsed, doneAt: complete ? now : task.doneAt } : task) }
+}

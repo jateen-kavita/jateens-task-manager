@@ -1,20 +1,31 @@
-import { authenticate, normalizeUsername, refresh, signIn, validUsername } from './auth'
+import { authenticate, hash, normalizeUsername, refresh, signIn, validUsername } from './auth'
 import { database } from './database'
+import { applyMutation, bootstrap, pullChanges } from './sync'
+import { readMutation, sequence } from '../src/domain/sync'
 
 function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
 }
 
-async function body(request: Request) {
+async function body(request: Request, limit = 16_384) {
+  const length = request.headers.get('content-length')
+  if (length && Number(length) > limit*4) throw new RangeError('Body too large')
   const raw = await request.text()
-  if (raw.length > 16_384) throw new RangeError('Body too large')
+  if (raw.length > limit) throw new RangeError('Body too large')
   const parsed: unknown = JSON.parse(raw)
   return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
     ? parsed as Record<string, unknown> : {}
 }
 
+function queryNumber(value: string | null) {
+  if (value === null) return null
+  if (!/^(0|[1-9][0-9]{0,15})$/.test(value) || !sequence(Number(value))) throw new RangeError('Invalid cursor')
+  return Number(value)
+}
+
 export async function handle(request: Request, clientIp = 'local') {
-  const path = new URL(request.url).pathname.replace(/\/$/, '')
+  const url = new URL(request.url)
+  const path = url.pathname.replace(/\/$/, '')
   try {
     if (path === '/v1/health' && request.method === 'GET') {
       const result = await database().query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
@@ -38,9 +49,14 @@ export async function handle(request: Request, clientIp = 'local') {
     }
     if (path === '/v1/auth/sign-out' && request.method === 'POST') {
       const session = await authenticate(request)
-      if (!session) return json({ error: 'Unauthorized' }, 401)
-      await database().query('UPDATE auth_sessions SET revoked_at=now() WHERE id=$1', [session.id])
-      return new Response(null, { status: 204 })
+      if (session) {
+        await database().query('UPDATE auth_sessions SET revoked_at=now() WHERE id=$1', [session.id])
+        return new Response(null,{status:204})
+      }
+      const { refreshToken }=await body(request)
+      if (typeof refreshToken!=='string' || !/^[\w-]{43}$/.test(refreshToken)) return json({error:'Unauthorized'},401)
+      await database().query('UPDATE auth_sessions SET revoked_at=now() WHERE refresh_hash=$1 AND revoked_at IS NULL',[hash(refreshToken)])
+      return new Response(null,{status:204})
     }
     if (path === '/v1/profile' && (request.method === 'GET' || request.method === 'PATCH')) {
       const session = await authenticate(request)
@@ -60,6 +76,25 @@ export async function handle(request: Request, clientIp = 'local') {
           WHERE owner_id=$1 AND revision=$3 RETURNING display_name,revision`,
         [session.owner_id,displayName.trim(),expectedRevision])
       return result.rows[0] ? json(result.rows[0]) : json({ error: 'Profile revision conflict' }, 409)
+    }
+    if (path.startsWith('/v1/sync/')) {
+      const session = await authenticate(request)
+      if (!session) return json({ error:'Unauthorized' },401)
+      if (path==='/v1/sync/bootstrap' && request.method==='GET') {
+        const page = await bootstrap(session.owner_id,queryNumber(url.searchParams.get('snapshot')),url.searchParams.get('after'))
+        return page ? json(page) : json({error:'Invalid snapshot cursor'},400)
+      }
+      if (path==='/v1/sync/changes' && request.method==='GET') {
+        const page = await pullChanges(session.owner_id,queryNumber(url.searchParams.get('cursor')) ?? 0)
+        return page ? json(page) : json({error:'Sync cursor expired',code:'reset_cursor'},409)
+      }
+      if (path==='/v1/sync/mutations' && request.method==='POST') {
+        const mutation = readMutation(await body(request,65_536))
+        if (!mutation) return json({error:'Invalid sync mutation'},400)
+        const result = await applyMutation(session.owner_id,mutation)
+        if (result==='operation-reused') return json({error:'Mutation ID already used for a different request'},409)
+        return json(result,result.status==='conflict' ? 409 : 200)
+      }
     }
     return json({ error: 'Not found' }, 404)
   } catch (error) {

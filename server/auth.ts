@@ -38,7 +38,7 @@ async function issueSession(client: PoolClient, ownerId: string, sessionId?: str
       `INSERT INTO auth_sessions (access_hash,refresh_hash,owner_id,access_expires_at,refresh_expires_at)
         VALUES ($1,$2,$3,now() + interval '15 minutes',now() + interval '30 days')`, [...parameters, ownerId])
   }
-  return { accessToken, refreshToken, expiresIn: 900 }
+  return { accountId:ownerId, accessToken, refreshToken, expiresIn:900 }
 }
 
 export async function signIn(username: string, password: string, clientIp: string) {
