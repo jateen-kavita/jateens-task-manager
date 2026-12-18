@@ -1,5 +1,19 @@
 {
   "extends": "expo/tsconfig.base",
-  "compilerOptions": { "strict": true, "noEmit": true, "allowImportingTsExtensions": true },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "server/**/*.ts", "netlify/**/*.ts", "tests/**/*.ts"]
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": [
+      "node",
+      "react"
+    ]
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "server/**/*.ts",
+    "netlify/**/*.ts",
+    "tests/**/*.ts"
+  ]
 }
