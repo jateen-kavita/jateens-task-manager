@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { URL } from 'node:url'
 import { readdir, readFile } from 'node:fs/promises'
 import { Pool } from '@neondatabase/serverless'
 import { hashPassword, normalizeUsername, validUsername } from './auth'

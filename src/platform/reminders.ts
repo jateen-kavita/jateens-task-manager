@@ -58,7 +58,7 @@ export function watchReminderActions(handler:(action:string,taskId:string)=>void
   const dispatch=(response:Notifications.NotificationResponse | null) => {
     if (!alive || !response) return
     const request=response.notification.request
-    const {scope,taskId}=request.content.data
+    const {scope,taskId}=request.content.data ?? {}
     const eventKey=request.identifier+':'+response.actionIdentifier
     if (scope!=='daymark-local' || typeof taskId!=='string' || seen.has(eventKey)) return
     seen.add(eventKey)
