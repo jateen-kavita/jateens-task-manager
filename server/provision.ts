@@ -49,9 +49,12 @@ try {
     }
     const passwordHash = await hashPassword(password)
     if (resetPassword) {
-      const updated = await client.query('UPDATE users SET password_hash=$2 WHERE username=$1 RETURNING id', [username,passwordHash])
-      if (!updated.rows[0]) throw new Error('The account does not exist')
-      await client.query('UPDATE auth_sessions SET revoked_at=now() WHERE owner_id=$1 AND revoked_at IS NULL', [updated.rows[0].id])
+      const found = await client.query('SELECT id FROM users WHERE username=$1', [username])
+      const owner = found.rows[0]?.id
+      if (!owner) throw new Error('The account does not exist')
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))', [owner])
+      await client.query('UPDATE users SET password_hash=$2 WHERE id=$1', [owner,passwordHash])
+      await client.query('UPDATE auth_sessions SET revoked_at=now() WHERE owner_id=$1 AND revoked_at IS NULL', [owner])
     } else {
       const existing = await client.query('SELECT 1 FROM users LIMIT 1')
       if (existing.rows.length) throw new Error('The owner account already exists')

@@ -57,7 +57,8 @@ export async function signIn(username: string, password: string, clientIp: strin
   const user = result.rows[0]
   if (!await passwordMatches(password, user?.password_hash)) return null
   return transaction(async (client) => {
-    const current = await client.query('SELECT password_hash FROM users WHERE id=$1 FOR UPDATE', [user.id])
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))', [user.id])
+    const current = await client.query('SELECT password_hash FROM users WHERE id=$1', [user.id])
     if (current.rows[0]?.password_hash !== user.password_hash) return null
     return issueSession(client, user.id)
   })
