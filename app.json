@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Daymark",
+    "slug": "daymark",
+    "scheme": "daymark",
+    "version": "0.1.0",
+    "platforms": [
+      "ios"
+    ],
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.jateenpatil.daymark",
+      "supportsTablet": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow Daymark to use Face ID to unlock your tasks and notes."
+        }
+      ],
+      "expo-secure-store",
+      "expo-notifications"
+    ]
+  }
+}

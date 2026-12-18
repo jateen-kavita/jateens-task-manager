@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+workspace="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+test -n "$workspace"
+scheme=Daymark
+xcodebuild -list -workspace "$workspace" -json > /tmp/daymark-xcode.json
+node -e 'const config=require("/tmp/daymark-xcode.json"); if (!config.workspace.schemes.includes("Daymark")) process.exit(1)'
+archive="$PWD/artifacts/Daymark.xcarchive"
+mkdir -p artifacts/Payload
+xcodebuild archive -workspace "$workspace" -scheme "$scheme" -sdk iphoneos \
+  -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
+app="$(find "$archive/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)"
+test -n "$app"
+plist="$app/Info.plist"
+read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
+test "$(read_plist CFBundleIdentifier)" = 'com.jateenpatil.daymark'
+test "$(read_plist NSFaceIDUsageDescription)" = 'Allow Daymark to use Face ID to unlock your tasks and notes.'
+exe="$(read_plist CFBundleExecutable)"
+test -n "$(read_plist MinimumOSVersion)"
+lipo -verify_arch arm64 "$app/$exe"
+xcrun vtool -show-build "$app/$exe" | grep -E 'platform +IOS$'
+test -s "$app/main.jsbundle"
+test -z "$(find "$app" -name '*.appex' -print -quit)"
+ditto "$app" artifacts/Payload/Daymark.app
+(
+  cd artifacts
+  ditto -c -k --keepParent Payload Daymark.ipa
+  unzip -tq Daymark.ipa
+  test "$(unzip -Z1 Daymark.ipa | grep -Ec '^Payload/[^/]+\.app/Info\.plist$')" = '1'
+  shasum -a 256 Daymark.ipa > Daymark.ipa.sha256
+  {
+    printf 'Commit: %s\nEnvironment: %s\nVersion: %s\nMinimum iOS: %s\n' "${GITHUB_SHA:-local}" "$DAYMARK_ENVIRONMENT" "$(read_plist CFBundleShortVersionString)" "$(read_plist MinimumOSVersion)"
+    xcodebuild -version
+  } > build-info.txt
+)
