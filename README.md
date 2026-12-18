@@ -7,7 +7,7 @@ Daymark is an iPhone-first personal task planner. The initial Expo app stores a 
 Use the Node version in `.node-version`. Install dependencies and start the Expo Go LAN preview.
 
 ```sh
-npm install
+npm ci
 npm run preview:ios
 npm run typecheck
 npm test
@@ -28,4 +28,4 @@ The account command reads the owner username and password from the provisioning 
 
 ## iPhone build
 
-The manual [iOS IPA workflow](.github/workflows/ios-ipa.yml) expects a committed npm lockfile and a GitHub Environment with a working HTTPS API under `DAYMARK_API_URL`. It checks the iPhoneOS archive, Face ID permission, release JS and checksum. After a successful run, extract `Daymark.ipa` from the private `Daymark-iOS-SideStore` artifact and open it in SideStore. See [the design trace](docs/design-trace.md) for the implemented and pending screens.
+The manual [iOS IPA workflow](.github/workflows/ios-ipa.yml) uses the committed npm lockfile and a GitHub Environment with a working HTTPS API under `DAYMARK_API_URL`. It checks the iPhoneOS archive, Face ID permission, release JS and checksum. After a successful run, extract `Daymark.ipa` from the private `Daymark-iOS-SideStore` artifact and open it in SideStore. See [the design trace](docs/design-trace.md) for the implemented and pending screens.
