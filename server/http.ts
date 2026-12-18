@@ -42,6 +42,25 @@ export async function handle(request: Request, clientIp = 'local') {
       await database().query('UPDATE auth_sessions SET revoked_at=now() WHERE id=$1', [session.id])
       return new Response(null, { status: 204 })
     }
+    if (path === '/v1/profile' && (request.method === 'GET' || request.method === 'PATCH')) {
+      const session = await authenticate(request)
+      if (!session) return json({ error: 'Unauthorized' }, 401)
+      if (request.method === 'GET') {
+        const result = await database().query(
+          'SELECT display_name,revision FROM profiles WHERE owner_id=$1', [session.owner_id])
+        return result.rows[0] ? json(result.rows[0]) : json({ error: 'Profile unavailable' }, 404)
+      }
+      const { displayName, expectedRevision } = await body(request)
+      if (typeof displayName !== 'string' || displayName.trim().length > 80
+        || typeof expectedRevision !== 'string' || !/^[1-9][0-9]{0,17}$/.test(expectedRevision)) {
+        return json({ error: 'Invalid display name or revision' }, 400)
+      }
+      const result = await database().query(
+        `UPDATE profiles SET display_name=$2, revision=revision+1, updated_at=now()
+          WHERE owner_id=$1 AND revision=$3 RETURNING display_name,revision`,
+        [session.owner_id,displayName.trim(),expectedRevision])
+      return result.rows[0] ? json(result.rows[0]) : json({ error: 'Profile revision conflict' }, 409)
+    }
     return json({ error: 'Not found' }, 404)
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof RangeError) return json({ error: 'Invalid request body' }, 400)
