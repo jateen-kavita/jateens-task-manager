@@ -14,5 +14,5 @@ jobs:
       - name: Verify isolated task and note sync
         env:
           DAYMARK_SMOKE_ORIGIN: ${{ vars.DAYMARK_API_URL }}
-          DAYMARK_SMOKE_CREDENTIALS: ${{ secrets.DAYMARK_SMOKE_CREDENTIALS }}
+          DAYMARK_SMOKE_CREDENTIALS: ${{ secrets.DAYMARK_SYNC_TEST_ACCOUNTS }}
         run: node scripts/staging-sync-smoke.mjs
