@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+.netlify/
+.env
+.env.*
+!.env.example
+dist*/
+ios/
+android/
+*.ipa
+*.zip
+*.sqlite*
