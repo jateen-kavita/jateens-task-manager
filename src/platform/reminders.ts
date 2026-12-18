@@ -1,16 +1,17 @@
 import * as Notifications from 'expo-notifications'
 import type { Plan } from '../domain/planner'
 
-const prefix='daymark:local:'
+const prefix='daymark:'
 let queue: Promise<void> = Promise.resolve()
 Notifications.setNotificationHandler({
   handleNotification:async ()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false}),
 })
 export const readPermission=async ()=>(await Notifications.getPermissionsAsync()).granted
 export const requestPermission=async ()=>(await Notifications.requestPermissionsAsync()).granted
-export function reconcileReminders(plan:Plan) {
+export function reconcileReminders(plan:Plan,scope:string) {
   const pending=queue.then(async ()=>{
     const stamp=Date.now()
+    const scopedPrefix=prefix+scope+':'
     const granted=await readPermission()
     const wanted=new Map<string,{title:string;at:number;taskId:string}>()
     if (granted) {
@@ -19,7 +20,7 @@ export function reconcileReminders(plan:Plan) {
         const add=(type:string,at:number) => {
           if (at<=stamp || at>stamp+31*24*60*60_000) return
           const title=plan.hideTitles===false ? task.title : 'Daymark reminder'
-          wanted.set(prefix+task.id+':'+type+':'+at+':'+Number(plan.hideTitles!==false),{title,at,taskId:task.id})
+          wanted.set(scopedPrefix+task.id+':'+type+':'+at+':'+Number(plan.hideTitles!==false),{title,at,taskId:task.id})
         }
         if (task.workAt!==null && task.remindBefore!=null) add('work',task.workAt-task.remindBefore*60_000)
         if (plan.snoozes?.[task.id]) add('snooze',plan.snoozes[task.id])
@@ -43,7 +44,7 @@ export function reconcileReminders(plan:Plan) {
       if (item.at<=Date.now()) continue
       await Notifications.scheduleNotificationAsync({identifier,
         content:{title:item.title,body:'You have a task reminder.',categoryIdentifier:'daymark-task',
-          data:{scope:'daymark-local',taskId:item.taskId},sound:'default'},
+          data:{scope,taskId:item.taskId},sound:'default'},
         trigger:{type:Notifications.SchedulableTriggerInputTypes.DATE,date:new Date(item.at)},
       })
     }
@@ -52,7 +53,7 @@ export function reconcileReminders(plan:Plan) {
   return pending
 }
 
-export function watchReminderActions(handler:(action:string,taskId:string)=>void) {
+export function watchReminderActions(handler:(action:string,taskId:string,scope:string)=>void) {
   let alive=true
   const seen=new Set<string>()
   const dispatch=(response:Notifications.NotificationResponse | null) => {
@@ -60,9 +61,9 @@ export function watchReminderActions(handler:(action:string,taskId:string)=>void
     const request=response.notification.request
     const {scope,taskId}=request.content.data ?? {}
     const eventKey=request.identifier+':'+response.actionIdentifier
-    if (scope!=='daymark-local' || typeof taskId!=='string' || seen.has(eventKey)) return
+    if (!request.identifier.startsWith(prefix) || typeof scope!=='string' || typeof taskId!=='string' || seen.has(eventKey)) return
     seen.add(eventKey)
-    handler(response.actionIdentifier,taskId)
+    handler(response.actionIdentifier,taskId,scope==='daymark-local' ? 'local' : scope)
     void Notifications.clearLastNotificationResponseAsync().catch(()=>undefined)
   }
   const subscription=Notifications.addNotificationResponseReceivedListener(dispatch)

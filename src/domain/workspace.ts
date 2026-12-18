@@ -1,0 +1,136 @@
+import { emptyPlan, type Note, type Plan, type Task } from './planner.ts'
+import { entityKey, readValue, sameValue, type Change, type Entity, type Mutation } from './sync.ts'
+
+type Pending = Entity & { flight?: Mutation; conflict?: true }
+export type Workspace = {
+  plan: Plan
+  sync: {
+    cursor: number
+    bootstrapped: boolean
+    snapshot: number | null
+    after: string | null
+    known: Record<string, Change>
+    pending: Record<string, Pending>
+  }
+}
+
+export function newWorkspace(plan: Plan = emptyPlan): Workspace {
+  return { plan,sync:{cursor:0,bootstrapped:false,snapshot:null,after:null,known:{},pending:{}} }
+}
+
+function remove<T>(records: Record<string,T>, key: string) {
+  const result = { ...records }
+  delete result[key]
+  return result
+}
+
+function entities(plan: Plan) {
+  return [
+    ...plan.tasks.map((task)=>({kind:'task' as const,id:task.id,value:task})),
+    ...plan.notes.map((note)=>({kind:'note' as const,id:note.id,value:note})),
+  ]
+}
+
+function replaceEntity(plan: Plan, entity: Entity): Plan {
+  const {kind,id,value}=entity
+  if (kind==='note') {
+    const other=plan.notes.filter((note)=>note.id!==id)
+    const notes=value ? [...other,value as Note].sort((a,b)=>b.updatedAt-a.updatedAt || a.id.localeCompare(b.id)) : other
+    return {...plan,notes}
+  }
+  const task=value as Task | null
+  const tasks=task && plan.tasks.some((item)=>item.id===id)
+    ? plan.tasks.map((item)=>item.id===id ? task : item)
+    : task ? [...plan.tasks,task] : plan.tasks.filter((item)=>item.id!==id)
+  if (task && task.doneAt===null) return {...plan,tasks}
+  const snoozes=plan.snoozes ? remove(plan.snoozes,id) : undefined
+  return {...plan,tasks,snoozes,session:plan.session?.taskId===id ? null : plan.session}
+}
+
+export function queuePlan(workspace: Workspace, plan: Plan, cloud: boolean): Workspace {
+  if (!cloud) return {...workspace,plan}
+  const old=entities(workspace.plan)
+  const current=entities(plan)
+  const oldByKey=new Map(old.map((entity)=>[entityKey(entity.kind,entity.id),entity]))
+  const currentKeys=new Set(current.map((entity)=>entityKey(entity.kind,entity.id)))
+  const changed: Entity[]=[
+    ...current.filter((entity)=>!sameValue(oldByKey.get(entityKey(entity.kind,entity.id))?.value ?? null,entity.value)),
+    ...old.filter((entity)=>!currentKeys.has(entityKey(entity.kind,entity.id))).map((entity)=>({...entity,value:null})),
+  ]
+  const pending={...workspace.sync.pending}
+  for (const entity of changed) {
+    const key=entityKey(entity.kind,entity.id)
+    const value=readValue(entity.kind,entity.id,entity.value)
+    if (value===undefined) throw new Error('A task or note contains fields that cannot sync.')
+    const current=pending[key]
+    if (!current?.flight && !current?.conflict && sameValue(workspace.sync.known[key]?.value ?? null,value)) delete pending[key]
+    else pending[key]={ ...current, ...entity, value }
+  }
+  return {...workspace,plan,sync:{...workspace.sync,pending}}
+}
+
+export function nextMutation(workspace: Workspace, createId: () => string) {
+  const saved=Object.entries(workspace.sync.pending).find(([,entry])=>!entry.conflict && entry.flight)
+  const selected=saved ?? Object.entries(workspace.sync.pending).find(([,entry])=>!entry.conflict)
+  if (!selected) return {workspace,mutation:null}
+  const [key,entry]=selected
+  if (entry.flight) return {workspace,mutation:entry.flight}
+  const mutation: Mutation={kind:entry.kind,id:entry.id,value:entry.value,
+    expectedRevision:workspace.sync.known[key]?.revision ?? 0,operationId:createId()}
+  return {workspace:{...workspace,sync:{...workspace.sync,pending:{...workspace.sync.pending,[key]:{...entry,flight:mutation}}}},mutation}
+}
+
+export function acceptMutation(workspace: Workspace, sent: Mutation, change: Change, conflict: boolean): Workspace {
+  const key=entityKey(sent.kind,sent.id)
+  const entry=workspace.sync.pending[key]
+  if (!entry || entry.flight?.operationId!==sent.operationId) return workspace
+  const current=workspace.sync.known[key]
+  const latest=current && current.revision>change.revision ? current : change
+  const known={...workspace.sync.known,[key]:latest}
+  const same=sameValue(entry.value,latest.value)
+  const pending=same ? remove(workspace.sync.pending,key)
+    : {...workspace.sync.pending,[key]:{kind:entry.kind,id:entry.id,value:entry.value,conflict:conflict ? true as const : undefined}}
+  return {...workspace,plan:same ? replaceEntity(workspace.plan,latest) : workspace.plan,
+    sync:{...workspace.sync,known,pending}}
+}
+
+export function acceptChanges(workspace: Workspace, incoming: Change[]): Workspace {
+  let plan=workspace.plan
+  const pending={...workspace.sync.pending}
+  const known={...workspace.sync.known}
+  for (const change of incoming) {
+    const key=entityKey(change.kind,change.id)
+    if (known[key] && known[key].revision>=change.revision) continue
+    known[key]=change
+    const entry=pending[key]
+    if (entry) {
+      if (sameValue(entry.value,change.value) && !entry.flight) {
+        delete pending[key]
+        plan=replaceEntity(plan,change)
+      } else if (!entry.flight) {
+        pending[key]={...entry,conflict:true}
+      }
+    } else plan=replaceEntity(plan,change)
+  }
+  return {...workspace,plan,sync:{...workspace.sync,known,pending}}
+}
+
+export function resolveConflict(workspace: Workspace, key: string, choice: 'local' | 'cloud'): Workspace {
+  const entry=workspace.sync.pending[key]
+  if (!entry?.conflict) return workspace
+  if (choice==='local') {
+    const pending={...workspace.sync.pending,[key]:{kind:entry.kind,id:entry.id,value:entry.value}}
+    return {...workspace,sync:{...workspace.sync,pending}}
+  }
+  const cloud=workspace.sync.known[key] ?? {...entry,value:null}
+  return {...workspace,plan:replaceEntity(workspace.plan,cloud),
+    sync:{...workspace.sync,pending:remove(workspace.sync.pending,key)}}
+}
+
+export function resetSnapshot(workspace: Workspace): Workspace {
+  let plan=workspace.plan
+  for (const [key,entry] of Object.entries(workspace.sync.known)) {
+    if (!workspace.sync.pending[key]) plan=replaceEntity(plan,{...entry,value:null})
+  }
+  return {...workspace,plan,sync:{...workspace.sync,known:{},cursor:0,bootstrapped:false,snapshot:null,after:null}}
+}

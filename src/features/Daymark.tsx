@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, AppState, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { randomUUID } from 'expo-crypto'
-import { readPlan, writePlan } from '../data/local'
+import { localScope } from '../data/local'
+import { useWorkspace } from './useWorkspace'
+import { CloudSettings } from './CloudSettings'
 import { addDays, dayStart, emptyPlan, finishSession, localDate, localTime, readLocalDateTime, recommendations, remainingMinutes, remainingSeconds, type Note, type Plan, type Task } from '../domain/planner'
 import { areaColors, Button, dark, light, type Palette } from './controls'
 import { TaskEditor } from './TaskEditor'
@@ -17,14 +19,17 @@ const displayDate = (value: number) => new Intl.DateTimeFormat(undefined,{weekda
 const inputTime = (value: number) => localDate(value) + ' ' + localTime(value)
 
 export default function Daymark() {
-  const [plan,setPlan] = useState<Plan | null>(null)
-  const [loadError,setLoadError] = useState(false)
+  const cloud=useWorkspace()
+  const {view,loadError,load,mutate}=cloud
+  const plan=view?.workspace.plan ?? null
+  const scope=view?.session?.scope ?? localScope
   const [tab,setTab] = useState<Tab>('Now')
   const [date,setDate] = useState(() => dayStart(Date.now()))
   const [now,setNow] = useState(Date.now)
   const [sheet,setSheet] = useState<Sheet>(null)
   const [editor,setEditor] = useState<Task | 'new' | null>(null)
   const [note,setNote] = useState<Note | null>(null)
+  const noteOriginal=useRef<Note|null>(null)
   const [windowInput,setWindowInput] = useState('30')
   const [block,setBlock] = useState({title:'',start:'',end:'',id:''})
   const [notice,setNotice] = useState('')
@@ -33,42 +38,23 @@ export default function Daymark() {
   const [replanTime,setReplanTime] = useState('')
   const [undo,setUndo] = useState<{taskId:string; oldWork:number | null; newWork:number} | null>(null)
   const [notificationPermission,setNotificationPermission] = useState<boolean | null>(null)
-  const [pendingAction,setPendingAction] = useState<{action:string;taskId:string} | null>(null)
+  const [pendingAction,setPendingAction] = useState<{action:string;taskId:string;scope:string} | null>(null)
   const [snooze,setSnooze] = useState<Task | null>(null)
   const protection=useAppLock()?.protectedView
   const system = useColorScheme()
   const colors = plan?.theme === 'dark' || (plan?.theme !== 'light' && system === 'dark') ? dark : light
-  const current = useRef<Plan>(emptyPlan)
-  const queue = useRef<Promise<void>>(Promise.resolve())
-  const load = useCallback(() => {
-    setLoadError(false)
-    void readPlan().then((loaded) => {
-      current.current = loaded
-      setPlan(loaded)
-    }).catch(() => setLoadError(true))
-  },[])
-  useEffect(load,[load])
-  const mutate = useCallback((change: (latest: Plan) => Plan) => {
-    const pending = queue.current.then(async () => {
-      const updated = change(current.current)
-      await writePlan(updated)
-      current.current = updated
-      setPlan(updated)
-    })
-    queue.current = pending.catch(() => undefined)
-    return pending
-  },[])
   const run = useCallback((change: (latest: Plan) => Plan, after?:()=>void) => {
     void mutate(change).then(after).catch(() => setNotice('Could not save. Please try again.'))
   },[mutate])
   useEffect(()=>{
     if (!plan) return
-    void reconcileReminders(plan).catch(()=>undefined)
-  },[plan])
-  useEffect(()=>watchReminderActions((action,taskId)=>setPendingAction({action,taskId})),[])
+    void reconcileReminders(plan,scope).catch(()=>undefined)
+  },[plan,scope])
+  useEffect(()=>watchReminderActions((action,taskId,scope)=>setPendingAction({action,taskId,scope})),[])
   useEffect(()=>{
     if (!plan || protection || !pendingAction) return
     setPendingAction(null)
+    if (pendingAction.scope!==scope) return
     const task=plan.tasks.find((item)=>item.id===pendingAction.taskId && !item.doneAt)
     if (!task) return
     if (pendingAction.action==='done') run((latest)=>{
@@ -77,7 +63,7 @@ export default function Daymark() {
     })
     else if (pendingAction.action==='snooze') {setSheet('reminders');setSnooze(task)}
     else setEditor(task)
-  },[pendingAction,plan,protection,run])
+  },[pendingAction,plan,protection,run,scope])
   useEffect(()=>{
     if (sheet==='reminders') void readPermission().then(setNotificationPermission).catch(()=>setNotificationPermission(null))
   },[sheet])
@@ -87,11 +73,22 @@ export default function Daymark() {
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         setNow(Date.now())
-        void reconcileReminders(current.current).catch(()=>undefined)
+        if (plan) void reconcileReminders(plan,scope).catch(()=>undefined)
       }
     })
     return () => { clearInterval(timer); listener.remove() }
-  },[focusActive])
+  },[focusActive,plan,scope])
+  useEffect(()=>{
+    setEditor(null)
+    setNote(null)
+    noteOriginal.current=null
+    setSnooze(null)
+    setResult(null)
+    setUndo(null)
+    setDisposition(false)
+    setNotice('')
+    setSheet((value)=>value==='settings' ? value : null)
+  },[scope])
   if (!plan) return <SafeAreaView style={[styles.center,{backgroundColor:colors.canvas}]}>
     {loadError ? <Button colors={colors} label="Retry opening Daymark" onPress={load}/> : <ActivityIndicator color={colors.accent}/>}
   </SafeAreaView>
@@ -114,7 +111,11 @@ export default function Daymark() {
       : {...latest,session:{taskId:task.id,plannedSeconds,startedAt,deadline:startedAt+plannedSeconds*1000,pausedSeconds:plannedSeconds}})
   }
   const saveTask = (task: Task) => mutate((latest) => {
-    const existing = latest.tasks.some((item) => item.id === task.id)
+    const saved = latest.tasks.find((item) => item.id===task.id)
+    if (editor && editor!=='new' && JSON.stringify(saved)!==JSON.stringify(editor)) {
+      throw new Error('This task changed while you were editing. Your draft is still open.')
+    }
+    const existing = !!saved
     const ended = task.doneAt && latest.session?.taskId===task.id ? finishSession(latest,Date.now(),true) : latest
     const snoozes={...ended.snoozes}
     const previous=ended.tasks.find((item)=>item.id===task.id)
@@ -144,10 +145,25 @@ export default function Daymark() {
       <Text style={{color:colors.accent}}>›</Text>
     </Pressable>
   }
+  function openNote(saved?:Note) {
+    noteOriginal.current=saved ?? null
+    setNote(saved ?? {id:randomUUID(),title:'',body:'',updatedAt:Date.now()})
+  }
+  function checkNote(latest:Plan,id:string) {
+    const saved=latest.notes.find((item)=>item.id===id) ?? null
+    if (JSON.stringify(saved)!==JSON.stringify(noteOriginal.current)) {
+      throw new Error('This note changed while you were editing. Your draft is still open.')
+    }
+  }
   function upsertNote(draft: Note) {
     if (!draft.title.trim() && !draft.body.trim()) return
-    run((latest) => ({...latest,notes:[{...draft,title:draft.title.trim(),updatedAt:Date.now()},
-      ...latest.notes.filter((item) => item.id!==draft.id)]}), () => { setNote(null); setNotice('Note saved') })
+    void mutate((latest)=>{
+      checkNote(latest,draft.id)
+      return {...latest,notes:[{...draft,title:draft.title.trim(),updatedAt:Date.now()},
+        ...latest.notes.filter((item)=>item.id!==draft.id)]}
+    }).then(()=>{setNote(null);setNotice('Note saved on this device')}).catch((error:unknown)=>{
+      setNotice(error instanceof Error && error.message.startsWith('This note changed') ? error.message : 'Could not save the note. Your draft is still open.')
+    })
   }
   function completeFocus() {
     if (!session || !focusTask) return
@@ -226,7 +242,7 @@ export default function Daymark() {
         {label(displayDate(now))}
         <Text accessibilityRole="header" style={[styles.hero,{color:colors.ink}]}>{new Date(now).getHours()<12 ? 'Good morning.' : new Date(now).getHours()<17 ? 'Good afternoon.' : 'Good evening.'}</Text>
         {card(<>{heading('Your next task')}{best ? taskRow(best) : paragraph('Make a plan for what matters today.')}<Button colors={colors} label="Open Now" active onPress={()=>open('Now')}/></>,true)}
-        {card(<>{heading('Quick notes')}{paragraph('Capture a thought before it slips away.')}<Button colors={colors} label="Quick note" onPress={()=>{open('Notes');setNote({id:randomUUID(),title:'',body:'',updatedAt:now})}}/></>)}
+        {card(<>{heading('Quick notes')}{paragraph('Capture a thought before it slips away.')}<Button colors={colors} label="Quick note" onPress={()=>{open('Notes');openNote()}}/></>)}
         <Button colors={colors} label="View Calendar" onPress={()=>open('Calendar')}/>
       </> : <>
         {label(displayDate(now))}
@@ -274,9 +290,9 @@ export default function Daymark() {
         </>}
         {tab==='Notes' && <>
           {card(<>{heading('Instant note')}{paragraph('Ideas, lists and things to remember.')}
-            <Button colors={colors} label="New note" active onPress={()=>setNote({id:randomUUID(),title:'',body:'',updatedAt:now})}/></>,true)}
+            <Button colors={colors} label="New note" active onPress={()=>openNote()}/></>,true)}
           {heading('Recent notes')}
-          {plan.notes.length ? plan.notes.map((item)=><Pressable key={item.id} accessibilityRole="button" onPress={()=>setNote(item)}
+          {plan.notes.length ? plan.notes.map((item)=><Pressable key={item.id} accessibilityRole="button" onPress={()=>openNote(item)}
             style={[styles.taskRow,{backgroundColor:colors.surface,borderColor:colors.line}]}>
             <View style={{gap:6,flex:1}}><Text style={[styles.rowTitle,{color:colors.ink}]}>{item.title || 'Untitled note'}</Text>
               <Text numberOfLines={2} style={{color:colors.muted}}>{item.body}</Text>{label(displayDate(item.updatedAt))}</View>
@@ -299,8 +315,10 @@ export default function Daymark() {
     </View>}
     {!!editor && !protection && <TaskEditor original={editor==='new' ? null : editor} colors={colors}
       close={()=>setEditor(null)} save={saveTask}
-      remove={(task)=>mutate((latest)=>({...latest,tasks:latest.tasks.filter((item)=>item.id!==task.id),
-        session:latest.session?.taskId===task.id ? null : latest.session}))}/>}
+      remove={(task)=>mutate((latest)=>{
+        if (JSON.stringify(latest.tasks.find((item)=>item.id===task.id))!==JSON.stringify(task)) throw new Error('This task changed while you were editing.')
+        return {...latest,tasks:latest.tasks.filter((item)=>item.id!==task.id),session:latest.session?.taskId===task.id ? null : latest.session}
+      })}/>}
     {!!note && !protection && <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={()=>setNote(null)}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{backgroundColor:colors.canvas}} contentContainerStyle={styles.sheet}>
         {heading('Instant note')}
@@ -313,7 +331,7 @@ export default function Daymark() {
           {text:'Keep editing',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>setNote(null)},
         ])}/>
         {!!plan.notes.find((item)=>item.id===note.id) && <Button colors={colors} label="Delete note" onPress={()=>Alert.alert('Delete note?',note.title,[
-          {text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>run((latest)=>({...latest,notes:latest.notes.filter((item)=>item.id!==note.id)}),()=>setNote(null))},
+          {text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>run((latest)=>{checkNote(latest,note.id);return {...latest,notes:latest.notes.filter((item)=>item.id!==note.id)}},()=>setNote(null))},
         ])}/>}
         {!!notice && paragraph(notice)}
       </ScrollView>
@@ -335,7 +353,7 @@ export default function Daymark() {
           {heading('Appearance')}
           <View style={styles.wrap}>{(['system','light','dark'] as const).map((mode)=><Button key={mode} colors={colors}
             active={mode===plan.theme} label={mode[0].toUpperCase()+mode.slice(1)} onPress={()=>run((latest)=>({...latest,theme:mode}))}/>)}</View>
-          {heading('Storage')}{paragraph('Local workspace · saved on this device')}
+          {heading('Cloud sync')}<CloudSettings cloud={cloud} colors={colors}/>
           <Button colors={colors} label="Notifications" onPress={()=>setSheet('reminders')}/>
           {heading('Privacy & security')}<LockSettings colors={colors} close={()=>setSheet(null)}/>
           <Button colors={colors} label="Back to Home" onPress={()=>run((latest)=>({...latest,welcomed:false}),()=>setSheet(null))}/>
@@ -345,7 +363,7 @@ export default function Daymark() {
           {!notificationPermission && <Button colors={colors} label="Allow notifications" active onPress={()=>{
             void requestPermission().then((granted)=>{
               setNotificationPermission(granted)
-              if (granted) void reconcileReminders(current.current).catch(()=>setNotice('Reminders could not be scheduled.'))
+              if (granted) void reconcileReminders(plan,scope).catch(()=>setNotice('Reminders could not be scheduled.'))
             }).catch(()=>setNotice('Notification permissions are unavailable.'))
           }}/>}
           {!notificationPermission && <Button colors={colors} label="Open iPhone settings" onPress={()=>void Linking.openSettings()}/>}

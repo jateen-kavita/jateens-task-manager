@@ -1,13 +1,16 @@
 import { openDatabaseAsync } from 'expo-sqlite'
 import { emptyPlan, type Plan } from '../domain/planner'
+import { newWorkspace, type Workspace } from '../domain/workspace'
 
+export const localScope = 'local'
 const name = 'daymark-local-v1.db'
 let opening: ReturnType<typeof openDatabaseAsync> | undefined
 async function getDatabase() {
   if (!opening) {
     opening = openDatabaseAsync(name).then(async (db) => {
-      await db.execAsync(`PRAGMA journal_mode = WAL;
-        CREATE TABLE IF NOT EXISTS planner (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL);`)
+      await db.execAsync(`PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS planner (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS planner_workspaces (scope TEXT PRIMARY KEY, state TEXT NOT NULL);`)
       return db
     }).catch((error: unknown) => {
       opening = undefined
@@ -17,13 +20,20 @@ async function getDatabase() {
   return opening
 }
 
-export async function readPlan(): Promise<Plan> {
+export async function readWorkspace(scope: string): Promise<Workspace> {
   const db = await getDatabase()
-  const row = await db.getFirstAsync<{state: string}>('SELECT state FROM planner WHERE id=1')
-  return row ? { ...emptyPlan, ...JSON.parse(row.state) } : emptyPlan
+  const row = await db.getFirstAsync<{state: string}>('SELECT state FROM planner_workspaces WHERE scope=?',scope)
+  if (row) {
+    const loaded=JSON.parse(row.state) as Workspace
+    return {...loaded,plan:{...emptyPlan,...loaded.plan}}
+  }
+  if (scope!==localScope) return newWorkspace()
+  const legacy=await db.getFirstAsync<{state:string}>('SELECT state FROM planner WHERE id=1')
+  return newWorkspace(legacy ? {...emptyPlan,...JSON.parse(legacy.state) as Plan} : emptyPlan)
 }
 
-export async function writePlan(plan: Plan) {
-  const db = await getDatabase()
-  await db.runAsync('INSERT INTO planner(id,state) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state', JSON.stringify(plan))
+export async function writeWorkspace(scope: string, workspace: Workspace) {
+  const db=await getDatabase()
+  await db.runAsync(`INSERT INTO planner_workspaces(scope,state) VALUES(?,?)
+    ON CONFLICT(scope) DO UPDATE SET state=excluded.state`,scope,JSON.stringify(workspace))
 }

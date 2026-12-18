@@ -9,3 +9,7 @@
 - [Latest source CI](https://github.com/jateen-kavita/jateens-task-manager/actions/runs/50265686072) passed after the staging auth fix and verification updates.
 - [Build iOS IPA](https://github.com/jateen-kavita/jateens-task-manager/actions/runs/50264905092) succeeded for commit `6e600c872ba4ad87298806c3e54e9c3a1dc7e878` against the staging API. The workflow checked the arm64 iPhoneOS archive, release JavaScript, bundle ID, Face ID purpose string, ZIP integrity and base profile structure.
 - [Daymark-iOS-SideStore](https://github.com/jateen-kavita/jateens-task-manager/actions/runs/50264905092/artifacts/17212409613) is the private artifact containing Daymark.ipa, Daymark.ipa.sha256 and build-info.txt. The outer ZIP SHA-256 reported by GitHub is `32036fd7606c6646adef50481124ef36196eaedbd8b294024ce95585196cc628`. The configured retention is 14 days.
+
+## Cloud sync
+
+The task and note sync code and its local tests are in this revision. The migration was applied to Neon staging and the API is undergoing staging verification. See [cloud sync](cloud-sync.md) for setup, local import and conflict behavior.

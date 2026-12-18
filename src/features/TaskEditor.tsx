@@ -63,15 +63,18 @@ export function TaskEditor({ original, suggestedDate, colors, close, save, remov
     }
     const previousSteps = new Map<string, Task['steps']>()
     for (const step of original?.steps ?? []) previousSteps.set(step.title, [...(previousSteps.get(step.title) ?? []), step])
-    const steps = checklist.split('\n').map((name) => name.trim()).filter(Boolean).map((name) =>
+    const names=checklist.split('\n').map((name)=>name.trim()).filter(Boolean)
+    if (names.length>160 || names.some((name)=>name.length>160)) return setError('Use at most 160 checklist items and 160 characters per item.')
+    const steps = names.map((name) =>
       previousSteps.get(name)?.shift() ?? { id:randomUUID(), title:name, done:false })
     setSaving(true)
     try {
       await save({ id:original?.id ?? randomUUID(), title:title.trim(), minutes:estimate, area, priority,
         workAt, dueAt, remindBefore, steps, doneAt:original?.doneAt ?? null, focusedSeconds:original?.focusedSeconds ?? 0 })
       close()
-    } catch {
-      setError('Could not save the task. Your edits are still here.')
+    } catch (error) {
+      setError(error instanceof Error && error.message.startsWith('This task changed')
+        ? error.message : 'Could not save the task. Your edits are still here.')
     } finally {
       setSaving(false)
     }

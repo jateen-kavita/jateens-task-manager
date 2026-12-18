@@ -1,0 +1,193 @@
+import * as SecureStore from 'expo-secure-store'
+import { isId, readChange, sequence, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../domain/sync'
+
+const configured = process.env.EXPO_PUBLIC_API_URL
+const vaultKey = 'daymark.cloud.session.v1'
+const vaultOptions = { keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
+export const cloudOrigin = (() => {
+  try {
+    const url=new URL(configured ?? '')
+    return url.protocol==='https:' && url.origin===configured?.replace(/\/$/,'') ? url.origin : null
+  } catch { return null }
+})()
+
+type Credential = { origin:string; accountId:string; username:string; refreshToken:string }
+type Tokens = { accountId:string; accessToken:string; refreshToken:string }
+let vaultQueue: Promise<void> = Promise.resolve()
+function updateVault(write: () => Promise<void>) {
+  const pending=vaultQueue.then(write)
+  vaultQueue=pending.catch(()=>undefined)
+  return pending
+}
+
+export class CloudError extends Error {
+  constructor(readonly code: 'offline'|'sign-in'|'throttled'|'unavailable'|'invalid'|'reset') {
+    super(code)
+  }
+}
+
+function object(value:unknown): value is Record<string,unknown> {
+  return !!value && typeof value==='object' && !Array.isArray(value)
+}
+
+const isToken = (value:unknown): value is string => typeof value==='string' && /^[\w-]{43}$/.test(value)
+function parseTokens(value: unknown): Tokens {
+  if (!object(value) || !isId(value.accountId) || !isToken(value.accessToken)
+    || !isToken(value.refreshToken)) throw new CloudError('invalid')
+  return {accountId:value.accountId,accessToken:value.accessToken,refreshToken:value.refreshToken}
+}
+
+function parseChanges(value: unknown): Change[] {
+  if (!Array.isArray(value) || value.length>40) throw new CloudError('invalid')
+  return value.map((item)=>{
+    const change=readChange(item)
+    if (!change || !change.sequence || !change.revision) throw new CloudError('invalid')
+    return change
+  })
+}
+
+async function request(origin:string,path:string,method='GET',body?:unknown,token?:string) {
+  const controller=new AbortController()
+  const deadline=setTimeout(()=>controller.abort(),12_000)
+  try {
+    return await fetch(origin+path,{
+      method,
+      headers:{accept:'application/json',...(body===undefined ? {} : {'content-type':'application/json'}),...(token ? {authorization:'Bearer '+token} : {})},
+      body:body===undefined ? undefined : JSON.stringify(body),
+      signal:controller.signal,
+    })
+  } catch {
+    throw new CloudError('offline')
+  } finally { clearTimeout(deadline) }
+}
+
+async function data(response:Response): Promise<unknown> {
+  try { return await response.json() } catch { throw new CloudError('invalid') }
+}
+function check(response:Response) {
+  if (response.ok) return
+  if (response.status===401) throw new CloudError('sign-in')
+  if (response.status===429) throw new CloudError('throttled')
+  throw new CloudError(response.status>=500 ? 'unavailable' : 'invalid')
+}
+
+export class CloudSession {
+  private access: string | null
+  private refreshing: Promise<void> | null = null
+  private stopped=false
+  readonly scope: string
+  readonly username: string
+
+  private constructor(private credential: Credential, access: string | null) {
+    this.access=access
+    this.username=credential.username
+    this.scope=credential.origin+'|'+credential.accountId
+  }
+
+  static async restore() {
+    if (!cloudOrigin) return null
+    const raw=await SecureStore.getItemAsync(vaultKey,vaultOptions)
+    if (!raw) return null
+    const saved:unknown=JSON.parse(raw)
+    if (!object(saved) || saved.origin!==cloudOrigin || !isId(saved.accountId)
+      || typeof saved.username!=='string' || !isToken(saved.refreshToken)) return null
+    return new CloudSession({origin:cloudOrigin,accountId:saved.accountId,username:saved.username,refreshToken:saved.refreshToken},null)
+  }
+
+  static async signIn(username: string,password: string) {
+    if (!cloudOrigin) throw new CloudError('unavailable')
+    const normalized=username.trim().toLowerCase()
+    if (!/^[a-z0-9_.-]{3,80}$/.test(normalized) || !password || password.length>256) throw new CloudError('sign-in')
+    const response=await request(cloudOrigin,'/v1/auth/sign-in','POST',{username:normalized,password})
+    check(response)
+    const tokens=parseTokens(await data(response))
+    return new CloudSession({origin:cloudOrigin,accountId:tokens.accountId,username:normalized,refreshToken:tokens.refreshToken},tokens.accessToken)
+  }
+
+  async store() {
+    await updateVault(async()=>{
+      if (!this.stopped) await SecureStore.setItemAsync(vaultKey,JSON.stringify(this.credential),vaultOptions)
+    })
+  }
+
+  close() { this.stopped=true }
+
+  async forget() {
+    this.close()
+    await updateVault(()=>SecureStore.deleteItemAsync(vaultKey,vaultOptions))
+  }
+
+  async revoke() {
+    const secret=this.credential.refreshToken
+    try {
+      const response=await request(this.credential.origin,'/v1/auth/sign-out','POST',{refreshToken:secret},this.access ?? undefined)
+      return response.ok
+    } catch { return false }
+  }
+
+  private async refresh() {
+    if (this.stopped) throw new CloudError('sign-in')
+    if (!this.refreshing) {
+      this.refreshing=(async()=>{
+        const response=await request(this.credential.origin,'/v1/auth/refresh','POST',{refreshToken:this.credential.refreshToken})
+        check(response)
+        const tokens=parseTokens(await data(response))
+        if (this.stopped || tokens.accountId!==this.credential.accountId) throw new CloudError('sign-in')
+        this.credential={...this.credential,refreshToken:tokens.refreshToken}
+        await this.store()
+        this.access=tokens.accessToken
+      })().finally(()=>{this.refreshing=null})
+    }
+    await this.refreshing
+  }
+
+  private async authenticated(path:string,method='GET',body?:unknown) {
+    if (this.stopped) throw new CloudError('sign-in')
+    if (!this.access) await this.refresh()
+    let response=await request(this.credential.origin,path,method,body,this.access ?? undefined)
+    if (response.status===401) {
+      await this.refresh()
+      response=await request(this.credential.origin,path,method,body,this.access ?? undefined)
+    }
+    return response
+  }
+
+  async mutate(mutation:Mutation): Promise<MutationResult> {
+    const response=await this.authenticated('/v1/sync/mutations','POST',mutation)
+    if (response.status!==409) check(response)
+    const value=await data(response)
+    if (!object(value) || (value.status!=='applied' && value.status!=='conflict')) throw new CloudError('invalid')
+    const change=readChange(value.change)
+    if (!change || change.kind!==mutation.kind || change.id!==mutation.id
+      || (response.status===409)!==(value.status==='conflict')
+      || (value.status==='applied' && change.revision!==mutation.expectedRevision+1)) throw new CloudError('invalid')
+    return {status:value.status,change}
+  }
+
+  async bootstrap(snapshot:number|null,after:string|null): Promise<BootstrapPage> {
+    const params=new URLSearchParams()
+    if (snapshot!==null) params.set('snapshot',String(snapshot))
+    if (after!==null) params.set('after',after)
+    const response=await this.authenticated('/v1/sync/bootstrap?'+params.toString())
+    check(response)
+    const result=await data(response)
+    if (!object(result) || !sequence(result.snapshot) || (snapshot!==null && result.snapshot!==snapshot)
+      || (result.after!==null && (typeof result.after!=='string' || result.after===after))) throw new CloudError('invalid')
+    const changes=parseChanges(result.changes)
+    const through=result.snapshot
+    if (changes.some((change)=>change.sequence>through)) throw new CloudError('invalid')
+    return {changes,snapshot:through,after:result.after}
+  }
+
+  async changes(cursor:number): Promise<ChangePage> {
+    const response=await this.authenticated('/v1/sync/changes?cursor='+cursor)
+    if (response.status===409) throw new CloudError('reset')
+    check(response)
+    const result=await data(response)
+    if (!object(result) || !sequence(result.cursor) || typeof result.more!=='boolean') throw new CloudError('invalid')
+    const changes=parseChanges(result.changes)
+    if (changes.some((change,i)=>change.sequence!==cursor+i+1)
+      || result.cursor!==cursor+changes.length || (result.more && !changes.length)) throw new CloudError('invalid')
+    return {changes,cursor:result.cursor,more:result.more}
+  }
+}
