@@ -12,4 +12,8 @@
 
 ## Cloud sync
 
-The task and note sync code and its local tests are in this revision. The migration was applied to Neon staging and the API is undergoing staging verification. See [cloud sync](cloud-sync.md) for setup, local import and conflict behavior.
+- [CI](https://github.com/jateen-kavita/jateens-task-manager/actions/runs/50270388749) passed npm ci, seven planner and sync tests, TypeScript, Expo Doctor and iOS bundle export for `3fd49b4`.
+- Staging migration `003_task_note_sync` is live. The [authenticated sync verification](https://github.com/jateen-kavita/jateens-task-manager/actions/runs/50293625180) passed task and note persistence, repeated mutation delivery, simultaneous update conflict, owner isolation, deletion feed, refresh rotation and sign-out. Direct Neon checks confirmed task, occurrence, checklist, reminder and note rows plus five committed changes.
+- The two disposable Neon accounts and their data were removed. The temporary workflow was removed. GitHub refused deletion of the temporary staging secret entries. The corresponding login credentials became unusable when the accounts were removed.
+- [Staging iPhone build](https://github.com/jateen-kavita/jateens-task-manager/actions/runs/50293453014) packages the sync client. Physical iPhone checks and production sync promotion are pending. The production API remains at migration `002_runtime_role`.
+- See [cloud sync](cloud-sync.md) for setup, offline behavior, local import and conflict resolution.
