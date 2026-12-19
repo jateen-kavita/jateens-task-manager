@@ -6,7 +6,7 @@ import { randomUUID } from 'expo-crypto'
 import { minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, withReminders, type Area, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
-import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T } from '../ui/kit'
+import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, Segmented, SlideAction, T } from '../ui/kit'
 import { neu, radius, type } from '../ui/theme'
 import { parseSmartCapture } from './capture'
 import { useStore } from './store'
@@ -17,8 +17,10 @@ const durations = [5, 10, 15, 25, 30, 45, 60, 90]
 const reminderChoices = [0, 5, 10, 15, 30, 60, 120, 1440]
 const priorities = [{ value: '0', label: 'Low' }, { value: '1', label: 'Normal' }, { value: '2', label: 'High' }, { value: '3', label: 'Urgent' }]
 
-const blank = (workAt: number | null): Task => ({ id: randomUUID(), title: '', area: 'Personal', minutes: 25, priority: 1,
-  workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] })
+// New tasks with a time start with these reminders: 10 minutes before and at the start.
+const defaultReminders = [10, 0]
+const blank = (workAt: number | null): Task => withReminders({ id: randomUUID(), title: '', area: 'Personal', minutes: 25, priority: 1,
+  workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }, workAt === null ? [] : defaultReminders)
 
 export function TaskForm({ original, initialWorkAt = null }: { original: Task | null; initialWorkAt?: number | null }) {
   const { colors, now, saveTask, deleteTask, setDone, startFocus, toggleStep, toast, plan } = useStore()
@@ -117,10 +119,31 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   const blockLabel = draft.workAt === null ? 'Not scheduled'
     : relativeDateTime(draft.workAt, now) + '–' + clock(draft.workAt + draft.minutes * 60_000)
 
-  return <Screen header={<NavHeader title={isNew ? 'Add Task' : 'Task Details'} back={isNew ? 'Cancel' : 'Back'} onBack={close}
-    right={!isNew ? <Press label="Save" disabled={!dirty || saving} onPress={() => void commit()}
-      style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 16, minHeight: 38, justifyContent: 'center' }]}>
-      <T v="label" color={colors.primary}>Save</T></Press> : undefined} />}>
+  const toggleDone = () => {
+    const target = { ...draft, doneAt: draft.doneAt ? null : Date.now() }
+    if (dirty) return void commit(() => { void setDone(target, !draft.doneAt); guard.leave() })
+    void setDone(draft, !draft.doneAt).then((ok) => { if (ok) guard.leave() })
+  }
+  const remove = () => Alert.alert('Delete this task?', draft.title, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: () => void deleteTask(original!).then((ok) => {
+      if (ok) { toast('Task deleted'); guard.leave() }
+    }) },
+  ])
+
+  return <Screen header={<NavHeader title={isNew ? 'Add Task' : 'Details'} back={isNew ? 'Cancel' : 'Back'} onBack={close}
+    right={!isNew ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Press label="Delete task" onPress={remove} style={[neu(colors).raised, styles.icon]}>
+        <MaterialIcons name="delete-outline" size={19} color={colors.danger} />
+      </Press>
+      <Press label={draft.doneAt ? 'Reopen task' : draft.repeat ? 'Done for now' : 'Mark done'} onPress={toggleDone}
+        style={[draft.doneAt ? neu(colors).primary : neu(colors).raised, styles.icon]}>
+        <MaterialIcons name={draft.doneAt ? 'undo' : 'check'} size={19} color={draft.doneAt ? colors.onPrimary : colors.success} />
+      </Press>
+      <Press label="Save" disabled={!dirty || saving} onPress={() => void commit()}
+        style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 12, minHeight: 34, justifyContent: 'center' }]}>
+        <T v="label" color={colors.primary}>Save</T></Press>
+    </View> : undefined} />}>
 
     {isNew ? <Card style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -218,7 +241,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
           <T v="bodySm" color={colors.muted}>Tap as many as you like. Each one alerts you before the task starts.</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             <Chip label="None" tone="raised" selected={offsets.length === 0} onPress={() => setReminders([])} />
-            {reminderChoices.map((offset) => <Chip key={offset} label={offset ? minutesUntilLabel(offset) + ' before' : 'At start'}
+            {reminderChoices.map((offset) => <Chip key={offset} label={offset ? minutesUntilLabel(offset) : 'At start'}
               tone="raised" selected={offsets.includes(offset)} onPress={() => toggleReminder(offset)} />)}
           </View>
           {alertTimes.length > 0 && <T v="mono" color={colors.primary}>Alerts at {alertTimes.map((at) => clock(at)).join(' · ')}</T>}
@@ -255,26 +278,14 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
       : <>
         {!draft.doneAt && <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
           onPress={() => dirty ? void commit((task) => { guard.leave(); void startFocus(task) }) : (guard.leave(), void startFocus(draft))} />}
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <SecondaryButton style={{ flex: 1 }} icon={draft.doneAt ? 'undo' : 'check'} tone="primary" label={draft.doneAt ? 'Reopen' : draft.repeat ? 'Done for now' : 'Mark done'}
-            onPress={() => {
-              const target = { ...draft, doneAt: draft.doneAt ? null : Date.now() }
-              if (dirty) return void commit(() => { void setDone(target, !draft.doneAt); guard.leave() })
-              void setDone(draft, !draft.doneAt).then((ok) => { if (ok) guard.leave() })
-            }} />
-          <SecondaryButton style={{ flex: 1 }} icon="delete-outline" tone="danger" label="Delete" onPress={() =>
-            Alert.alert('Delete this task?', draft.title, [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Delete', style: 'destructive', onPress: () => void deleteTask(original!).then((ok) => {
-                if (ok) { toast('Task deleted'); guard.leave() }
-              }) },
-            ])} />
-        </View>
       </>}
 
     <DateTimeSheet visible={picker === 'work'} title="Work on" value={draft.workAt} onClose={() => setPicker(null)}
       onChange={(workAt) => {
-        setDraft((current) => workAt === null ? withReminders({ ...current, workAt }, []) : { ...current, workAt })
+        setDraft((current) => workAt === null ? withReminders({ ...current, workAt }, [])
+          // First time a task gets a time: switch on the default reminders unless they were set by hand.
+          : current.workAt === null && !touched.reminder && !reminderOffsets(current).length ? withReminders({ ...current, workAt }, defaultReminders)
+          : { ...current, workAt })
         setTouched((current) => ({ ...current, work: true }))
       }} />
     <DateTimeSheet visible={picker === 'due'} title="Due" value={draft.dueAt} onClose={() => setPicker(null)}
@@ -282,3 +293,5 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   </Screen>
 }
 
+
+const styles = { icon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center' as const, justifyContent: 'center' as const } }
