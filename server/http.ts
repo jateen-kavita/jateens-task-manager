@@ -1,7 +1,10 @@
 import { authenticate, hash, normalizeUsername, refresh, signIn, validUsername } from './auth'
 import { database } from './database'
 import { applyMutation, bootstrap, pullChanges } from './sync'
-import { readMutation, sequence } from '../src/domain/sync'
+import { createHash } from 'node:crypto'
+import { getStore } from '@netlify/blobs'
+import { isId, readMutation, sequence } from '../src/domain/sync'
+import { attachmentLimit } from '../src/domain/planner'
 
 function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
@@ -77,6 +80,14 @@ export async function handle(request: Request, clientIp = 'local') {
         [session.owner_id,displayName.trim(),expectedRevision])
       return result.rows[0] ? json(result.rows[0]) : json({ error: 'Profile revision conflict' }, 409)
     }
+    const attachment = /^\/v1\/attachments\/([^/]+)$/.exec(path)
+    if (attachment && (request.method === 'PUT' || request.method === 'GET')) {
+      const session = await authenticate(request)
+      if (!session) return json({ error:'Unauthorized' },401)
+      const id = attachment[1]
+      if (!isId(id)) return json({ error:'Not found' },404)
+      return request.method === 'PUT' ? uploadAttachment(request,session.owner_id,id) : downloadAttachment(session.owner_id,id)
+    }
     if (path.startsWith('/v1/sync/')) {
       const session = await authenticate(request)
       if (!session) return json({ error:'Unauthorized' },401)
@@ -101,4 +112,41 @@ export async function handle(request: Request, clientIp = 'local') {
     if (error instanceof SyntaxError || error instanceof RangeError) return json({ error: 'Invalid request body' }, 400)
     return json({ error: 'Service unavailable' }, 503)
   }
+}
+
+const attachments = () => getStore({ name:'note-attachments', consistency:'strong' })
+
+type AttachmentRow = { object_key: string; mime_type: string; size_bytes: string; sha256: string; uploaded_at: Date | null }
+async function attachmentRow(ownerId: string, id: string) {
+  const result = await database().query<AttachmentRow>(
+    `SELECT object_key,mime_type,size_bytes,sha256,uploaded_at FROM note_attachments
+      WHERE owner_id=$1 AND id=$2 AND deleted_at IS NULL`,[ownerId,id])
+  return result.rows[0] ?? null
+}
+
+// The note that lists the attachment must sync first; the upload has to match its size and hash.
+async function uploadAttachment(request: Request, ownerId: string, id: string) {
+  const row = await attachmentRow(ownerId,id)
+  if (!row) return json({ error:'Attachment is not on a synced note yet' },409)
+  if (row.uploaded_at) return new Response(null,{status:204})
+  const size = Number(row.size_bytes)
+  const declared = Number(request.headers.get('content-length') ?? size)
+  if (request.headers.get('content-type')?.split(';')[0] !== row.mime_type || declared !== size || size > attachmentLimit.bytes) {
+    return json({ error:'Attachment does not match its note' },400)
+  }
+  const bytes = new Uint8Array(await request.arrayBuffer())
+  if (bytes.byteLength !== size || createHash('sha256').update(bytes).digest('hex') !== row.sha256) {
+    return json({ error:'Attachment does not match its note' },400)
+  }
+  await attachments().set(row.object_key,bytes.buffer as ArrayBuffer,{ metadata:{ mime:row.mime_type } })
+  await database().query('UPDATE note_attachments SET uploaded_at=now() WHERE owner_id=$1 AND id=$2 AND sha256=$3',[ownerId,id,row.sha256])
+  return new Response(null,{status:204})
+}
+
+async function downloadAttachment(ownerId: string, id: string) {
+  const row = await attachmentRow(ownerId,id)
+  if (!row?.uploaded_at) return json({ error:'Not found' },404)
+  const bytes = await attachments().get(row.object_key,{ type:'arrayBuffer' })
+  if (!bytes) return json({ error:'Not found' },404)
+  return new Response(bytes,{ headers:{ 'content-type':row.mime_type, 'cache-control':'private, max-age=31536000, immutable' } })
 }

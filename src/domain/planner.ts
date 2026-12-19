@@ -19,7 +19,20 @@ export type Task = {
 /** `days` are weekdays (0 = Sunday … 6 = Saturday). */
 export type Repeat = { every: 'day' } | { every: 'week'; days: number[] }
 export type Block = { id: string; title: string; start: number; end: number }
-export type Note = { id: string; title: string; body: string; updatedAt: number }
+export type Attachment = {
+  id: string
+  kind: 'image' | 'audio'
+  mime: string
+  size: number
+  sha256: string
+  createdAt: number
+  seconds?: number
+}
+export type Note = { id: string; title: string; body: string; updatedAt: number; attachments?: Attachment[] }
+export const attachmentLimit = { count: 12, bytes: 4_000_000 }
+export const attachmentTypes: Record<string, Attachment['kind']> = {
+  'image/jpeg': 'image', 'image/png': 'image', 'image/heic': 'image', 'audio/mp4': 'audio',
+}
 export type Session = {
   taskId: string
   plannedSeconds: number
@@ -41,6 +54,9 @@ export type Plan = {
   /** Device-only preferences; they are not part of task and note sync. */
   name?: string
   haptics?: boolean
+  /** Minutes after midnight for the daily agenda alerts; null or missing turns them off. */
+  morningAt?: number | null
+  eveningAt?: number | null
 }
 export const emptyPlan: Plan = {
   tasks: [], notes: [], blocks: [], session: null, window: 30, theme: 'system', welcomed: false,

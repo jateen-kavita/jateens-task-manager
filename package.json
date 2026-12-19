@@ -9,8 +9,9 @@
     "provision": "tsx server/provision.ts"
   },
   "dependencies": {
-    "@netlify/functions": "^4.0.0",
-    "@neondatabase/serverless": "^1.0.0"
+    "@neondatabase/serverless": "^1.0.0",
+    "@netlify/blobs": "^11.1.15",
+    "@netlify/functions": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
