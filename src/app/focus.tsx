@@ -9,6 +9,7 @@ import { TaskRow } from '../features/TaskBits'
 import { dueLabel, minutesLabel, mmss, progress } from '../ui/format'
 import { Card, Check, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar, Screen, SecondaryButton, Sheet, SlideAction, T } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
+import { Odometer } from '../ui/Odometer'
 
 const SIZE = 220
 const STROKE = 22
@@ -52,8 +53,8 @@ export default function Focus() {
             strokeLinecap="round" strokeDasharray={`${circumference} ${circumference}`} strokeDashoffset={circumference * (1 - fraction)} />
         </Svg>
         <View style={{ position: 'absolute', alignItems: 'center', gap: 4 }}>
-          <Inset style={{ borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 4 }}>
-            <T v="mono" accessibilityLabel={'Time remaining ' + mmss(left)} style={{ fontSize: 34, lineHeight: 42 }}>{mmss(left)}</T>
+          <Inset style={{ borderRadius: radius.md, paddingHorizontal: 10, paddingVertical: 2 }}>
+            <Odometer seconds={left} size={34} color={colors.ink} fade={colors.inset} />
           </Inset>
           <T v="labelSm" color={colors.primary}>{Math.round(fraction * 100)}% left</T>
         </View>
