@@ -20,8 +20,9 @@ const items: Record<string, { label: string; icon: IconName }> = {
 // iOS 26+ renders Apple's Liquid Glass; older systems get the frosted blur.
 const liquid = (() => { try { return isLiquidGlassAvailable() } catch { return false } })()
 const PAD = 5
-// The lens is this much wider than one tab; it shifts inward at the two ends so it stays inside the bar.
+// The lens is this much wider than one tab and stays centred on it; the row's side padding leaves room at the ends.
 const SPREAD = 10
+const PADX = PAD + SPREAD / 2
 
 /** A floating neumorphic shell: soft extruded shadow outside, Liquid Glass (or frost) inside. */
 function GlassShell({ round, style, children }: { round: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
@@ -56,7 +57,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets()
   const routes = state.routes.filter((route) => items[route.name])
   const [width, setWidth] = useState(0)
-  const slot = width ? (width - PAD * 2) / routes.length : 0
+  const slot = width ? (width - PADX * 2) / routes.length : 0
   const active = Math.max(0, routes.findIndex((route) => route.key === state.routes[state.index]?.key))
   const x = useRef(new Animated.Value(0)).current
   const squish = useRef(new Animated.Value(1)).current
@@ -98,7 +99,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
     const { slot: size, routes: list, left } = live.current
     if (!size) return
     const max = (list.length - 1) * size
-    const position = Math.max(0, Math.min(max, pageX - left - PAD - size / 2))
+    const position = Math.max(0, Math.min(max, pageX - left - PADX - size / 2))
     x.setValue(position)
     const index = Math.round(position / size)
     if (index !== live.current.hover) {
@@ -129,10 +130,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
         rowRef.current?.measureInWindow((left: number) => { live.current.left = left })
       }}>
         {slot > 0 && <Animated.View pointerEvents="none" style={[styles.lens, {
-          width: slot + SPREAD, transform: [{ translateX: routes.length > 2 ? x.interpolate({
-            inputRange: [0, slot, (routes.length - 2) * slot, (routes.length - 1) * slot],
-            outputRange: [0, slot - SPREAD / 2, (routes.length - 2) * slot - SPREAD / 2, (routes.length - 1) * slot - SPREAD],
-            extrapolate: 'clamp' }) : x }, { scaleX: squish }, { scale: lift }],
+          width: slot + SPREAD, transform: [{ translateX: x }, { scaleX: squish }, { scale: lift }],
           backgroundColor: light ? 'rgba(234,230,222,0.92)' : 'rgba(10,12,18,0.55)',
           boxShadow: light
             ? 'inset 3px 3px 7px rgba(170,160,145,0.55), inset -3px -3px 7px rgba(255,255,255,0.85)'
@@ -175,7 +173,8 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 12, right: 12 },
   group: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  row: { flexDirection: 'row', padding: PAD },
+  row: { flexDirection: 'row', paddingVertical: PAD, paddingHorizontal: PADX },
+  // Left edge at PAD: with width slot + SPREAD, translateX = index × slot centres it on the tab.
   lens: { position: 'absolute', top: PAD, bottom: PAD, left: PAD, borderRadius: radius.full },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 54, gap: 1 },
   cradle: { width: 66, height: 66, alignItems: 'center', justifyContent: 'center' },
