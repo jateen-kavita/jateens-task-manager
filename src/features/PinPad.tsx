@@ -66,7 +66,7 @@ export function PinPad({ title, subtitle, message, onComplete, onFaceId, footer,
             pressed && { transform: [{ scale: 0.93 }], opacity: 0.85 }]}>
           {key === 'face' ? <MaterialCommunityIcons name="face-recognition" size={28} color={colors.primary} />
             : key === 'back' ? <MaterialIcons name="backspace" size={24} color={colors.muted} />
-            : <T v="title" style={{ fontSize: 28 }}>{key}</T>}
+            : <T v="title" style={styles.digit}>{key}</T>}
         </Pressable>
       })}
     </View>
@@ -81,4 +81,6 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', width: 3 * 76 + 2 * 22, columnGap: 22, rowGap: 16, justifyContent: 'center' },
   key: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },
   round: { borderRadius: 38 },
+  // Its own line height: the title style's 22pt line would clip a 30pt digit.
+  digit: { fontSize: 30, lineHeight: 38, textAlign: 'center', includeFontPadding: false },
 })
