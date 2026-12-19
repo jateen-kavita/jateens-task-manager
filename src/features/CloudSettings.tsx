@@ -18,7 +18,7 @@ const labels: Record<WorkspaceControls['status'], string> = {
 
 const messageFor=(error:unknown) => {
   if (error instanceof CloudError) {
-    if (error.code==='sign-in') return 'Check your username and password.'
+    if (error.code==='sign-in' || error.code==='invalid') return 'Check your username and password (6 characters each).'
     if (error.code==='throttled') return 'Too many attempts. Try again later.'
     if (error.code==='offline') return 'Could not connect. Check your connection and try again.'
     return 'Cloud sync is unavailable. Try again later.'
@@ -56,9 +56,9 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
     {!!session && <T v="titleSm">Signed in as {session.username}</T>}
     {cloud.configured && (!session || cloud.status==='sign-in') && <>
       {!session && <Field accessibilityLabel="Username" autoCapitalize="none" autoCorrect={false}
-        textContentType="username" maxLength={80} value={username} onChangeText={setUsername}
+        textContentType="username" maxLength={6} value={username} onChangeText={setUsername}
         editable={!working} placeholder="Username"/>}
-      <Field accessibilityLabel="Password" secureTextEntry maxLength={256} value={password}
+      <Field accessibilityLabel="Password" secureTextEntry maxLength={6} value={password}
         onChangeText={setPassword} editable={!working} textContentType="password" placeholder="Password"/>
       <PrimaryButton label={working ? 'Connecting…' : 'Sign in to Daymark'} onPress={()=>{
         const secret=password

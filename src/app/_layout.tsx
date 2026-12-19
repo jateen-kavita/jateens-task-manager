@@ -6,6 +6,7 @@ import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_7
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { LockGate } from '../features/LockGate'
+import { AuthGate } from '../features/AuthGate'
 import { StoreProvider, useStore } from '../features/store'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
@@ -39,7 +40,7 @@ export default function RootLayout() {
   if (!loaded && !error) return null
   return <SafeAreaProvider>
     <LockGate>
-      <StoreProvider><Navigator /></StoreProvider>
+      <StoreProvider><AuthGate><Navigator /></AuthGate></StoreProvider>
     </LockGate>
   </SafeAreaProvider>
 }

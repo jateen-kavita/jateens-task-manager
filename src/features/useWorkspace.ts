@@ -170,8 +170,8 @@ export function useWorkspace() {
     })
   },[save,schedule,serial])
 
-  async function signIn(username:string,password:string) {
-    const next=await CloudSession.signIn(username,password)
+  async function signIn(username:string,password:string,create=false) {
+    const next=create ? await CloudSession.signUp(username,password) : await CloudSession.signIn(username,password)
     await serial(async()=>{
       const previous=state.current
       if (previous?.session && next.scope!==scope(previous)) {

@@ -1,181 +1,263 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Alert, AppState, Modal, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, Alert, AppState, Modal, Pressable, StyleSheet, View } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { authenticateFaceId, expoGo, getLock, makeLock, storeLock, supportsFaceId, verifyPin, type LockConfig } from '../platform/appLock'
-import { Field, PrimaryButton, SecondaryButton, T } from '../ui/kit'
+import { authenticateFaceId, expoGo, getLock, makeLock, storeLock, supportsFaceId, validPin, verifyPin, type LockConfig } from '../platform/appLock'
+import { play } from '../platform/sounds'
+import { PrimaryButton, SecondaryButton, T } from '../ui/kit'
 import { dark, neu, ThemeContext, useColors } from '../ui/theme'
+import { PinPad } from './PinPad'
 
 type LockControls = {
   config: LockConfig | null
+  canUseFace: boolean
   protectedView: boolean
-  manage: (config: LockConfig | null) => Promise<void>
+  /** Set when the user chose "Forgot PIN": the account signs out and the PIN is cleared. */
+  forgotten: boolean
+  setPin: (pin: string) => Promise<void>
+  checkPin: (pin: string) => Promise<{ ok: boolean; retryAt: number }>
+  clear: () => Promise<void>
   lock: () => void
 }
 const Context = createContext<LockControls | null>(null)
 
 export const useAppLock = () => useContext(Context)
 
-export function LockGate({ children }: {children:ReactNode}) {
-  const [config,setConfig] = useState<LockConfig | null>(null)
-  const [ready,setReady] = useState(false)
-  const [locked,setLocked] = useState(false)
-  const [covered,setCovered] = useState(AppState.currentState !== 'active')
-  const [pin,setPin] = useState('')
-  const [message,setMessage] = useState('')
-  const [working,setWorking] = useState(false)
-  const [canUseFace,setCanUseFace] = useState(false)
-  const busy = useRef(false)
+const waitMessage = (retryAt: number) => 'Too many tries. Wait ' + Math.ceil((retryAt - Date.now()) / 1000) + ' seconds.'
+
+export function LockGate({ children }: { children: ReactNode }) {
+  const [config, setConfig] = useState<LockConfig | null>(null)
+  const [ready, setReady] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [locked, setLocked] = useState(false)
+  const [covered, setCovered] = useState(AppState.currentState !== 'active')
+  const [message, setMessage] = useState('')
+  const [canUseFace, setCanUseFace] = useState(false)
+  const [forgotten, setForgotten] = useState(false)
+  const configRef = useRef<LockConfig | null>(null)
   const awayAt = useRef<number | null>(null)
-  const load = useCallback(()=>{
-    void getLock().then((value)=>{
-      setConfig(value)
+  const faceTried = useRef(false)
+  const faceBusy = useRef(false)
+
+  const apply = useCallback((value: LockConfig | null) => {
+    configRef.current = value
+    setConfig(value)
+  }, [])
+
+  const load = useCallback(() => {
+    setFailed(false)
+    void Promise.all([getLock(), supportsFaceId().catch(() => false)]).then(([value, face]) => {
+      apply(value)
+      setCanUseFace(face)
       setLocked(Boolean(value))
       setReady(true)
-      setMessage('')
-      void supportsFaceId().then(setCanUseFace).catch(()=>setCanUseFace(false))
-    }).catch(()=>setMessage('Daymark could not read your app lock.'))
-  },[])
-  useEffect(load,[load])
-  useEffect(()=>{
-    const listener = AppState.addEventListener('change',(state)=>{
-      if (!config) return
-      if (state!=='active') {
+    }).catch(() => setFailed(true))
+  }, [apply])
+  useEffect(load, [load])
+
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (!configRef.current) return
+      if (state !== 'active') {
         awayAt.current ??= Date.now()
         setCovered(true)
       } else {
-        if (awayAt.current!==null && Date.now()-awayAt.current>=60_000) {
+        // Face ID's own prompt briefly makes the app inactive; only a real minute away locks it.
+        if (awayAt.current !== null && Date.now() - awayAt.current >= 60_000) {
+          faceTried.current = false
           setLocked(true)
-          setPin('')
         }
-        awayAt.current=null
+        awayAt.current = null
         setCovered(false)
       }
     })
-    return ()=>listener.remove()
-  },[config])
-  const manage = async (value: LockConfig | null) => {
-    await storeLock(value)
-    setConfig(value)
-    if (!value) setLocked(false)
-  }
-  async function unlock(face: boolean) {
-    if (busy.current || !config) return
-    busy.current=true
-    setWorking(true)
+    return () => listener.remove()
+  }, [])
+
+  const tryFace = useCallback(async () => {
+    if (faceBusy.current) return
+    faceBusy.current = true
+    faceTried.current = true
     setMessage('')
     try {
-      if (face) {
-        if (!await authenticateFaceId()) return setMessage('Use your Daymark PIN.')
-      } else {
-        if (!/^\d{6}$/.test(pin)) return setMessage('Enter your six-digit PIN.')
-        const result=await verifyPin(pin,config)
-        setConfig(result.config)
-        if (!result.ok) return setMessage(Date.now()<result.config.retryAt
-          ? 'Try again in '+Math.ceil((result.config.retryAt-Date.now())/1000)+' seconds.' : 'The PIN is incorrect.')
-      }
-      setLocked(false)
+      if (await authenticateFaceId()) {
+        play('sparkle')
+        setLocked(false)
+      } else setMessage('Face ID didn\'t work. Enter your PIN.')
     } catch {
-      setMessage('Daymark could not unlock. Please try again.')
+      setMessage('Enter your PIN.')
     } finally {
-      setPin('')
-      setWorking(false)
-      busy.current=false
+      faceBusy.current = false
     }
+  }, [])
+
+  // Face ID always goes first; the PIN pad is there if it fails or is cancelled.
+  useEffect(() => {
+    if (ready && locked && !covered && canUseFace && !faceTried.current) void tryFace()
+  }, [ready, locked, covered, canUseFace, tryFace])
+
+  const checkPin = useCallback(async (pin: string) => {
+    const current = configRef.current
+    if (!current) return { ok: true, retryAt: 0 }
+    if (Date.now() < current.retryAt) return { ok: false, retryAt: current.retryAt }
+    const result = await verifyPin(pin, current)
+    apply(result.config)
+    return { ok: result.ok, retryAt: result.config.retryAt }
+  }, [apply])
+
+  const unlockWithPin = async (pin: string) => {
+    const result = await checkPin(pin)
+    if (result.ok) {
+      setMessage('')
+      play('sparkle')
+      setLocked(false)
+      return true
+    }
+    setMessage(Date.now() < result.retryAt ? waitMessage(result.retryAt) : 'Wrong PIN. Try again.')
+    return false
   }
-  return <Context.Provider value={{config,manage,protectedView:Boolean(config && (locked || covered)),lock:()=>{setMessage('');setLocked(true)}}}>
+
+  const controls: LockControls = {
+    config, canUseFace, forgotten,
+    protectedView: Boolean(config && (locked || covered)),
+    setPin: async (pin) => {
+      const next = await makeLock(pin)
+      await storeLock(next)
+      apply(next)
+      setForgotten(false)
+    },
+    checkPin,
+    clear: async () => {
+      await storeLock(null)
+      apply(null)
+      setLocked(false)
+      setForgotten(false)
+    },
+    lock: () => { faceTried.current = false; setMessage(''); setLocked(true) },
+  }
+
+  const forgot = () => Alert.alert('Forgot your PIN?', 'You\'ll sign out, then sign in with your username and password and choose a new PIN. Changes that haven\'t synced yet stay on this device.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Sign out', style: 'destructive', onPress: () => { setForgotten(true); setLocked(false); setMessage('') } },
+  ])
+
+  const showGate = !ready || Boolean(config && (covered || locked))
+  return <Context.Provider value={controls}>
     {ready && children}
-    <Modal visible={!ready || Boolean(config && (covered || locked))} animationType="none" presentationStyle="fullScreen">
+    <Modal visible={showGate} animationType="fade" presentationStyle="fullScreen">
       <ThemeContext.Provider value={dark}>
         <SafeAreaView style={styles.gate}>
-          <View style={[neu(dark).primary, styles.badge]}><MaterialIcons name="lock-outline" size={34} color={dark.onPrimary}/></View>
-          <T v="display" accessibilityRole="header">Daymark</T>
-          {!ready && (message ? <PrimaryButton label="Retry" onPress={load}/> : <ActivityIndicator color={dark.primary}/>)}
-          {ready && locked && <>
-            <T v="body" color={dark.muted}>Unlock your workspace</T>
-            <Field accessibilityLabel="Daymark app PIN" secureTextEntry keyboardType="number-pad" maxLength={6}
-              value={pin} onChangeText={setPin} editable={!working} placeholder="Six-digit PIN"
-              onSubmitEditing={()=>void unlock(false)} style={{fontSize:22,letterSpacing:8,textAlign:'center'}}/>
-            <PrimaryButton label={working ? 'Checking…' : 'Unlock with PIN'} onPress={()=>void unlock(false)}/>
-            {config?.faceId && canUseFace && <SecondaryButton icon="face" label="Use Face ID" onPress={()=>void unlock(true)}/>}
-          </>}
-          {!!message && <T v="bodySm" accessibilityLiveRegion="polite" color={dark.muted}>{message}</T>}
+          {!ready || !locked ? <View style={{ alignItems: 'center', gap: 16 }}>
+            <View style={[neu(dark).primary, styles.badge]}><MaterialIcons name="lock-outline" size={34} color={dark.onPrimary} /></View>
+            <T v="display" accessibilityRole="header">Daymark</T>
+            {!ready && (failed ? <PrimaryButton label="Retry" onPress={load} /> : <ActivityIndicator color={dark.primary} />)}
+          </View> : <PinPad title="Enter PIN" subtitle="Unlock your Daymark" message={message}
+            onComplete={unlockWithPin} onFaceId={canUseFace ? () => void tryFace() : undefined}
+            footer={<Pressable accessibilityRole="button" onPress={forgot} hitSlop={10}>
+              <T v="label" color={dark.primary}>Forgot PIN?</T>
+            </Pressable>} />}
         </SafeAreaView>
       </ThemeContext.Provider>
     </Modal>
   </Context.Provider>
 }
 
-export function LockSettings({close}: {close:()=>void}) {
-  const colors=useColors()
-  const control=useContext(Context)
-  const [mode,setMode]=useState<'pin'|'disable'|'face' | null>(null)
-  const [oldPin,setOldPin]=useState('')
-  const [pin,setPin]=useState('')
-  const [confirm,setConfirm]=useState('')
-  const [message,setMessage]=useState('')
-  const busy=useRef(false)
+/** First-run PIN setup: choose four digits, confirm them, then Face ID is switched on if the phone has it. */
+export function PinSetup() {
+  const control = useContext(Context)
+  const [first, setFirst] = useState<string | null>(null)
+  const [message, setMessage] = useState('')
   if (!control) return null
-  const {config,manage,lock}=control
-  async function submit() {
-    if (busy.current) return
-    setMessage('')
-    if (mode==='pin' && (!/^\d{6}$/.test(pin) || pin!==confirm)) return setMessage('Enter and confirm the same six-digit PIN.')
-    if (config && !/^\d{6}$/.test(oldPin)) return setMessage('Enter the current PIN.')
-    busy.current=true
-    try {
-      if (config) {
-        const result=await verifyPin(oldPin,config)
-        await manage(result.config)
-        if (!result.ok) return setMessage(Date.now()<result.config.retryAt
-          ? 'PIN attempts are temporarily locked. Try again later.' : 'The current PIN is incorrect.')
-      }
-      if (mode==='disable') await manage(null)
-      if (mode==='pin') await manage(await makeLock(pin,config?.faceId ?? false))
-      if (mode==='face' && config) {
-        if (!config.faceId && !await authenticateFaceId()) return setMessage('Face ID setup did not complete.')
-        await manage({...config,faceId:!config.faceId,failures:0,retryAt:0})
-      }
-      setMode(null)
-      setOldPin('')
-      setPin('')
-      setConfirm('')
-    } catch {
-      setMessage('The app lock settings could not be saved.')
-    } finally {
-      busy.current=false
+  const complete = async (pin: string) => {
+    if (!validPin(pin)) return false
+    if (first === null) {
+      setFirst(pin)
+      setMessage('')
+      return true
     }
+    if (pin !== first) {
+      setFirst(null)
+      setMessage('The PINs didn\'t match. Start again.')
+      return false
+    }
+    await control.setPin(pin)
+    play('created')
+    // Ask once now so iOS grants Face ID; after this it's always tried first.
+    if (control.canUseFace) await authenticateFaceId().catch(() => false)
+    return true
   }
-  const box={keyboardType:'number-pad' as const,secureTextEntry:true,maxLength:6}
-  return <View style={{gap:10}}>
-    <T v="bodySm" color={colors.muted}>{config ? 'App lock is on. Daymark locks after a minute away.' : 'Protect your workspace with a six-digit app PIN.'}</T>
-    <SecondaryButton icon="pin" label={config ? 'Change PIN' : 'Set up App Lock'} onPress={()=>setMode('pin')}/>
-    {config && <>
-      <SecondaryButton icon="lock" label="Lock now" onPress={()=>{close();lock()}}/>
-      <SecondaryButton icon="lock-open" tone="danger" label="Turn off app lock" onPress={()=>setMode('disable')}/>
-      {expoGo ? <T v="bodySm" color={colors.muted}>Face ID works in the installed Daymark app (not Expo Go).</T>
-        : <SecondaryButton icon="face" label={config.faceId ? 'Turn off Face ID' : 'Use Face ID'} onPress={()=>{
-          void supportsFaceId().then((available)=>{
-            if (available || config.faceId) setMode('face')
-            else Alert.alert('Face ID unavailable','Continue using your Daymark PIN.')
-          }).catch(()=>setMessage('Face ID availability could not be checked.'))
-        }}/>}
-    </>}
-    {mode && <>
-      {config && <Field accessibilityLabel="Current PIN" {...box} value={oldPin} onChangeText={setOldPin} placeholder="Current PIN"/>}
-      {mode==='pin' && <>
-        <Field accessibilityLabel="New PIN" {...box} value={pin} onChangeText={setPin} placeholder="New six-digit PIN"/>
-        <Field accessibilityLabel="Confirm new PIN" {...box} value={confirm} onChangeText={setConfirm} placeholder="Confirm PIN"/>
-      </>}
-      <View style={{flexDirection:'row',gap:10}}>
-        <SecondaryButton style={{flex:1}} label="Cancel" onPress={()=>{setMode(null);setOldPin('');setPin('');setConfirm('');setMessage('')}}/>
-        <PrimaryButton style={{flex:1}} label="Confirm" onPress={()=>void submit()}/>
-      </View>
-    </>}
-    {!!message && <T v="bodySm" accessibilityLiveRegion="polite" color={colors.danger}>{message}</T>}
+  return <ThemeContext.Provider value={dark}>
+    <SafeAreaView style={styles.gate}>
+      <PinPad title={first === null ? 'Create your PIN' : 'Confirm your PIN'} message={message} onComplete={complete}
+        subtitle={first === null
+          ? 'Choose 4 digits to unlock Daymark.' + (control.canUseFace ? ' Face ID is used first; the PIN is the backup.' : '')
+          : 'Enter the same 4 digits again.'} />
+    </SafeAreaView>
+  </ThemeContext.Provider>
+}
+
+/** Settings: change the PIN (current PIN first) and lock now. */
+export function LockSettings({ close }: { close: () => void }) {
+  const colors = useColors()
+  const control = useContext(Context)
+  const [step, setStep] = useState<'current' | 'new' | 'confirm' | null>(null)
+  const [fresh, setFresh] = useState('')
+  const [message, setMessage] = useState('')
+  if (!control?.config) return null
+  const { checkPin, setPin, lock, canUseFace } = control
+
+  const complete = async (pin: string) => {
+    if (step === 'current') {
+      const result = await checkPin(pin)
+      if (!result.ok) {
+        setMessage(Date.now() < result.retryAt ? waitMessage(result.retryAt) : 'That isn\'t your current PIN.')
+        return false
+      }
+      setMessage('')
+      setStep('new')
+      return true
+    }
+    if (step === 'new') {
+      setFresh(pin)
+      setStep('confirm')
+      return true
+    }
+    if (pin !== fresh) {
+      setMessage('The PINs didn\'t match. Enter a new PIN again.')
+      setStep('new')
+      return false
+    }
+    await setPin(pin)
+    play('saved')
+    setStep(null)
+    setMessage('')
+    return true
+  }
+
+  return <View style={{ gap: 10 }}>
+    <T v="bodySm" color={colors.muted}>
+      {expoGo ? 'Face ID works in the installed app (not Expo Go). Here the 4-digit PIN unlocks Daymark.'
+        : canUseFace ? 'Face ID unlocks Daymark first. If it fails, use your 4-digit PIN. Daymark locks after a minute away.'
+        : 'Your 4-digit PIN unlocks Daymark. It locks after a minute away.'}
+    </T>
+    <SecondaryButton icon="pin" label="Change PIN" onPress={() => { setMessage(''); setStep('current') }} />
+    <SecondaryButton icon="lock" label="Lock now" onPress={() => { close(); lock() }} />
+    <Modal visible={step !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setStep(null)}>
+      <ThemeContext.Provider value={colors}>
+        <SafeAreaView style={[styles.gate, { backgroundColor: colors.canvas }]}>
+          <PinPad message={message} onComplete={complete}
+            title={step === 'current' ? 'Current PIN' : step === 'new' ? 'New PIN' : 'Confirm new PIN'}
+            subtitle={step === 'current' ? 'Enter your current 4-digit PIN.' : step === 'new' ? 'Choose 4 new digits.' : 'Enter the new PIN again.'}
+            footer={<Pressable accessibilityRole="button" onPress={() => setStep(null)} hitSlop={10}>
+              <T v="label" color={colors.primary}>Cancel</T>
+            </Pressable>} />
+        </SafeAreaView>
+      </ThemeContext.Provider>
+    </Modal>
   </View>
 }
-const styles=StyleSheet.create({
-  gate:{flex:1,padding:24,justifyContent:'center',gap:16,backgroundColor:dark.canvas},
-  badge:{width:72,height:72,borderRadius:24,alignItems:'center',justifyContent:'center'},
+
+const styles = StyleSheet.create({
+  gate: { flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center', gap: 16, backgroundColor: dark.canvas },
+  badge: { width: 72, height: 72, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
 })
