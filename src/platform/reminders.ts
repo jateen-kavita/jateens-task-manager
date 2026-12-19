@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications'
-import { addDays, dayStart, type Plan } from '../domain/planner'
+import { addDays, dayStart, minutesUntilLabel, reminderOffsets, type Plan } from '../domain/planner'
 
 const prefix='daymark:'
 let queue: Promise<void> = Promise.resolve()
@@ -17,12 +17,15 @@ export function reconcileReminders(plan:Plan,scope:string) {
     if (granted) {
       for (const task of plan.tasks) {
         if (task.doneAt) continue
-        const add=(type:string,at:number) => {
+        const add=(type:string,at:number,body='You have a task reminder.') => {
           if (at<=stamp || at>stamp+31*24*60*60_000) return
           const title=plan.hideTitles===false ? task.title : 'Daymark reminder'
-          wanted.set(scopedPrefix+task.id+':'+type+':'+at+':'+Number(plan.hideTitles!==false),{title,body:'You have a task reminder.',at,taskId:task.id})
+          wanted.set(scopedPrefix+task.id+':'+type+':'+at+':'+Number(plan.hideTitles!==false),{title,body,at,taskId:task.id})
         }
-        if (task.workAt!==null && task.remindBefore!=null) add('work',task.workAt-task.remindBefore*60_000)
+        // One alert per reminder: "Starts in 30 min", "Starts in 10 min", "Starting now".
+        if (task.workAt!==null) for (const offset of reminderOffsets(task)) {
+          add('work'+offset,task.workAt-offset*60_000,offset ? 'Starts in '+minutesUntilLabel(offset)+'.' : 'Starting now.')
+        }
         if (plan.snoozes?.[task.id]) add('snooze',plan.snoozes[task.id])
       }
     }

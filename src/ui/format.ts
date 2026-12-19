@@ -1,4 +1,4 @@
-import { addDays, dayStart, remainingMinutes, type Task } from '../domain/planner'
+import { addDays, dayStart, remainingMinutes, reminderOffsets, type Task } from '../domain/planner'
 
 const fmt = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', options)
 const timeFmt = fmt({ hour: 'numeric', minute: '2-digit' })
@@ -55,7 +55,7 @@ export function dueLabel(task: Task, now = Date.now()) {
   return 'Due ' + (day === 'Today' ? clock(task.dueAt) : day)
 }
 
-export const remindersCount = (task: Task) => (task.remindBefore != null ? 1 : 0)
+export const remindersCount = (task: Task) => reminderOffsets(task).length
 
 export function taskMeta(task: Task, now = Date.now()) {
   const parts: string[] = [minutesLabel(remainingMinutes(task))]

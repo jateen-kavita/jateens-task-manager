@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Alert, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { addDays, finishSession, remainingMinutes, remainingSeconds, type Task } from '../domain/planner'
+import { addDays, finishSession, remainingMinutes, remainingSeconds, reminderTimes, type Task } from '../domain/planner'
 import { useStore } from '../features/store'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
@@ -26,7 +26,7 @@ export default function Replan() {
     <Empty icon="calendar-question" title="Nothing to replan" body="Replanning works on the task from your focus session." />
   </Screen>
 
-  const reminderAt = task.remindBefore != null ? workAt - task.remindBefore * 60_000 : null
+  const reminderAt = reminderTimes({ ...task, workAt })[0] ?? null
   const crossesDue = task.dueAt !== null && workAt + left * 60_000 > task.dueAt
   const p = progress(task)
 

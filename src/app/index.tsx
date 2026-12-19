@@ -3,7 +3,7 @@ import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { recommendations, remainingMinutes } from '../domain/planner'
 import { useStore } from '../features/store'
-import { clock, greeting, minutesLabel, relativeDay } from '../ui/format'
+import { clock, greeting, minutesLabel, relativeDay, remindersCount } from '../ui/format'
 import { Card, IconTile, Press, PrimaryButton, Screen, SecondaryButton, T } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
 
@@ -47,7 +47,7 @@ export default function Welcome() {
             <T v="titleSm" numberOfLines={1}>{task.title}</T>
             <T v="bodySm" color={colors.muted} numberOfLines={1}>{[minutesLabel(remainingMinutes(task)),
               task.workAt !== null ? relativeDay(task.workAt, now) + ' ' + clock(task.workAt) : task.area,
-              task.remindBefore != null ? 'Reminder set' : task.dueAt ? 'Due ' + relativeDay(task.dueAt, now) : null].filter(Boolean).join(' · ')}</T>
+              remindersCount(task) ? (remindersCount(task) > 1 ? remindersCount(task) + ' reminders' : 'Reminder set') : task.dueAt ? 'Due ' + relativeDay(task.dueAt, now) : null].filter(Boolean).join(' · ')}</T>
           </View>
         </View>
       </Press>)}

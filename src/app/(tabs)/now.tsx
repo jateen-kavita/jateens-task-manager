@@ -34,12 +34,7 @@ export default function Now() {
 
   return <Screen tabbar>
     <View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <T v="label" color={colors.primary} numberOfLines={1} style={{ flex: 1 }}>{salutation(now, displayName)}</T>
-        <Press label="Settings" onPress={() => router.push('/settings')} style={[neu(colors).raised, { borderRadius: radius.full, padding: 7 }]}>
-          <MaterialIcons name="settings" size={18} color={colors.muted} />
-        </Press>
-      </View>
+      <T v="label" color={colors.primary} numberOfLines={1}>{salutation(now, displayName)}</T>
       <T v="display" style={{ marginTop: 2 }}>Now</T>
     </View>
 

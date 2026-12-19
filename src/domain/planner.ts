@@ -7,7 +7,10 @@ export type Task = {
   priority: number
   workAt: number | null
   dueAt: number | null
+  /** Legacy single reminder; read through reminderOffsets(). New saves use `reminders`. */
   remindBefore?: number | null
+  /** Minutes before workAt to alert (0 = at start), largest first; omitted when there are none. */
+  reminders?: number[]
   doneAt: number | null
   focusedSeconds: number
   steps: { id: string; title: string; done: boolean }[]
@@ -59,6 +62,23 @@ export type Plan = {
   morningAt?: number | null
   eveningAt?: number | null
 }
+export const reminderLimit = 6
+/** Every reminder offset of a task, largest first, including a legacy single reminder. */
+export function reminderOffsets(task: Task): number[] {
+  const list = task.reminders ?? (task.remindBefore != null ? [task.remindBefore] : [])
+  return [...new Set(list)].sort((a, b) => b - a)
+}
+/** Sets a task's reminders, dropping the legacy field. */
+export function withReminders(task: Task, offsets: number[]): Task {
+  const { remindBefore: _, reminders: __, ...rest } = task
+  const list = [...new Set(offsets)].sort((a, b) => b - a).slice(0, reminderLimit)
+  return list.length ? { ...rest, reminders: list } : rest
+}
+/** "30 min", "1 hour", "1 day" for reminder offsets. */
+export const minutesUntilLabel = (minutes: number) => minutes % 1440 === 0 ? (minutes / 1440) + (minutes === 1440 ? ' day' : ' days')
+  : minutes % 60 === 0 ? (minutes / 60) + (minutes === 60 ? ' hour' : ' hours') : minutes + ' min'
+/** When each reminder fires, earliest first. */
+export const reminderTimes = (task: Task) => task.workAt === null ? [] : reminderOffsets(task).map((offset) => task.workAt! - offset * 60_000)
 export const emptyPlan: Plan = {
   tasks: [], notes: [], blocks: [], session: null, window: 30, theme: 'system', welcomed: false,
 }

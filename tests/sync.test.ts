@@ -83,3 +83,21 @@ test('syncs busy blocks, including ones created before block sync', async () => 
   const remote: Change = { kind: 'block', id, revision: 1, sequence: 1, value: { ...block, title: 'Gym (moved)' } }
   assert.equal(acceptChanges(newWorkspace(), [remote]).plan.blocks[0]?.title, 'Gym (moved)')
 })
+
+test('tasks carry several reminders, and an old single reminder becomes a list', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const { reminderTimes, withReminders } = await import('../src/domain/planner.ts')
+  const id = '3c5d7d3e-6f1a-4c2b-9a7e-1f2d3c4b5a69'
+  const base = { id, title: 'Call', area: 'Work', minutes: 30, priority: 1, workAt: 1_700_000_000_000, dueAt: null, doneAt: null,
+    focusedSeconds: 0, steps: [] }
+  const many = readValue('task', id, { ...base, reminders: [0, 30, 10] }) as { reminders?: number[] }
+  assert.deepEqual(many.reminders, [30, 10, 0])
+  assert.deepEqual((readValue('task', id, { ...base, remindBefore: 15 }) as { reminders?: number[] }).reminders, [15])
+  assert.equal('reminders' in (readValue('task', id, { ...base, remindBefore: null }) as object), false)
+  assert.equal(readValue('task', id, { ...base, reminders: [10, 10] }), undefined)
+  assert.equal(readValue('task', id, { ...base, reminders: [1, 2, 3, 4, 5, 6, 7] }), undefined)
+  assert.equal(readValue('task', id, { ...base, workAt: null, reminders: [10] }), undefined)
+  const task = withReminders({ ...base, remindBefore: 5 } as never, [0, 30])
+  assert.equal('remindBefore' in task, false)
+  assert.deepEqual(reminderTimes(task), [base.workAt - 30 * 60_000, base.workAt])
+})

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, remainingMinutes, repeatsBetween, type Block, type Task } from '../../domain/planner'
+import { addDays, dayStart, remainingMinutes, reminderOffsets, repeatsBetween, type Block, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskRow, openTask } from '../../features/TaskBits'
 import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
@@ -88,7 +88,7 @@ export default function PlanScreen() {
                   {task.doneAt ? <Chip icon="check" label="Done" tone="success" />
                     : p.status && <Chip label={p.status} tone={p.done ? 'primary' : 'inset'} />}
                   {task.repeat && <Chip icon="repeat" label={task.repeat.every === 'day' ? 'Daily' : task.repeat.days.length + '×/wk'} />}
-                  {task.remindBefore != null && <Chip icon="notifications-none" label={task.remindBefore ? task.remindBefore + 'm' : 'At start'} />}
+                  {reminderOffsets(task).length > 0 && <Chip icon="notifications-none" label={reminderOffsets(task).length > 1 ? String(reminderOffsets(task).length) : reminderOffsets(task)[0] ? reminderOffsets(task)[0] + 'm' : 'At start'} />}
                 </View>
               </View>
               {upcoming ? <View accessibilityLabel="Repeats on this day" style={{ alignSelf: 'center', padding: 4 }}>

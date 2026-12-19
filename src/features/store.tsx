@@ -3,7 +3,7 @@ import { ActivityIndicator, Animated, AppState, StyleSheet, useColorScheme, View
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { localScope } from '../data/local'
-import { completeTask, finishSession, remainingMinutes, remainingSeconds, type Block, type Note, type Plan, type Task } from '../domain/planner'
+import { completeTask, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, type Block, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity } from '../platform/liveActivity'
 import { discard } from './attachments'
@@ -138,7 +138,7 @@ function useStoreValue() {
     const saved = latest.tasks.find((item) => item.id === task.id)
     if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This task changed on another device. Reopen it to see the latest version.')
     const snoozes = { ...latest.snoozes }
-    if (task.doneAt || saved?.workAt !== task.workAt || saved?.remindBefore !== task.remindBefore) delete snoozes[task.id]
+    if (task.doneAt || saved?.workAt !== task.workAt || String(saved ? reminderOffsets(saved) : []) !== String(reminderOffsets(task))) delete snoozes[task.id]
     return { ...latest, snoozes, tasks: saved
       ? latest.tasks.map((item) => item.id === task.id ? { ...task, focusedSeconds: item.focusedSeconds } : item)
       : [...latest.tasks, task] }

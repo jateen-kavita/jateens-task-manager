@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppState, Linking, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import type { Task } from '../domain/planner'
+import { reminderTimes, type Task } from '../domain/planner'
 import { readPermission, reconcileReminders, requestPermission } from '../platform/reminders'
 import { useStore } from '../features/store'
 import { openTask } from '../features/TaskBits'
@@ -24,7 +24,8 @@ export default function Notifications() {
     return () => listener.remove()
   }, [check])
 
-  const alertAt = (task: Task) => plan.snoozes?.[task.id] ?? (task.workAt !== null && task.remindBefore != null ? task.workAt - task.remindBefore * 60_000 : null)
+  // The next alert still to come: a snooze, or the soonest reminder that hasn't fired yet.
+  const alertAt = (task: Task) => plan.snoozes?.[task.id] ?? reminderTimes(task).find((at) => at > now) ?? null
   const upcoming = plan.tasks.filter((task) => !task.doneAt && (alertAt(task) ?? 0) > now).sort((a, b) => alertAt(a)! - alertAt(b)!)
   const preview = upcoming[0]
 

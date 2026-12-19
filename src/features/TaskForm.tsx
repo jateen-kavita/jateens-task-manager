@@ -3,7 +3,7 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { remainingMinutes, type Area, type Repeat, type Task } from '../domain/planner'
+import { minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, withReminders, type Area, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T } from '../ui/kit'
@@ -13,14 +13,12 @@ import { useStore } from './store'
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const durations = [5, 10, 15, 25, 30, 45, 60, 90]
-const reminderChoices: { value: number | null; label: string }[] = [
-  { value: null, label: 'None' }, { value: 0, label: 'At start' }, { value: 5, label: '5 min' },
-  { value: 10, label: '10 min' }, { value: 15, label: '15 min' }, { value: 30, label: '30 min' }, { value: 60, label: '1 hour' },
-]
+// Pick any number of these (up to 6); each one is its own alert before the task starts.
+const reminderChoices = [0, 5, 10, 15, 30, 60, 120, 1440]
 const priorities = [{ value: '0', label: 'Low' }, { value: '1', label: 'Normal' }, { value: '2', label: 'High' }, { value: '3', label: 'Urgent' }]
 
 const blank = (workAt: number | null): Task => ({ id: randomUUID(), title: '', area: 'Personal', minutes: 25, priority: 1,
-  workAt, dueAt: null, remindBefore: null, doneAt: null, focusedSeconds: 0, steps: [] })
+  workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] })
 
 export function TaskForm({ original, initialWorkAt = null }: { original: Task | null; initialWorkAt?: number | null }) {
   const { colors, now, saveTask, deleteTask, setDone, startFocus, toggleStep, toast, plan } = useStore()
@@ -35,6 +33,16 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   const update = (patch: Partial<Task>, field?: string) => {
     setDraft((current) => ({ ...current, ...patch }))
     if (field) setTouched((current) => ({ ...current, [field]: true }))
+  }
+  const setReminders = (offsets: number[]) => {
+    setDraft((current) => withReminders(current, offsets))
+    setTouched((current) => ({ ...current, reminder: true }))
+  }
+  const toggleReminder = (offset: number) => {
+    const current = reminderOffsets(draft)
+    if (current.includes(offset)) return setReminders(current.filter((item) => item !== offset))
+    if (current.length >= reminderLimit) return toast('Up to ' + reminderLimit + ' reminders per task')
+    setReminders([...current, offset])
   }
   const mode: 'once' | 'daily' | 'custom' = !draft.repeat ? 'once' : draft.repeat.every === 'day' ? 'daily' : 'custom'
   const setMode = (next: 'once' | 'daily' | 'custom') => {
@@ -51,11 +59,13 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   const parsed = useMemo(() => capture.trim() ? parseSmartCapture(capture, Date.now()) : null, [capture])
   useEffect(() => {
     if (!isNew || !parsed) return
-    setDraft((current) => ({ ...current, title: parsed.title.slice(0, 160),
-      minutes: !touched.minutes && parsed.minutes ? parsed.minutes : current.minutes,
-      workAt: !touched.work && parsed.workAt ? parsed.workAt : current.workAt,
-      dueAt: !touched.due && parsed.dueAt ? parsed.dueAt : current.dueAt,
-      remindBefore: !touched.reminder && parsed.reminder !== null ? parsed.reminder : current.remindBefore }))
+    setDraft((current) => {
+      const next = { ...current, title: parsed.title.slice(0, 160),
+        minutes: !touched.minutes && parsed.minutes ? parsed.minutes : current.minutes,
+        workAt: !touched.work && parsed.workAt ? parsed.workAt : current.workAt,
+        dueAt: !touched.due && parsed.dueAt ? parsed.dueAt : current.dueAt }
+      return !touched.reminder && parsed.reminder !== null ? withReminders(next, [parsed.reminder]) : next
+    })
   }, [parsed, isNew, touched])
 
   // Keep the screen in step if the task changes elsewhere (sync, focus session) while nothing is edited here.
@@ -69,9 +79,9 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     if (saving) return
     const title = draft.title.trim()
     if (!title) return toast('Give the task a title')
-    if (draft.remindBefore != null && draft.workAt === null) return toast('Set a work time for the reminder')
-    setSaving(true)
+    if (reminderOffsets(draft).length && draft.workAt === null) return toast('Set a work time for the reminders')
     if (draft.repeat && draft.workAt === null) return toast('Set a work time for a repeating task')
+    setSaving(true)
     const { description, ...rest } = draft
     const task: Task = description?.trim() ? { ...rest, title, description: description.trim() } : { ...rest, title }
     const ok = await saveTask(task, baseline)
@@ -102,7 +112,8 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   }
 
   const p = progress(draft)
-  const reminderAt = draft.workAt !== null && draft.remindBefore != null ? draft.workAt - draft.remindBefore * 60_000 : null
+  const offsets = reminderOffsets(draft)
+  const alertTimes = reminderTimes(draft)
   const blockLabel = draft.workAt === null ? 'Not scheduled'
     : relativeDateTime(draft.workAt, now) + '–' + clock(draft.workAt + draft.minutes * 60_000)
 
@@ -198,15 +209,20 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <MaterialIcons name="notifications-active" size={18} color={colors.primary} />
-          <T v="titleSm">Reminder</T>
+          <T v="titleSm">Reminders</T>
         </View>
-        {reminderAt !== null && <T v="mono" color={colors.primary}>{clock(reminderAt)}</T>}
+        {offsets.length > 0 && <T v="labelSm" color={colors.primary}>{offsets.length} set</T>}
       </View>
-      {draft.workAt === null ? <T v="bodySm" color={colors.muted}>Set a work time to get a reminder before it starts.</T>
-        : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {reminderChoices.map((choice) => <Chip key={String(choice.value)} label={choice.label} tone="raised"
-            selected={(draft.remindBefore ?? null) === choice.value} onPress={() => update({ remindBefore: choice.value }, 'reminder')} />)}
-        </View>}
+      {draft.workAt === null ? <T v="bodySm" color={colors.muted}>Set a work time to get reminders before it starts.</T>
+        : <>
+          <T v="bodySm" color={colors.muted}>Tap as many as you like. Each one alerts you before the task starts.</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            <Chip label="None" tone="raised" selected={offsets.length === 0} onPress={() => setReminders([])} />
+            {reminderChoices.map((offset) => <Chip key={offset} label={offset ? minutesUntilLabel(offset) + ' before' : 'At start'}
+              tone="raised" selected={offsets.includes(offset)} onPress={() => toggleReminder(offset)} />)}
+          </View>
+          {alertTimes.length > 0 && <T v="mono" color={colors.primary}>Alerts at {alertTimes.map((at) => clock(at)).join(' · ')}</T>}
+        </>}
     </Card>
 
     <Card style={{ gap: 10 }}>
@@ -257,7 +273,10 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
       </>}
 
     <DateTimeSheet visible={picker === 'work'} title="Work on" value={draft.workAt} onClose={() => setPicker(null)}
-      onChange={(workAt) => update({ workAt, remindBefore: workAt === null ? null : draft.remindBefore }, 'work')} />
+      onChange={(workAt) => {
+        setDraft((current) => workAt === null ? withReminders({ ...current, workAt }, []) : { ...current, workAt })
+        setTouched((current) => ({ ...current, work: true }))
+      }} />
     <DateTimeSheet visible={picker === 'due'} title="Due" value={draft.dueAt} onClose={() => setPicker(null)}
       onChange={(dueAt) => update({ dueAt }, 'due')} />
   </Screen>

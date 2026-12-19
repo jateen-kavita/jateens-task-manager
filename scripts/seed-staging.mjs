@@ -24,10 +24,10 @@ const at = (days, hour, minute = 0) => {
 }
 const steps = (...items) => items.map(([title, done]) => ({ id:randomUUID(), title, done }))
 const task = (fields) => ({ id:randomUUID(), area:'Personal', priority:1, workAt:null, dueAt:null,
-  remindBefore:null, doneAt:null, focusedSeconds:0, steps:[], ...fields })
+  doneAt:null, focusedSeconds:0, steps:[], ...fields })
 
 const tasks = [
-  task({ title:'Practise 15 CSAT questions', area:'Study', minutes:25, priority:2, workAt:at(0,22), dueAt:at(1,19), remindBefore:10,
+  task({ title:'Practise 15 CSAT questions', area:'Study', minutes:25, priority:2, workAt:at(0,22), dueAt:at(1,19), reminders:[10, 0],
     steps:steps(['Review 5 percentage formulas',true],['Solve 10 timed ratio questions',false],['Log 3 error-pattern notes',false]) }),
   task({ title:'Send procurement follow-up', area:'Work', minutes:15, priority:2, workAt:at(0,9), dueAt:at(1,17),
     steps:steps(['Draft the email',false],['Attach vendor quote',false]) }),
@@ -35,7 +35,7 @@ const tasks = [
     steps:steps(['Find policy number',true],['Call the insurer',false]) }),
   task({ title:'Review 5 percentage formulas', area:'Study', minutes:10, workAt:at(0,17,30),
     steps:steps(['Fractions to percent',true],['Successive change',false]) }),
-  task({ title:'Plan team sync agenda', area:'Work', minutes:20, priority:1, workAt:at(1,14), remindBefore:15 }),
+  task({ title:'Plan team sync agenda', area:'Work', minutes:20, priority:1, workAt:at(1,14), reminders:[30, 15] }),
   task({ title:'Read one chapter', area:'Personal', minutes:30, priority:0, workAt:at(2,21) }),
   task({ title:'Water the plants', area:'Personal', minutes:5, priority:0 }),
 ]

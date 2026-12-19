@@ -59,6 +59,9 @@ export default function Calendar() {
         <MaterialIcons name="add" size={18} color={colors.primary} />
         <T v="label" color={colors.primary}>Block</T>
       </Press>
+      <Press label="Settings" onPress={() => router.push('/settings')} style={[neu(colors).raised, { borderRadius: radius.full, padding: 9 }]}>
+        <MaterialIcons name="settings" size={18} color={colors.muted} />
+      </Press>
     </View>
     <DayStrip days={weekStrip(today, 3, 20)} selected={start} today={now} onSelect={setStart} />
 
