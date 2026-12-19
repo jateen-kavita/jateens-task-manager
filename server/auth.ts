@@ -10,7 +10,10 @@ const dummyKey = Buffer.alloc(64)
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const token = () => randomBytes(32).toString('base64url')
 export const normalizeUsername = (value: string) => value.trim().toLowerCase()
-export const validUsername = (value: string) => /^[a-z0-9_.-]{3,80}$/.test(value)
+/** Usernames and passwords are exactly six characters. */
+export const validUsername = (value: string) => /^[a-z0-9_.-]{6}$/.test(value)
+export const validPassword = (value: unknown): value is string =>
+  typeof value === 'string' && [...value].length === 6 && !/[\u0000-\u001f\u007f]/.test(value)
 
 export async function hashPassword(password: string) {
   const salt = randomBytes(16)
@@ -61,6 +64,28 @@ export async function signIn(username: string, password: string, clientIp: strin
     const current = await client.query('SELECT password_hash FROM users WHERE id=$1', [user.id])
     if (current.rows[0]?.password_hash !== user.password_hash) return null
     return issueSession(client, user.id)
+  })
+}
+
+/** Creates an account and signs it in. Returns 'taken' when the username exists. */
+export async function signUp(username: string, password: string, clientIp: string) {
+  const key = hash('sign-up\n' + clientIp)
+  const attempts = await database().query(
+    `INSERT INTO auth_throttles (login_key, attempts, expires_at) VALUES ($1, 1, now() + interval '1 hour')
+      ON CONFLICT (login_key) DO UPDATE SET
+        attempts=CASE WHEN auth_throttles.expires_at<=now() THEN 1 ELSE auth_throttles.attempts+1 END,
+        expires_at=CASE WHEN auth_throttles.expires_at<=now() THEN excluded.expires_at ELSE auth_throttles.expires_at END
+      RETURNING attempts`, [key])
+  if (attempts.rows[0].attempts > 10) return { throttled: true } as const
+  const passwordHash = await hashPassword(password)
+  return transaction(async (client) => {
+    const created = await client.query(
+      'INSERT INTO users (username,password_hash) VALUES ($1,$2) ON CONFLICT (username) DO NOTHING RETURNING id',
+      [username, passwordHash])
+    const id = created.rows[0]?.id as string | undefined
+    if (!id) return 'taken' as const
+    await client.query('INSERT INTO profiles (owner_id) VALUES ($1) ON CONFLICT DO NOTHING', [id])
+    return issueSession(client, id)
   })
 }
 
