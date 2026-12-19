@@ -2,7 +2,9 @@ import { useState, type ComponentProps, type ReactNode } from 'react'
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
   type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import * as Haptics from 'expo-haptics'
+import { setHaptics, tapFeedback } from './feedback'
+export { setHaptics, tapFeedback }
+export { SlideAction } from './SlideAction'
 import { router, usePreventRemove } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { dayStart } from '../domain/planner'
@@ -12,15 +14,6 @@ import type { Area } from '../domain/planner'
 
 export type IconName = ComponentProps<typeof MaterialIcons>['name']
 export type CommunityIconName = ComponentProps<typeof MaterialCommunityIcons>['name']
-
-let hapticsOn = true
-export const setHaptics = (value: boolean) => { hapticsOn = value }
-export const tapFeedback = (kind: 'light' | 'success' | 'select' = 'light') => {
-  if (!hapticsOn) return
-  if (kind === 'success') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined)
-  else if (kind === 'select') void Haptics.selectionAsync().catch(() => undefined)
-  else void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
-}
 
 type Variant = keyof typeof type
 export function T({ v = 'body', color, style, ...props }: TextProps & { v?: Variant; color?: string }) {
@@ -71,21 +64,6 @@ export function SecondaryButton({ label, onPress, icon, style, tone = 'ink', dis
     style={[neu(colors).raised, styles.button, { borderRadius: radius.md }, compact && styles.compact, style]}>
     {icon && <MaterialIcons name={icon} size={18} color={color} />}
     <T v="label" color={color} style={compact ? { fontSize: 13 } : undefined}>{label}</T>
-  </Press>
-}
-
-/** The "(») Start 25 min →" pill: a primary circle inside an inset track. */
-export function SlideAction({ label, icon = 'keyboard-double-arrow-right', onPress, style }: {
-  label: string; icon?: IconName; onPress: () => void; style?: StyleProp<ViewStyle>
-}) {
-  const colors = useColors()
-  return <Press onPress={onPress} label={label} haptic="success" style={style}>
-    <Inset style={styles.slideTrack}>
-      <View style={[neu(colors).primary, styles.slideKnob]}>
-        <MaterialIcons name={icon} size={22} color={colors.onPrimary} />
-      </View>
-      <T v="label" color={colors.primary} style={{ flex: 1, textAlign: 'center', marginRight: 52, fontSize: 15 }}>{label}</T>
-    </Inset>
   </Press>
 }
 
@@ -281,8 +259,6 @@ export const monoStyle: TextStyle = { fontFamily: fonts.mono, fontVariant: ['tab
 const styles = StyleSheet.create({
   button: { minHeight: 50, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   compact: { minHeight: 36, paddingHorizontal: 14 },
-  slideTrack: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.full, padding: 5, minHeight: 60 },
-  slideKnob: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, alignSelf: 'flex-start' },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, minHeight: 46, borderRadius: radius.lg },
   checkDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },

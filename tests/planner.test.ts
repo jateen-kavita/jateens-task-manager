@@ -50,3 +50,15 @@ test('repeating tasks roll to the next occurrence instead of closing', async () 
   assert.equal(readValue('task', id, { ...task, workAt:null, dueAt:null }), undefined)
   assert.equal(readValue('task', id, { ...task, repeat:{ every:'week', days:[] } }), undefined)
 })
+
+test('projects later occurrences of repeating tasks', async () => {
+  const { repeatsBetween, addDays, dayStart } = await import('../src/domain/planner.ts')
+  const monday = new Date(2026, 11, 14, 7, 0).getTime()
+  const base = { id: 'r', title: 'Run', area: 'Personal', minutes: 30, priority: 1, workAt: monday, dueAt: null, doneAt: null,
+    remindBefore: null, focusedSeconds: 0, steps: [] } as Task
+  const week = repeatsBetween({ ...base, repeat: { every: 'week', days: [1, 3, 5] } }, dayStart(monday), addDays(dayStart(monday), 7))
+  assert.deepEqual(week.map((at) => new Date(at).getDay()), [3, 5])
+  assert.ok(week.every((at) => new Date(at).getHours() === 7))
+  assert.equal(repeatsBetween({ ...base, repeat: { every: 'day' } }, addDays(dayStart(monday), 2), addDays(dayStart(monday), 3)).length, 1)
+  assert.equal(repeatsBetween(base, 0, addDays(monday, 30)).length, 0)
+})

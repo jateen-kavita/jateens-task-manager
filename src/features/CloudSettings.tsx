@@ -78,7 +78,7 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
     {!!conflicts.length && <T v="titleSm" accessibilityRole="header">Changes to review</T>}
     {conflicts.map(([key,entry])=>{
       const cloudVersion=sync?.known[key]
-      const label=entry.value?.title || cloudVersion?.value?.title || (entry.kind==='task' ? 'Task' : 'Untitled note')
+      const label=entry.value?.title || cloudVersion?.value?.title || (entry.kind==='task' ? 'Task' : entry.kind==='block' ? 'Busy block' : 'Untitled note')
       return <View key={key} style={styles.group}>
         <T v="titleSm">{label}</T>
         <T v="bodySm" color={colors.muted}>{cloudVersion?.value ? 'This item also changed in the cloud.' : 'This item was removed in the cloud.'}</T>

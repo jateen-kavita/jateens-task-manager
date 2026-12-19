@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, View } from 'react-native'
 import { router } from 'expo-router'
 import Svg, { Circle } from 'react-native-svg'
@@ -7,9 +7,10 @@ import { recommendations, remainingSeconds } from '../domain/planner'
 import { useStore } from '../features/store'
 import { TaskRow } from '../features/TaskBits'
 import { dueLabel, minutesLabel, mmss, progress } from '../ui/format'
-import { Card, Check, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar, Screen, SecondaryButton, Sheet, SlideAction, T } from '../ui/kit'
+import { Card, Check, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar, Screen, SecondaryButton, Sheet, SlideAction, T, tapFeedback } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
 import { Odometer } from '../ui/Odometer'
+import { play } from '../platform/sounds'
 
 const SIZE = 220
 const STROKE = 22
@@ -30,6 +31,12 @@ export default function Focus() {
   const fraction = session.plannedSeconds ? left / session.plannedSeconds : 0
   const paused = session.deadline === null
   const finished = left === 0
+  const wasFinished = useRef(finished)
+  useEffect(() => {
+    // The moment the countdown reaches zero on screen.
+    if (finished && !wasFinished.current) { play('finish'); tapFeedback('success') }
+    wasFinished.current = finished
+  }, [finished])
   const p = progress(task)
   const next = recommendations({ ...plan, window: 24 * 60 }, tick).ranked.find((item) => item.id !== task.id)
   const circumference = Math.PI * (SIZE - STROKE)

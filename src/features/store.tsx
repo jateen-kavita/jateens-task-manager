@@ -7,6 +7,7 @@ import { completeTask, finishSession, remainingMinutes, remainingSeconds, type B
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity } from '../platform/liveActivity'
 import { discard } from './attachments'
+import { play, preloadSounds, setSounds, type SoundName } from '../platform/sounds'
 import { PrimaryButton, setHaptics, T, tapFeedback } from '../ui/kit'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
 import { useAppLock } from './LockGate'
@@ -33,13 +34,20 @@ function useStoreValue() {
     toastTimer.current = setTimeout(() => setToastText(null), 2600)
   }, [])
 
-  const run = useCallback((change: Change, failure = 'Could not save. Please try again.') =>
-    cloud.mutate(change).then(() => true, (error: unknown) => {
+  /** Applies a change; plays `sound` when it lands and a soft error tone when it doesn't. */
+  const run = useCallback((change: Change, sound?: SoundName, failure = 'Could not save. Please try again.') =>
+    cloud.mutate(change).then(() => {
+      if (sound) play(sound)
+      return true
+    }, (error: unknown) => {
+      play('error')
       toast(error instanceof Error && error.message.startsWith('This ') ? error.message : failure)
       return false
     }), [cloud.mutate, toast])
 
   useEffect(() => { setHaptics(plan?.haptics !== false) }, [plan?.haptics])
+  useEffect(() => { setSounds(plan?.sounds !== false) }, [plan?.sounds])
+  useEffect(preloadSounds, [])
 
   // Clock: a slow tick for planning screens; the focus screen runs its own fast tick.
   useEffect(() => {
@@ -65,7 +73,7 @@ function useStoreValue() {
     delete snoozes[task.id]
     return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id !== task.id ? item
       : done ? (ended === latest ? completeTask(item, stamp) : item) : { ...item, doneAt: null }) }
-  }).then((ok) => {
+  }, done ? 'done' : 'pause').then((ok) => {
     if (ok) {
       tapFeedback(done ? 'success' : 'light')
       toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done')
@@ -92,7 +100,7 @@ function useStoreValue() {
       if (latest.session) throw new Error('This would replace the running focus session. End it first.')
       if (!latest.tasks.some((item) => item.id === task.id && !item.doneAt)) throw new Error('This task is already done.')
       return { ...latest, session: { taskId: task.id, plannedSeconds, startedAt, deadline: startedAt + plannedSeconds * 1000, pausedSeconds: plannedSeconds } }
-    })
+    }, 'start')
     if (ok) router.push('/focus')
   }, [run])
 
@@ -100,7 +108,7 @@ function useStoreValue() {
     const stamp = Date.now()
     return run((latest) => !latest.session ? latest : { ...latest, session: latest.session.deadline === null
       ? { ...latest.session, deadline: stamp + latest.session.pausedSeconds * 1000 }
-      : { ...latest.session, deadline: null, pausedSeconds: remainingSeconds(latest.session, stamp) } })
+      : { ...latest.session, deadline: null, pausedSeconds: remainingSeconds(latest.session, stamp) } }, 'pause')
   }, [run])
 
   const completeFocus = useCallback(async () => {
@@ -109,7 +117,7 @@ function useStoreValue() {
     if (!session || !task) return
     const stamp = Date.now()
     const seconds = session.plannedSeconds - remainingSeconds(session, stamp)
-    const ok = await run((latest) => finishSession(latest, stamp, true))
+    const ok = await run((latest) => finishSession(latest, stamp, true), 'done')
     // finishSession completes (or, for repeating tasks, reschedules) the task.
     if (!ok) return
     tapFeedback('success')
@@ -119,7 +127,7 @@ function useStoreValue() {
   }, [plan, run])
 
   /** Stops the clock and records the focused time; the task stays open. */
-  const leaveOpen = useCallback(() => run((latest) => finishSession(latest, Date.now(), false)), [run])
+  const leaveOpen = useCallback(() => run((latest) => finishSession(latest, Date.now(), false), 'saved'), [run])
 
   const toggleStep = useCallback((taskId: string, stepId: string) => run((latest) => ({ ...latest,
     tasks: latest.tasks.map((item) => item.id === taskId
@@ -134,11 +142,11 @@ function useStoreValue() {
     return { ...latest, snoozes, tasks: saved
       ? latest.tasks.map((item) => item.id === task.id ? { ...task, focusedSeconds: item.focusedSeconds } : item)
       : [...latest.tasks, task] }
-  }), [run])
+  }, original ? 'saved' : 'created'), [run])
 
   const deleteTask = useCallback((task: Task) => run((latest) => ({ ...latest,
     tasks: latest.tasks.filter((item) => item.id !== task.id),
-    session: latest.session?.taskId === task.id ? null : latest.session })), [run])
+    session: latest.session?.taskId === task.id ? null : latest.session }), 'deleted'), [run])
 
   const saveNote = useCallback((note: Note, original: Note | null) => {
     if (!note.title.trim() && !note.body.trim() && !note.attachments?.length) return Promise.resolve(false)
@@ -147,20 +155,20 @@ function useStoreValue() {
       const saved = latest.notes.find((item) => item.id === note.id) ?? null
       if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This note changed on another device. Reopen it to see the latest version.')
       return { ...latest, notes: [{ ...note, title: note.title.trim(), updatedAt: Date.now() }, ...latest.notes.filter((item) => item.id !== note.id)] }
-    })
+    }, 'note')
   }, [run])
 
   const deleteNote = useCallback((id: string) => {
     const files = plan?.notes.find((item) => item.id === id)?.attachments ?? []
-    return run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) })).then((ok) => {
+    return run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) }), 'deleted').then((ok) => {
       if (ok) discard(files)
       return ok
     })
   }, [run, plan])
 
   const saveBlock = useCallback((block: Block) => run((latest) => ({ ...latest,
-    blocks: [...latest.blocks.filter((item) => item.id !== block.id), block] })), [run])
-  const deleteBlock = useCallback((id: string) => run((latest) => ({ ...latest, blocks: latest.blocks.filter((item) => item.id !== id) })), [run])
+    blocks: [...latest.blocks.filter((item) => item.id !== block.id), block] }), 'saved'), [run])
+  const deleteBlock = useCallback((id: string) => run((latest) => ({ ...latest, blocks: latest.blocks.filter((item) => item.id !== id) }), 'deleted'), [run])
 
   const displayName = plan?.name?.trim() || (cloud.view?.session?.username
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')

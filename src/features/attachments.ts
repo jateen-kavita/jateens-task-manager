@@ -3,6 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import type { CloudSession } from '../data/cloud'
+import { play } from '../platform/sounds'
 import { attachmentLimit, type Attachment, type Plan } from '../domain/planner'
 
 const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'audio/mp4': 'm4a' }
@@ -54,7 +55,9 @@ export async function pickPhotos(room: number) {
   if (room <= 0) throw new Error('A note can hold ' + attachmentLimit.count + ' attachments.')
   const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: room, quality: 1 })
   if (result.canceled) return []
-  return Promise.all(result.assets.slice(0, room).map(shrink))
+  const items = await Promise.all(result.assets.slice(0, room).map(shrink))
+  play('photo')
+  return items
 }
 
 export async function takePhoto(room: number) {
@@ -63,7 +66,9 @@ export async function takePhoto(room: number) {
   if (!permission.granted) throw new Error('Allow camera access in Settings to take a photo.')
   const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
   if (result.canceled || !result.assets[0]) return []
-  return [await shrink(result.assets[0])]
+  const item = await shrink(result.assets[0])
+  play('photo')
+  return [item]
 }
 
 /** Deletes local copies of attachments that were captured but not kept. */

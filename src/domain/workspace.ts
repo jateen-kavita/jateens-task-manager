@@ -1,4 +1,4 @@
-import { emptyPlan, type Note, type Plan, type Task } from './planner.ts'
+import { emptyPlan, type Block, type Note, type Plan, type Task } from './planner.ts'
 import { entityKey, readValue, sameValue, type Change, type Entity, type Mutation } from './sync.ts'
 
 type Pending = Entity & { flight?: Mutation; conflict?: true }
@@ -28,11 +28,16 @@ function entities(plan: Plan) {
   return [
     ...plan.tasks.map((task)=>({kind:'task' as const,id:task.id,value:task})),
     ...plan.notes.map((note)=>({kind:'note' as const,id:note.id,value:note})),
+    ...plan.blocks.map((block)=>({kind:'block' as const,id:block.id,value:block})),
   ]
 }
 
 function replaceEntity(plan: Plan, entity: Entity): Plan {
   const {kind,id,value}=entity
+  if (kind==='block') {
+    const other=plan.blocks.filter((block)=>block.id!==id)
+    return {...plan,blocks:value ? [...other,value as Block].sort((a,b)=>a.start-b.start || a.id.localeCompare(b.id)) : other}
+  }
   if (kind==='note') {
     const other=plan.notes.filter((note)=>note.id!==id)
     const notes=value ? [...other,value as Note].sort((a,b)=>b.updatedAt-a.updatedAt || a.id.localeCompare(b.id)) : other
@@ -55,13 +60,16 @@ export function queuePlan(workspace: Workspace, plan: Plan, cloud: boolean): Wor
   const currentKeys=new Set(current.map((entity)=>entityKey(entity.kind,entity.id)))
   const changed: Entity[]=[
     ...current.filter((entity)=>!sameValue(oldByKey.get(entityKey(entity.kind,entity.id))?.value ?? null,entity.value)),
+    // Blocks used to be device-only: send any that the account has never seen.
+    ...current.filter((entity)=>entity.kind==='block' && sameValue(oldByKey.get(entityKey(entity.kind,entity.id))?.value ?? null,entity.value)
+      && !workspace.sync.known[entityKey(entity.kind,entity.id)] && !workspace.sync.pending[entityKey(entity.kind,entity.id)]),
     ...old.filter((entity)=>!currentKeys.has(entityKey(entity.kind,entity.id))).map((entity)=>({...entity,value:null})),
   ]
   const pending={...workspace.sync.pending}
   for (const entity of changed) {
     const key=entityKey(entity.kind,entity.id)
     const value=readValue(entity.kind,entity.id,entity.value)
-    if (value===undefined) throw new Error('A task or note contains fields that cannot sync.')
+    if (value===undefined) throw new Error('A task, note or block contains fields that cannot sync.')
     const current=pending[key]
     if (!current?.flight && !current?.conflict && sameValue(workspace.sync.known[key]?.value ?? null,value)) delete pending[key]
     else pending[key]={ ...current, ...entity, value }

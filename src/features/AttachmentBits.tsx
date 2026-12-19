@@ -9,6 +9,7 @@ import { Press, T } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
 import { useStore } from './store'
 import { fileFor, importFile, watchAttachments } from './attachments'
+import { play } from '../platform/sounds'
 
 const maxRecordingSeconds = 7 * 60
 const voicePreset = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 64_000, sampleRate: 44_100 }
@@ -100,7 +101,8 @@ export function useVoiceRecorder(onRecorded: (item: Attachment) => void, onError
 
   const stop = async () => {
     await recorder.stop()
-    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
+    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: false, interruptionMode: 'mixWithOthers' })
+    play('stop')
     const uri = recorder.uri
     if (!uri) throw new Error('The recording could not be saved.')
     onRecorded(await importFile(uri, 'audio', 'audio/mp4', state.durationMillis / 1000))
@@ -114,8 +116,11 @@ export function useVoiceRecorder(onRecorded: (item: Attachment) => void, onError
       else {
         const permission = await requestRecordingPermissionsAsync()
         if (!permission.granted) throw new Error('Allow microphone access in Settings to record a voice note.')
+        play('record')
         await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
         await recorder.prepareToRecordAsync()
+        // Let the start beep finish so it isn't in the recording.
+        await new Promise((resolve) => setTimeout(resolve, 220))
         recorder.record()
       }
     } catch (error) {

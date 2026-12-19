@@ -68,3 +68,18 @@ test('validates note attachments', async () => {
   const { attachments, ...plain } = note
   assert.deepEqual(readValue('note', id, { ...plain, body: 'hi', attachments: [] }), { ...plain, body: 'hi' })
 })
+
+test('syncs busy blocks, including ones created before block sync', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const id = '2c5d7d3e-6f1a-4c2b-9a7e-1f2d3c4b5a69'
+  const block = { id, title: 'Gym', start: 1_700_000_000_000, end: 1_700_003_600_000 }
+  assert.deepEqual(readValue('block', id, block), block)
+  assert.equal(readValue('block', id, { ...block, end: block.start }), undefined)
+  const plan = { ...newWorkspace().plan, blocks: [block] }
+  const old = { ...newWorkspace(plan), sync: { ...newWorkspace(plan).sync, bootstrapped: true } }
+  // Any later change uploads the block the account has never seen.
+  const next = queuePlan(old, { ...plan, window: 45 }, true)
+  assert.ok(next.sync.pending[entityKey('block', id)])
+  const remote: Change = { kind: 'block', id, revision: 1, sequence: 1, value: { ...block, title: 'Gym (moved)' } }
+  assert.equal(acceptChanges(newWorkspace(), [remote]).plan.blocks[0]?.title, 'Gym (moved)')
+})

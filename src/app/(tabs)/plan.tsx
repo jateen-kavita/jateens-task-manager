@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, remainingMinutes, type Block, type Task } from '../../domain/planner'
+import { addDays, dayStart, remainingMinutes, repeatsBetween, type Block, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskRow, openTask } from '../../features/TaskBits'
 import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
 import { Card, Chip, DayStrip, IconTile, Press, PrimaryButton, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 
-type Item = { at: number; kind: 'task'; task: Task } | { at: number; kind: 'block'; block: Block } | { at: number; kind: 'now' }
+type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'block'; block: Block } | { at: number; kind: 'now' }
 
 export default function PlanScreen() {
   const { plan, now, colors, setDone } = useStore()
@@ -19,6 +19,8 @@ export default function PlanScreen() {
   const end = addDays(date, 1)
   const items: Item[] = [
     ...plan.tasks.filter((task) => task.workAt !== null && task.workAt >= date && task.workAt < end).map((task) => ({ at: task.workAt!, kind: 'task' as const, task })),
+    // Later occurrences of repeating tasks, so every day they repeat shows them.
+    ...plan.tasks.flatMap((task) => repeatsBetween(task, date, end).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
     ...plan.blocks.filter((block) => block.start < end && block.end > date).map((block) => ({ at: Math.max(block.start, date), kind: 'block' as const, block })),
   ].sort((a, b) => a.at - b.at)
   if (isToday) {
@@ -70,9 +72,10 @@ export default function PlanScreen() {
           </Press>
         </View>
         const task = item.task
+        const upcoming = !!item.upcoming
         const p = progress(task)
         const past = task.workAt! + remainingMinutes(task) * 60_000 < now
-        return <View key={task.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <T v="mono" color={!past && isToday && !task.doneAt ? colors.primary : colors.muted} style={{ width: 70 }}>{clock(task.workAt!)}</T>
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <Card style={{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt ? 0.7 : 1 }}>
@@ -88,10 +91,12 @@ export default function PlanScreen() {
                   {task.remindBefore != null && <Chip icon="notifications-none" label={task.remindBefore ? task.remindBefore + 'm' : 'At start'} />}
                 </View>
               </View>
-              <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={() => void setDone(task, !task.doneAt)}
+              {upcoming ? <View accessibilityLabel="Repeats on this day" style={{ alignSelf: 'center', padding: 4 }}>
+                <MaterialIcons name="event-repeat" size={24} color={colors.faint} />
+              </View> : <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={() => void setDone(task, !task.doneAt)}
                 style={{ alignSelf: 'center', padding: 4 }}>
                 <MaterialIcons name={task.doneAt ? 'check-circle' : 'radio-button-unchecked'} size={26} color={task.doneAt ? colors.success : colors.faint} />
-              </Press>
+              </Press>}
             </Card>
           </Press>
         </View>

@@ -19,9 +19,10 @@ function Navigator() {
       animation: 'slide_from_right', gestureEnabled: true, fullScreenGestureEnabled: true, animationMatchesGesture: true }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="(tabs)" options={{ animation: 'fade', gestureEnabled: false }} />
-      <Stack.Screen name="task/new" />
-      <Stack.Screen name="task/[id]" />
-      <Stack.Screen name="focus" />
+      {/* Screens with a slide-to-confirm keep only the edge swipe for back. */}
+      <Stack.Screen name="task/new" options={{ fullScreenGestureEnabled: false }} />
+      <Stack.Screen name="task/[id]" options={{ fullScreenGestureEnabled: false }} />
+      <Stack.Screen name="focus" options={{ fullScreenGestureEnabled: false }} />
       <Stack.Screen name="completed" options={{ animation: 'fade_from_bottom', gestureEnabled: false }} />
       <Stack.Screen name="replan" />
       <Stack.Screen name="note/[id]" />

@@ -1,7 +1,7 @@
-import { attachmentLimit, attachmentTypes, type Attachment, type Note, type Task } from './planner.ts'
+import { attachmentLimit, attachmentTypes, type Attachment, type Block, type Note, type Task } from './planner.ts'
 
-export type SyncKind = 'task' | 'note'
-export type SyncValue = Task | Note
+export type SyncKind = 'task' | 'note' | 'block'
+export type SyncValue = Task | Note | Block
 export type Entity = { kind: SyncKind; id: string; value: SyncValue | null }
 export type Change = Entity & { revision: number; sequence: number }
 export type Mutation = Entity & { operationId: string; expectedRevision: number }
@@ -12,7 +12,7 @@ export type BootstrapPage = { changes: Change[]; snapshot: number; after: string
 const areas = ['Work','Study','Personal']
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const isId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value)
-export const isKind = (value: unknown): value is SyncKind => value === 'task' || value === 'note'
+export const isKind = (value: unknown): value is SyncKind => value === 'task' || value === 'note' || value === 'block'
 export const sequence = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
 const integer = (value: unknown, min: number, max: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
@@ -25,6 +25,11 @@ export const entityKey = (kind: SyncKind, id: string) => kind + ':' + id
 export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue | null | undefined {
   if (input === null) return null
   if (!object(input) || input.id !== id) return
+  if (kind === 'block') {
+    const { title, start, end } = input
+    if (!short(title,160) || !title.trim() || !time(start) || !time(end) || end <= start || end - start > 7 * 86_400_000) return
+    return { id, title:title.trim(), start, end }
+  }
   if (kind === 'note') {
     const { title, body, updatedAt } = input
     const attachments = readAttachments(input.attachments ?? [])

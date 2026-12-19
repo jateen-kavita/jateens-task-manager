@@ -45,6 +45,8 @@ export default function Settings() {
       {agendaRow('eveningAt', 'Evening Review', 'nightlight', 21 * 60 + 30)}
       <Row icon="vibration" label="Haptics" right={<Toggle label="Haptics" value={plan.haptics !== false}
         onChange={(haptics) => void run((latest) => ({ ...latest, haptics }))} />} />
+      <Row icon="volume-up" label="Sounds" right={<Toggle label="Sounds" value={plan.sounds !== false}
+        onChange={(sounds) => void run((latest) => ({ ...latest, sounds }))} />} />
       <Row icon="visibility-off" label="Hide task titles in alerts" last right={<Toggle label="Hide task titles in alerts"
         value={plan.hideTitles !== false} onChange={(hide) => void run((latest) => ({ ...latest, hideTitles: hide }))} />} />
     </Card>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart } from '../../domain/planner'
+import { addDays, dayStart, repeatsBetween } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { openTask } from '../../features/TaskBits'
 import { clock, dayName, monthLabel, weekStrip } from '../../ui/format'
@@ -26,6 +26,9 @@ export default function Calendar() {
   }
   for (const task of plan.tasks) {
     if (task.workAt !== null) put(task.workAt, { key: 'w' + task.id, label: task.title, tone: task.doneAt ? 'done' : 'task', onPress: () => openTask(task) })
+    for (const at of repeatsBetween(task, days[0], addDays(days[2], 1))) {
+      put(at, { key: 'r' + task.id + at, label: task.title, tone: 'task', onPress: () => openTask(task) })
+    }
     if (task.dueAt !== null && !task.doneAt) put(task.dueAt, { key: 'd' + task.id, label: 'Due ' + clock(task.dueAt).replace(':00', ''), tone: 'due', onPress: () => openTask(task) })
   }
   for (const block of plan.blocks) put(block.start, { key: 'b' + block.id, label: block.title, tone: 'block',
