@@ -1,19 +1,27 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { recommendations, remainingSeconds } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskChips, TaskRow, openTask } from '../../features/TaskBits'
-import { clock, minutesLabel, mmss, shortDate } from '../../ui/format'
+import { clock, minutesLabel, shortDate } from '../../ui/format'
 import { Card, Chip, Empty, Field, Press, PrimaryButton, Screen, SecondaryButton, Sheet, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
+import { Odometer } from '../../ui/Odometer'
 
 const presets = [10, 15, 25, 30, 45, 60, 90, 120]
 
 export default function Now() {
   const { plan, now, colors, startFocus, run, toast } = useStore()
   const [sheet, setSheet] = useState(false)
+  const [tick, setTick] = useState(Date.now)
+  const running = !!plan.session && plan.session.deadline !== null
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setTick(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [running])
   const [custom, setCustom] = useState('')
   const { minutes, ranked, activeBlock, nextBlock } = recommendations(plan, now)
   const best = ranked[0]
@@ -55,7 +63,7 @@ export default function Now() {
           <T v="labelSm" color="#A8ACB8">{session.deadline === null ? 'FOCUS PAUSED' : 'FOCUS RUNNING'}</T>
           <T v="titleSm" color="#F4F3EE" numberOfLines={1}>{focusTask.title}</T>
         </View>
-        <T v="mono" color="#F4F3EE" style={{ fontSize: 17 }}>{mmss(remainingSeconds(session, now))}</T>
+        <Odometer seconds={remainingSeconds(session, tick)} size={18} color="#F4F3EE" fade={colors.obsidian} />
       </View>
     </Press>}
 

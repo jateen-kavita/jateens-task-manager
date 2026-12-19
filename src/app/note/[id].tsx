@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Alert, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { useStore } from '../../features/store'
 import { clock, shortDate } from '../../ui/format'
-import { Card, Inset, NavHeader, Press, Screen, SecondaryButton, T } from '../../ui/kit'
+import { Card, Inset, NavHeader, Press, Screen, SecondaryButton, T, useDiscardGuard } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
 import type { Note } from '../../domain/planner'
 
@@ -13,19 +13,14 @@ export default function NoteEditor() {
   const { plan, colors, saveNote, deleteNote, toast } = useStore()
   const [original] = useState<Note | null>(() => plan.notes.find((note) => note.id === id) ?? null)
   const [draft, setDraft] = useState<Note>(() => original ?? { id: randomUUID(), title: '', body: '', updatedAt: Date.now() })
-  const leaving = useRef(false)
   const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '')
+  const guard = useDiscardGuard(dirty, 'Your saved note stays as it was.')
 
   const save = () => {
     if (!draft.title.trim() && !draft.body.trim()) return toast('Write something first')
-    void saveNote(draft, original).then((ok) => { if (ok) { leaving.current = true; toast('Note saved'); router.back() } })
+    void saveNote(draft, original).then((ok) => { if (ok) { toast('Note saved'); guard.leave() } })
   }
-  const close = () => {
-    if (!dirty || leaving.current) return router.back()
-    Alert.alert('Discard changes?', 'Your saved note stays as it was.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => { leaving.current = true; router.back() } }])
-  }
+  const close = () => router.back()
 
   return <Screen header={<NavHeader title={original ? 'Note' : 'New Note'} back="Cancel" onBack={close}
     right={<Press label="Save" onPress={save} disabled={!dirty} style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 16, minHeight: 38, justifyContent: 'center' }]}>
@@ -45,7 +40,7 @@ export default function NoteEditor() {
       <SecondaryButton label="Delete note" icon="delete-outline" tone="danger" onPress={() => Alert.alert('Delete this note?', original.title, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => void deleteNote(original.id).then((ok) => {
-          if (ok) { leaving.current = true; toast('Note deleted'); router.back() } }) }])} />
+          if (ok) { toast('Note deleted'); guard.leave() } }) }])} />
     </View>}
   </Screen>
 }
