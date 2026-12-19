@@ -14,16 +14,18 @@ function Navigator() {
   const { colors } = useStore()
   return <>
     <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas },
+      // Swipe right from anywhere on a screen (not just the edge) to go back, with the native iOS slide.
+      animation: 'slide_from_right', gestureEnabled: true, fullScreenGestureEnabled: true, animationMatchesGesture: true }}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
-      <Stack.Screen name="task/new" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="(tabs)" options={{ animation: 'fade', gestureEnabled: false }} />
+      <Stack.Screen name="task/new" />
       <Stack.Screen name="task/[id]" />
-      <Stack.Screen name="focus" options={{ gestureEnabled: true }} />
-      <Stack.Screen name="completed" options={{ presentation: 'modal', gestureEnabled: false }} />
+      <Stack.Screen name="focus" />
+      <Stack.Screen name="completed" options={{ animation: 'fade_from_bottom', gestureEnabled: false }} />
       <Stack.Screen name="replan" />
-      <Stack.Screen name="note/[id]" options={{ presentation: 'modal' }} />
-      <Stack.Screen name="block" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="note/[id]" />
+      <Stack.Screen name="block" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="notifications" />
     </Stack>

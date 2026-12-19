@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -6,7 +6,7 @@ import { randomUUID } from 'expo-crypto'
 import { remainingMinutes, type Area, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
-import { Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T } from '../ui/kit'
+import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T } from '../ui/kit'
 import { neu, radius, type } from '../ui/theme'
 import { parseSmartCapture } from './capture'
 import { useStore } from './store'
@@ -32,7 +32,6 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   const [picker, setPicker] = useState<'work' | 'due' | null>(null)
   const [step, setStep] = useState('')
   const [saving, setSaving] = useState(false)
-  const leaving = useRef(false)
   const update = (patch: Partial<Task>, field?: string) => {
     setDraft((current) => ({ ...current, ...patch }))
     if (field) setTouched((current) => ({ ...current, [field]: true }))
@@ -45,6 +44,8 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     setDraft((current) => { const { repeat: _old, ...rest } = current; return repeat ? { ...rest, repeat } : rest })
   }
   const dirty = isNew ? Boolean(capture.trim() || draft.title.trim()) : JSON.stringify(draft) !== JSON.stringify(baseline)
+
+  const guard = useDiscardGuard(dirty, 'Your edits to this task will be lost.')
 
   // Smart parse: fill fields from the summary unless the person has set them by hand.
   const parsed = useMemo(() => capture.trim() ? parseSmartCapture(capture, Date.now()) : null, [capture])
@@ -76,18 +77,11 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     const ok = await saveTask(task, baseline)
     setSaving(false)
     if (!ok) return
-    leaving.current = true
     if (after) after(task)
-    else { toast(isNew ? 'Task added' : 'Saved'); router.back() }
+    else { toast(isNew ? 'Task added' : 'Saved'); guard.leave() }
   }
 
-  function close() {
-    if (!dirty || leaving.current) return router.back()
-    Alert.alert('Discard changes?', 'Your edits to this task will be lost.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => { leaving.current = true; router.back() } },
-    ])
-  }
+  const close = () => router.back()
 
   function toggle(stepId: string) {
     const steps = draft.steps.map((item) => item.id === stepId ? { ...item, done: !item.done } : item)
@@ -244,19 +238,19 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     {isNew ? <SlideAction label={saving ? 'Adding…' : 'Add Task to Schedule →'} onPress={() => void commit()} />
       : <>
         {!draft.doneAt && <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
-          onPress={() => dirty ? void commit((task) => { router.back(); void startFocus(task) }) : (router.back(), void startFocus(draft))} />}
+          onPress={() => dirty ? void commit((task) => { guard.leave(); void startFocus(task) }) : (guard.leave(), void startFocus(draft))} />}
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <SecondaryButton style={{ flex: 1 }} icon={draft.doneAt ? 'undo' : 'check'} tone="primary" label={draft.doneAt ? 'Reopen' : draft.repeat ? 'Done for now' : 'Mark done'}
             onPress={() => {
               const target = { ...draft, doneAt: draft.doneAt ? null : Date.now() }
-              if (dirty) return void commit(() => { void setDone(target, !draft.doneAt); router.back() })
-              void setDone(draft, !draft.doneAt).then((ok) => { if (ok) { leaving.current = true; router.back() } })
+              if (dirty) return void commit(() => { void setDone(target, !draft.doneAt); guard.leave() })
+              void setDone(draft, !draft.doneAt).then((ok) => { if (ok) guard.leave() })
             }} />
           <SecondaryButton style={{ flex: 1 }} icon="delete-outline" tone="danger" label="Delete" onPress={() =>
             Alert.alert('Delete this task?', draft.title, [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Delete', style: 'destructive', onPress: () => void deleteTask(original!).then((ok) => {
-                if (ok) { leaving.current = true; toast('Task deleted'); router.back() }
+                if (ok) { toast('Task deleted'); guard.leave() }
               }) },
             ])} />
         </View>

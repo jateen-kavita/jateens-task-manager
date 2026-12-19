@@ -1,9 +1,9 @@
 import { useState, type ComponentProps, type ReactNode } from 'react'
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
   type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import * as Haptics from 'expo-haptics'
-import { router } from 'expo-router'
+import { router, usePreventRemove } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { dayStart } from '../domain/planner'
 import { dayName } from './format'
@@ -296,3 +296,18 @@ const styles = StyleSheet.create({
   handle: { width: 44, height: 6, borderRadius: 3, alignSelf: 'center', marginBottom: 4 },
   close: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 })
+
+/**
+ * Guards a form against losing edits: back buttons and the swipe-back gesture ask before discarding.
+ * Call `leave()` after a successful save or delete to go back without asking.
+ */
+export function useDiscardGuard(dirty: boolean, message = 'Your changes will be lost.') {
+  const [allowed, setAllowed] = useState(false)
+  const disable = usePreventRemove(dirty && !allowed, ({ repeat }) => {
+    Alert.alert('Discard changes?', message, [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => { setAllowed(true); repeat() } },
+    ])
+  })
+  return { leave: () => { disable(); setAllowed(true); router.back() } }
+}
