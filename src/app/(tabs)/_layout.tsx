@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { Animated, PanResponder, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Tabs, router } from 'expo-router'
 import { BlurView } from 'expo-blur'
 import { GlassContainer, GlassView, isLiquidGlassAvailable } from 'expo-glass-effect'
@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs'
 import { useStore } from '../../features/store'
 import { neu, radius } from '../../ui/theme'
-import { Press, T, type IconName } from '../../ui/kit'
+import { Press, T, tapFeedback, type IconName } from '../../ui/kit'
 
 const items: Record<string, { label: string; icon: IconName }> = {
   now: { label: 'Now', icon: 'bolt' },
@@ -58,9 +58,15 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const active = Math.max(0, routes.findIndex((route) => route.key === state.routes[state.index]?.key))
   const x = useRef(new Animated.Value(0)).current
   const squish = useRef(new Animated.Value(1)).current
+  const lift = useRef(new Animated.Value(1)).current
+  const [hover, setHover] = useState<number | null>(null)
+  const rowRef = useRef<ComponentRef<typeof View>>(null)
+  const live = useRef({ slot, active, routes, left: 0, hover: -1, dragging: false })
+  live.current = { ...live.current, slot, active, routes }
+
   useEffect(() => {
-    if (!slot) return
-    // Slide the selection "lens" with a springy squash, like the iOS 26 tab bar.
+    if (!slot || live.current.dragging) return
+    // Slide the selection lens with a springy squash, like the iOS 26 tab bar.
     Animated.parallel([
       Animated.spring(x, { toValue: active * slot, useNativeDriver: true, friction: 8, tension: 90 }),
       Animated.sequence([
@@ -69,13 +75,59 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
       ]),
     ]).start()
   }, [active, slot, x, squish])
+
+  // Press-and-slide: the lens lifts, follows the finger, ticks at each tab and drops on release.
+  const pan = useRef(PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy),
+    onPanResponderGrant: (_, g) => {
+      const state = live.current
+      state.dragging = true
+      state.hover = state.active
+      Animated.spring(lift, { toValue: 1.18, useNativeDriver: true, friction: 6 }).start()
+      move(g.moveX)
+    },
+    onPanResponderMove: (_, g) => move(g.moveX),
+    onPanResponderRelease: () => drop(true),
+    onPanResponderTerminate: () => drop(false),
+    onPanResponderTerminationRequest: () => false,
+  })).current
+
+  function move(pageX: number) {
+    const { slot: size, routes: list, left } = live.current
+    if (!size) return
+    const max = (list.length - 1) * size
+    const position = Math.max(0, Math.min(max, pageX - left - PAD - size / 2))
+    x.setValue(position)
+    const index = Math.round(position / size)
+    if (index !== live.current.hover) {
+      live.current.hover = index
+      setHover(index)
+      tapFeedback('select')
+    }
+  }
+
+  function drop(commit: boolean) {
+    const state = live.current
+    state.dragging = false
+    const target = commit && state.hover >= 0 ? state.hover : state.active
+    setHover(null)
+    Animated.parallel([
+      Animated.spring(lift, { toValue: 1, useNativeDriver: true, friction: 5 }),
+      Animated.spring(x, { toValue: target * state.slot, useNativeDriver: true, friction: 7, tension: 110 }),
+    ]).start()
+    if (target !== state.active && state.routes[target]) navigateToTab(state.routes[target].key)
+  }
+  const shown = hover ?? active
   const light = colors.scheme === 'light'
 
   const bar = <>
     <GlassShell round={radius.full} style={{ flex: 1 }}>
-      <View style={styles.row} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <View ref={rowRef} style={styles.row} {...pan.panHandlers} onLayout={(event) => {
+        setWidth(event.nativeEvent.layout.width)
+        rowRef.current?.measureInWindow((left: number) => { live.current.left = left })
+      }}>
         {slot > 0 && <Animated.View pointerEvents="none" style={[styles.lens, {
-          width: slot, transform: [{ translateX: x }, { scaleX: squish }],
+          width: slot, transform: [{ translateX: x }, { scaleX: squish }, { scale: lift }],
           backgroundColor: light ? 'rgba(234,230,222,0.92)' : 'rgba(10,12,18,0.55)',
           boxShadow: light
             ? 'inset 3px 3px 7px rgba(170,160,145,0.55), inset -3px -3px 7px rgba(255,255,255,0.85)'
@@ -83,9 +135,9 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
         }]} />}
         {routes.map((route, index) => {
           const item = items[route.name]
-          const focused = index === active
+          const focused = index === shown
           return <Press key={route.key} role="tab" selected={focused} label={item.label} haptic="select"
-            onPress={() => { if (!focused) navigateToTab(route.key) }} style={styles.tab}>
+            onPress={() => { if (index !== active) navigateToTab(route.key) }} style={styles.tab}>
             <MaterialIcons name={item.icon} size={22} color={focused ? colors.primary : colors.muted} />
             <T v="labelSm" color={focused ? colors.primary : colors.muted}>{item.label}</T>
           </Press>
