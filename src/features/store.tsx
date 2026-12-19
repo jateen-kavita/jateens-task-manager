@@ -3,7 +3,7 @@ import { ActivityIndicator, Animated, AppState, StyleSheet, useColorScheme, View
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { localScope } from '../data/local'
-import { finishSession, remainingMinutes, remainingSeconds, type Block, type Note, type Plan, type Task } from '../domain/planner'
+import { completeTask, finishSession, remainingMinutes, remainingSeconds, type Block, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { PrimaryButton, setHaptics, T, tapFeedback } from '../ui/kit'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
@@ -58,8 +58,15 @@ function useStoreValue() {
     const ended = done && latest.session?.taskId === task.id ? finishSession(latest, stamp, true) : latest
     const snoozes = { ...ended.snoozes }
     delete snoozes[task.id]
-    return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? { ...item, doneAt: done ? (item.doneAt ?? stamp) : null } : item) }
-  }).then((ok) => { if (ok) { tapFeedback(done ? 'success' : 'light'); toast(done ? 'Marked done' : 'Task reopened') } return ok }), [run, toast])
+    return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id !== task.id ? item
+      : done ? (ended === latest ? completeTask(item, stamp) : item) : { ...item, doneAt: null }) }
+  }).then((ok) => {
+    if (ok) {
+      tapFeedback(done ? 'success' : 'light')
+      toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done')
+    }
+    return ok
+  }), [run, toast])
 
   useEffect(() => {
     if (!plan || protectedView || !pendingAction) return
@@ -98,6 +105,7 @@ function useStoreValue() {
     const stamp = Date.now()
     const seconds = session.plannedSeconds - remainingSeconds(session, stamp)
     const ok = await run((latest) => finishSession(latest, stamp, true))
+    // finishSession completes (or, for repeating tasks, reschedules) the task.
     if (!ok) return
     tapFeedback('success')
     setResult({ taskId: task.id, title: task.title, seconds, minutes: task.minutes,

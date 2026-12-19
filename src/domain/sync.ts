@@ -32,6 +32,9 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   }
   const { title, area, minutes, priority, workAt, dueAt, doneAt, focusedSeconds, steps } = input
   const remindBefore = input.remindBefore ?? null
+  const description = input.description ?? ''
+  const repeat = input.repeat ?? null
+  if (!short(description,2000) || (repeat !== null && (!readRepeat(repeat) || workAt === null))) return
   if (!short(title,160) || !title.trim() || typeof area !== 'string' || !areas.includes(area)
     || !integer(minutes,1,1440) || !integer(priority,0,3) || !optionalTime(workAt) || !optionalTime(dueAt)
     || !optionalTime(doneAt) || !integer(focusedSeconds,0,Number.MAX_SAFE_INTEGER)
@@ -45,8 +48,21 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
     seen.add(step.id)
     parsed.push({ id:step.id, title:step.title.trim(), done:step.done })
   }
-  return { id, title:title.trim(), area:area as Task['area'], minutes, priority, workAt, dueAt, doneAt,
+  const task: Task = { id, title:title.trim(), area:area as Task['area'], minutes, priority, workAt, dueAt, doneAt,
     remindBefore, focusedSeconds, steps:parsed }
+  const details = (description as string).trim()
+  if (details) task.description = details
+  if (repeat !== null) task.repeat = readRepeat(repeat)!
+  return task
+}
+
+function readRepeat(input: unknown): Task['repeat'] | undefined {
+  if (!object(input)) return
+  if (input.every === 'day' && Object.keys(input).length === 1) return { every:'day' }
+  if (input.every !== 'week' || Object.keys(input).length !== 2 || !Array.isArray(input.days)) return
+  const days = [...new Set(input.days)].sort()
+  if (!days.length || !days.every((day) => integer(day,0,6))) return
+  return { every:'week', days:days as number[] }
 }
 
 export function readMutation(input: unknown): Mutation | null {

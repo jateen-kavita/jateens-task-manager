@@ -84,6 +84,7 @@ export default function PlanScreen() {
                   {p.total > 0 && <Chip label={p.fraction} tone="primary" />}
                   {task.doneAt ? <Chip icon="check" label="Done" tone="success" />
                     : p.status && <Chip label={p.status} tone={p.done ? 'primary' : 'inset'} />}
+                  {task.repeat && <Chip icon="repeat" label={task.repeat.every === 'day' ? 'Daily' : task.repeat.days.length + '×/wk'} />}
                   {task.remindBefore != null && <Chip icon="notifications-none" label={task.remindBefore ? task.remindBefore + 'm' : 'At start'} />}
                 </View>
               </View>

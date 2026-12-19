@@ -3,7 +3,7 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { remainingMinutes, type Area, type Task } from '../domain/planner'
+import { remainingMinutes, type Area, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
 import { Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T } from '../ui/kit'
@@ -11,6 +11,7 @@ import { neu, radius, type } from '../ui/theme'
 import { parseSmartCapture } from './capture'
 import { useStore } from './store'
 
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const durations = [5, 10, 15, 25, 30, 45, 60, 90]
 const reminderChoices: { value: number | null; label: string }[] = [
   { value: null, label: 'None' }, { value: 0, label: 'At start' }, { value: 5, label: '5 min' },
@@ -35,6 +36,13 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   const update = (patch: Partial<Task>, field?: string) => {
     setDraft((current) => ({ ...current, ...patch }))
     if (field) setTouched((current) => ({ ...current, [field]: true }))
+  }
+  const mode: 'once' | 'daily' | 'custom' = !draft.repeat ? 'once' : draft.repeat.every === 'day' ? 'daily' : 'custom'
+  const setMode = (next: 'once' | 'daily' | 'custom') => {
+    const day = new Date(draft.workAt ?? Date.now()).getDay()
+    const repeat: Repeat | undefined = next === 'once' ? undefined : next === 'daily' ? { every: 'day' }
+      : { every: 'week', days: draft.repeat?.every === 'week' ? draft.repeat.days : [day] }
+    setDraft((current) => { const { repeat: _old, ...rest } = current; return repeat ? { ...rest, repeat } : rest })
   }
   const dirty = isNew ? Boolean(capture.trim() || draft.title.trim()) : JSON.stringify(draft) !== JSON.stringify(baseline)
 
@@ -62,7 +70,9 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     if (!title) return toast('Give the task a title')
     if (draft.remindBefore != null && draft.workAt === null) return toast('Set a work time for the reminder')
     setSaving(true)
-    const task = { ...draft, title }
+    if (draft.repeat && draft.workAt === null) return toast('Set a work time for a repeating task')
+    const { description, ...rest } = draft
+    const task: Task = description?.trim() ? { ...rest, title, description: description.trim() } : { ...rest, title }
     const ok = await saveTask(task, baseline)
     setSaving(false)
     if (!ok) return
@@ -125,6 +135,9 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
         <T v="labelSm" color={colors.muted}>Title</T>
         <TextInput value={draft.title} onChangeText={(title) => update({ title })} maxLength={160} accessibilityLabel="Task title"
           style={[type.titleSm, { color: colors.ink }]} placeholder="Task title" placeholderTextColor={colors.faint} />
+        <TextInput value={draft.description ?? ''} onChangeText={(description) => update({ description })} multiline maxLength={2000}
+          accessibilityLabel="Task description" placeholder="Add details (optional)" placeholderTextColor={colors.faint}
+          style={[type.bodySm, { color: colors.muted }]} />
       </View>}
     </Card> : <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
@@ -132,6 +145,9 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
         <TextInput value={draft.title} onChangeText={(title) => update({ title })} multiline maxLength={160} accessibilityLabel="Task title"
           style={[type.headline, { color: draft.doneAt ? colors.faint : colors.ink, flex: 1, paddingTop: 0 }]} />
       </View>
+      <TextInput value={draft.description ?? ''} onChangeText={(description) => update({ description })} multiline maxLength={2000}
+        accessibilityLabel="Task description" placeholder="Add details…" placeholderTextColor={colors.faint}
+        style={[type.body, { color: colors.muted, paddingVertical: 2 }]} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {draft.doneAt && <Chip icon="check" label={'Done ' + relativeDateTime(draft.doneAt, now)} tone="success" />}
         {draft.focusedSeconds > 0 && <Chip icon="timer" label={Math.round(draft.focusedSeconds / 60) + ' min focused'} tone="primary" />}
@@ -141,6 +157,26 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
 
     <Segmented<Area> value={draft.area} onChange={(area) => update({ area })}
       options={[{ value: 'Work', label: 'Work' }, { value: 'Study', label: 'Study' }, { value: 'Personal', label: 'Personal' }]} />
+
+    <Card style={{ gap: 10 }}>
+      <T v="titleSm">Schedule</T>
+      <Segmented value={mode} onChange={setMode}
+        options={[{ value: 'once', label: 'Once' }, { value: 'daily', label: 'Daily' }, { value: 'custom', label: 'Custom' }]} />
+      {mode === 'custom' && draft.repeat?.every === 'week' && <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        {[1, 2, 3, 4, 5, 6, 0].map((day) => {
+          const on = draft.repeat?.every === 'week' && draft.repeat.days.includes(day)
+          return <Press key={day} label={weekdays[day]} role="checkbox" selected={on} haptic="select" onPress={() => {
+            if (draft.repeat?.every !== 'week') return
+            const days = on ? draft.repeat.days.filter((d) => d !== day) : [...draft.repeat.days, day].sort()
+            if (days.length) update({ repeat: { every: 'week', days } })
+          }} style={[on ? neu(colors).inset : neu(colors).raised, { width: 42, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' }]}>
+            <T v="labelSm" color={on ? colors.primary : colors.muted}>{weekdays[day]}</T>
+          </Press>
+        })}
+      </View>}
+      {draft.repeat && <T v="bodySm" color={colors.muted}>{draft.workAt === null ? 'Pick a work time below to start the repeat.'
+        : 'Marking it done moves it to the next ' + (draft.repeat.every === 'day' ? 'day' : 'selected day') + ' with a fresh checklist.'}</T>}
+    </Card>
 
     <Card style={{ gap: 4, paddingVertical: 6 }}>
       <Row icon="event" label="Work on" value={blockLabel} onPress={() => setPicker('work')} />
@@ -210,7 +246,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
         {!draft.doneAt && <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
           onPress={() => dirty ? void commit((task) => { router.back(); void startFocus(task) }) : (router.back(), void startFocus(draft))} />}
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <SecondaryButton style={{ flex: 1 }} icon={draft.doneAt ? 'undo' : 'check'} tone="primary" label={draft.doneAt ? 'Reopen' : 'Mark done'}
+          <SecondaryButton style={{ flex: 1 }} icon={draft.doneAt ? 'undo' : 'check'} tone="primary" label={draft.doneAt ? 'Reopen' : draft.repeat ? 'Done for now' : 'Mark done'}
             onPress={() => {
               const target = { ...draft, doneAt: draft.doneAt ? null : Date.now() }
               if (dirty) return void commit(() => { void setDone(target, !draft.doneAt); router.back() })

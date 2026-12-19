@@ -11,7 +11,13 @@ export type Task = {
   doneAt: number | null
   focusedSeconds: number
   steps: { id: string; title: string; done: boolean }[]
+  /** Optional details; omitted when empty so older clients round-trip the same value. */
+  description?: string
+  /** Repeating schedule anchored on workAt; omitted for one-off tasks. */
+  repeat?: Repeat
 }
+/** `days` are weekdays (0 = Sunday … 6 = Saturday). */
+export type Repeat = { every: 'day' } | { every: 'week'; days: number[] }
 export type Block = { id: string; title: string; start: number; end: number }
 export type Note = { id: string; title: string; body: string; updatedAt: number }
 export type Session = {
@@ -89,10 +95,32 @@ export function parseCapture(input: string, now: number) {
 export function remainingSeconds(session: Session, now: number) {
   return session.deadline === null ? session.pausedSeconds : Math.min(session.plannedSeconds, Math.max(0, Math.ceil((session.deadline - now) / 1000)))
 }
+/** The first occurrence of a repeating schedule strictly after `after`, keeping the time of day of `anchor`. */
+export function nextOccurrence(repeat: Repeat, anchor: number, after: number) {
+  let candidate = anchor
+  while (candidate <= after) candidate = addDays(candidate, 1)
+  if (repeat.every === 'day') return candidate
+  for (let i = 0; i < 7; i++) {
+    if (repeat.days.includes(new Date(candidate).getDay())) return candidate
+    candidate = addDays(candidate, 1)
+  }
+  return candidate
+}
+/** Completes a task. A repeating task moves to its next occurrence with a fresh checklist instead of closing. */
+export function completeTask(task: Task, now: number): Task {
+  if (!task.repeat || task.workAt === null) return { ...task, doneAt: task.doneAt ?? now }
+  const workAt = nextOccurrence(task.repeat, task.workAt, Math.max(now, task.workAt))
+  return { ...task, doneAt: null, focusedSeconds: 0, workAt,
+    dueAt: task.dueAt === null ? null : task.dueAt + (workAt - task.workAt),
+    steps: task.steps.map((step) => ({ ...step, done: false })) }
+}
 export function finishSession(plan: Plan, now: number, complete: boolean): Plan {
   const session = plan.session
   if (!session) return plan
   const elapsed = session.plannedSeconds - remainingSeconds(session, now)
-  return { ...plan, session: null, tasks: plan.tasks.map((task) => task.id === session.taskId
-    ? { ...task, focusedSeconds: task.focusedSeconds + elapsed, doneAt: complete ? now : task.doneAt } : task) }
+  return { ...plan, session: null, tasks: plan.tasks.map((task) => {
+    if (task.id !== session.taskId) return task
+    const focused = { ...task, focusedSeconds: task.focusedSeconds + elapsed }
+    return complete ? completeTask(focused, now) : focused
+  }) }
 }

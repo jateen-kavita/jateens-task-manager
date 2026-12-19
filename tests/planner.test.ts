@@ -26,3 +26,27 @@ test('focus expiry clamps to zero and completing twice does not double elapsed t
   assert.equal(finished.tasks[0].doneAt, now+75_000)
   assert.equal(finishSession(finished, now+85_000, true), finished)
 })
+
+test('repeating tasks roll to the next occurrence instead of closing', async () => {
+  const { completeTask, nextOccurrence } = await import('../src/domain/planner.ts')
+  const { readValue } = await import('../src/domain/sync.ts')
+  const wed = new Date(2026, 11, 16, 22, 0).getTime() // Wednesday 10 PM
+  assert.equal(nextOccurrence({ every:'day' }, wed, wed), new Date(2026, 11, 17, 22, 0).getTime())
+  assert.equal(nextOccurrence({ every:'week', days:[1,5] }, wed, wed), new Date(2026, 11, 18, 22, 0).getTime())
+  const id = '00000000-0000-4000-8000-000000000001'
+  const task = { id, title:'Gym', area:'Personal' as const, minutes:45, priority:1, workAt:wed, dueAt:wed + 3_600_000,
+    remindBefore:null, doneAt:null, focusedSeconds:600, repeat:{ every:'week' as const, days:[5,1] },
+    steps:[{ id:'00000000-0000-4000-8000-000000000002', title:'Warm up', done:true }] }
+  const next = completeTask(task, wed + 60_000)
+  assert.equal(next.doneAt, null)
+  assert.equal(next.workAt, new Date(2026, 11, 18, 22, 0).getTime())
+  assert.equal(next.dueAt, next.workAt! + 3_600_000)
+  assert.equal(next.focusedSeconds, 0)
+  assert.equal(next.steps[0].done, false)
+  assert.equal(completeTask({ ...task, repeat:undefined }, wed).doneAt, wed)
+  // Sync keeps the new fields, normalises day order and drops empty descriptions.
+  assert.deepEqual(readValue('task', id, { ...task, description:'  ' })?.hasOwnProperty('description'), false)
+  assert.deepEqual((readValue('task', id, task) as typeof task).repeat, { every:'week', days:[1,5] })
+  assert.equal(readValue('task', id, { ...task, workAt:null, dueAt:null }), undefined)
+  assert.equal(readValue('task', id, { ...task, repeat:{ every:'week', days:[] } }), undefined)
+})
