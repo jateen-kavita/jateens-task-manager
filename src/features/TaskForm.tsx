@@ -1,0 +1,271 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, TextInput, View } from 'react-native'
+import { router } from 'expo-router'
+import { MaterialIcons } from '@expo/vector-icons'
+import { randomUUID } from 'expo-crypto'
+import { remainingMinutes, type Area, type Repeat, type Task } from '../domain/planner'
+import { DateTimeSheet } from '../ui/DateTimeSheet'
+import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
+import { Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T } from '../ui/kit'
+import { neu, radius, type } from '../ui/theme'
+import { parseSmartCapture } from './capture'
+import { useStore } from './store'
+
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const durations = [5, 10, 15, 25, 30, 45, 60, 90]
+const reminderChoices: { value: number | null; label: string }[] = [
+  { value: null, label: 'None' }, { value: 0, label: 'At start' }, { value: 5, label: '5 min' },
+  { value: 10, label: '10 min' }, { value: 15, label: '15 min' }, { value: 30, label: '30 min' }, { value: 60, label: '1 hour' },
+]
+const priorities = [{ value: '0', label: 'Low' }, { value: '1', label: 'Normal' }, { value: '2', label: 'High' }, { value: '3', label: 'Urgent' }]
+
+const blank = (workAt: number | null): Task => ({ id: randomUUID(), title: '', area: 'Personal', minutes: 25, priority: 1,
+  workAt, dueAt: null, remindBefore: null, doneAt: null, focusedSeconds: 0, steps: [] })
+
+export function TaskForm({ original, initialWorkAt = null }: { original: Task | null; initialWorkAt?: number | null }) {
+  const { colors, now, saveTask, deleteTask, setDone, startFocus, toggleStep, toast, plan } = useStore()
+  const isNew = !original
+  const [baseline, setBaseline] = useState<Task | null>(original)
+  const [draft, setDraft] = useState<Task>(() => original ?? blank(initialWorkAt))
+  const [capture, setCapture] = useState('')
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
+  const [picker, setPicker] = useState<'work' | 'due' | null>(null)
+  const [step, setStep] = useState('')
+  const [saving, setSaving] = useState(false)
+  const leaving = useRef(false)
+  const update = (patch: Partial<Task>, field?: string) => {
+    setDraft((current) => ({ ...current, ...patch }))
+    if (field) setTouched((current) => ({ ...current, [field]: true }))
+  }
+  const mode: 'once' | 'daily' | 'custom' = !draft.repeat ? 'once' : draft.repeat.every === 'day' ? 'daily' : 'custom'
+  const setMode = (next: 'once' | 'daily' | 'custom') => {
+    const day = new Date(draft.workAt ?? Date.now()).getDay()
+    const repeat: Repeat | undefined = next === 'once' ? undefined : next === 'daily' ? { every: 'day' }
+      : { every: 'week', days: draft.repeat?.every === 'week' ? draft.repeat.days : [day] }
+    setDraft((current) => { const { repeat: _old, ...rest } = current; return repeat ? { ...rest, repeat } : rest })
+  }
+  const dirty = isNew ? Boolean(capture.trim() || draft.title.trim()) : JSON.stringify(draft) !== JSON.stringify(baseline)
+
+  // Smart parse: fill fields from the summary unless the person has set them by hand.
+  const parsed = useMemo(() => capture.trim() ? parseSmartCapture(capture, Date.now()) : null, [capture])
+  useEffect(() => {
+    if (!isNew || !parsed) return
+    setDraft((current) => ({ ...current, title: parsed.title.slice(0, 160),
+      minutes: !touched.minutes && parsed.minutes ? parsed.minutes : current.minutes,
+      workAt: !touched.work && parsed.workAt ? parsed.workAt : current.workAt,
+      dueAt: !touched.due && parsed.dueAt ? parsed.dueAt : current.dueAt,
+      remindBefore: !touched.reminder && parsed.reminder !== null ? parsed.reminder : current.remindBefore }))
+  }, [parsed, isNew, touched])
+
+  // Keep the screen in step if the task changes elsewhere (sync, focus session) while nothing is edited here.
+  const stored = original ? plan.tasks.find((task) => task.id === original.id) ?? null : null
+  useEffect(() => {
+    if (!stored || !baseline || JSON.stringify(stored) === JSON.stringify(baseline)) return
+    if (JSON.stringify(draft) === JSON.stringify(baseline)) { setDraft(stored); setBaseline(stored) }
+  }, [stored, baseline, draft])
+
+  async function commit(after?: (task: Task) => void) {
+    if (saving) return
+    const title = draft.title.trim()
+    if (!title) return toast('Give the task a title')
+    if (draft.remindBefore != null && draft.workAt === null) return toast('Set a work time for the reminder')
+    setSaving(true)
+    if (draft.repeat && draft.workAt === null) return toast('Set a work time for a repeating task')
+    const { description, ...rest } = draft
+    const task: Task = description?.trim() ? { ...rest, title, description: description.trim() } : { ...rest, title }
+    const ok = await saveTask(task, baseline)
+    setSaving(false)
+    if (!ok) return
+    leaving.current = true
+    if (after) after(task)
+    else { toast(isNew ? 'Task added' : 'Saved'); router.back() }
+  }
+
+  function close() {
+    if (!dirty || leaving.current) return router.back()
+    Alert.alert('Discard changes?', 'Your edits to this task will be lost.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => { leaving.current = true; router.back() } },
+    ])
+  }
+
+  function toggle(stepId: string) {
+    const steps = draft.steps.map((item) => item.id === stepId ? { ...item, done: !item.done } : item)
+    if (!isNew && baseline && baseline.steps.some((item) => item.id === stepId)) {
+      // Checklist ticks on a saved task apply immediately, like a real checklist.
+      void toggleStep(draft.id, stepId)
+      setBaseline({ ...baseline, steps: baseline.steps.map((item) => item.id === stepId ? { ...item, done: !item.done } : item) })
+    }
+    setDraft({ ...draft, steps })
+  }
+
+  function addStep() {
+    const title = step.trim()
+    if (!title) return
+    if (draft.steps.length >= 160) return toast('A task can have up to 160 steps')
+    update({ steps: [...draft.steps, { id: randomUUID(), title: title.slice(0, 160), done: false }] })
+    setStep('')
+  }
+
+  const p = progress(draft)
+  const reminderAt = draft.workAt !== null && draft.remindBefore != null ? draft.workAt - draft.remindBefore * 60_000 : null
+  const blockLabel = draft.workAt === null ? 'Not scheduled'
+    : relativeDateTime(draft.workAt, now) + '–' + clock(draft.workAt + draft.minutes * 60_000)
+
+  return <Screen header={<NavHeader title={isNew ? 'Add Task' : 'Task Details'} back={isNew ? 'Cancel' : 'Back'} onBack={close}
+    right={!isNew ? <Press label="Save" disabled={!dirty || saving} onPress={() => void commit()}
+      style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 16, minHeight: 38, justifyContent: 'center' }]}>
+      <T v="label" color={colors.primary}>Save</T></Press> : undefined} />}>
+
+    {isNew ? <Card style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <IconTile area={draft.area} size={38} />
+        <T v="overline" color={colors.primary} style={{ flex: 1 }}>Task summary</T>
+        <View style={[neu(colors).inset, { borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 4 }]}>
+          <T v="labelSm" color={colors.primary}>{parsed && (parsed.minutes || parsed.workAt || parsed.reminder !== null) ? 'Smart Parse ✓' : 'Smart Parse'}</T>
+        </View>
+      </View>
+      <Inset style={{ borderRadius: radius.lg, padding: 14 }}>
+        <TextInput autoFocus multiline value={capture} onChangeText={setCapture} maxLength={400}
+          accessibilityLabel="Task summary" placeholderTextColor={colors.faint}
+          placeholder="e.g. 30-minute CSAT practice tomorrow at 10 PM with a 10-minute prior reminder"
+          style={[type.title, { color: colors.ink, minHeight: 56 }]} />
+      </Inset>
+      {!!parsed && <View style={{ gap: 6 }}>
+        <T v="labelSm" color={colors.muted}>Title</T>
+        <TextInput value={draft.title} onChangeText={(title) => update({ title })} maxLength={160} accessibilityLabel="Task title"
+          style={[type.titleSm, { color: colors.ink }]} placeholder="Task title" placeholderTextColor={colors.faint} />
+        <TextInput value={draft.description ?? ''} onChangeText={(description) => update({ description })} multiline maxLength={2000}
+          accessibilityLabel="Task description" placeholder="Add details (optional)" placeholderTextColor={colors.faint}
+          style={[type.bodySm, { color: colors.muted }]} />
+      </View>}
+    </Card> : <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
+        <IconTile area={draft.area} size={48} />
+        <TextInput value={draft.title} onChangeText={(title) => update({ title })} multiline maxLength={160} accessibilityLabel="Task title"
+          style={[type.headline, { color: draft.doneAt ? colors.faint : colors.ink, flex: 1, paddingTop: 0 }]} />
+      </View>
+      <TextInput value={draft.description ?? ''} onChangeText={(description) => update({ description })} multiline maxLength={2000}
+        accessibilityLabel="Task description" placeholder="Add details…" placeholderTextColor={colors.faint}
+        style={[type.body, { color: colors.muted, paddingVertical: 2 }]} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {draft.doneAt && <Chip icon="check" label={'Done ' + relativeDateTime(draft.doneAt, now)} tone="success" />}
+        {draft.focusedSeconds > 0 && <Chip icon="timer" label={Math.round(draft.focusedSeconds / 60) + ' min focused'} tone="primary" />}
+        {draft.dueAt !== null && !draft.doneAt && draft.dueAt < now && <Chip label="Overdue" tone="danger" />}
+      </View>
+    </Card>}
+
+    <Segmented<Area> value={draft.area} onChange={(area) => update({ area })}
+      options={[{ value: 'Work', label: 'Work' }, { value: 'Study', label: 'Study' }, { value: 'Personal', label: 'Personal' }]} />
+
+    <Card style={{ gap: 10 }}>
+      <T v="titleSm">Schedule</T>
+      <Segmented value={mode} onChange={setMode}
+        options={[{ value: 'once', label: 'Once' }, { value: 'daily', label: 'Daily' }, { value: 'custom', label: 'Custom' }]} />
+      {mode === 'custom' && draft.repeat?.every === 'week' && <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        {[1, 2, 3, 4, 5, 6, 0].map((day) => {
+          const on = draft.repeat?.every === 'week' && draft.repeat.days.includes(day)
+          return <Press key={day} label={weekdays[day]} role="checkbox" selected={on} haptic="select" onPress={() => {
+            if (draft.repeat?.every !== 'week') return
+            const days = on ? draft.repeat.days.filter((d) => d !== day) : [...draft.repeat.days, day].sort()
+            if (days.length) update({ repeat: { every: 'week', days } })
+          }} style={[on ? neu(colors).inset : neu(colors).raised, { width: 42, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' }]}>
+            <T v="labelSm" color={on ? colors.primary : colors.muted}>{weekdays[day]}</T>
+          </Press>
+        })}
+      </View>}
+      {draft.repeat && <T v="bodySm" color={colors.muted}>{draft.workAt === null ? 'Pick a work time below to start the repeat.'
+        : 'Marking it done moves it to the next ' + (draft.repeat.every === 'day' ? 'day' : 'selected day') + ' with a fresh checklist.'}</T>}
+    </Card>
+
+    <Card style={{ gap: 4, paddingVertical: 6 }}>
+      <Row icon="event" label="Work on" value={blockLabel} onPress={() => setPicker('work')} />
+      <Row icon="flag" iconColor={colors.warning} label="Due" value={draft.dueAt === null ? 'No deadline' : relativeDateTime(draft.dueAt, now)} onPress={() => setPicker('due')} />
+      <View style={{ paddingVertical: 10, gap: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <T v="titleSm">Duration</T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Press label="Shorter" onPress={() => update({ minutes: Math.max(5, draft.minutes - 5) }, 'minutes')} style={[neu(colors).raised, { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }]}>
+              <MaterialIcons name="remove" size={18} color={colors.ink} /></Press>
+            <Inset style={{ borderRadius: radius.full, paddingHorizontal: 12, paddingVertical: 6, minWidth: 74, alignItems: 'center' }}>
+              <T v="mono" style={{ fontSize: 14 }}>{minutesLabel(draft.minutes)}</T></Inset>
+            <Press label="Longer" onPress={() => update({ minutes: Math.min(1440, draft.minutes + 5) }, 'minutes')} style={[neu(colors).raised, { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }]}>
+              <MaterialIcons name="add" size={18} color={colors.ink} /></Press>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {durations.map((value) => <Chip key={value} label={minutesLabel(value)} tone="raised" selected={draft.minutes === value}
+            onPress={() => update({ minutes: value }, 'minutes')} />)}
+        </View>
+      </View>
+    </Card>
+
+    <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <MaterialIcons name="notifications-active" size={18} color={colors.primary} />
+          <T v="titleSm">Reminder</T>
+        </View>
+        {reminderAt !== null && <T v="mono" color={colors.primary}>{clock(reminderAt)}</T>}
+      </View>
+      {draft.workAt === null ? <T v="bodySm" color={colors.muted}>Set a work time to get a reminder before it starts.</T>
+        : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {reminderChoices.map((choice) => <Chip key={String(choice.value)} label={choice.label} tone="raised"
+            selected={(draft.remindBefore ?? null) === choice.value} onPress={() => update({ remindBefore: choice.value }, 'reminder')} />)}
+        </View>}
+    </Card>
+
+    <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <T v="titleSm">Checklist</T>
+        {p.total > 0 && <Chip label={p.summary!} tone="primary" />}
+      </View>
+      {draft.steps.map((item) => <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={{ flex: 1 }}><Check checked={item.done} label={item.title} onPress={() => toggle(item.id)} /></View>
+        <Press label={'Remove ' + item.title} haptic="select" style={{ padding: 6 }}
+          onPress={() => update({ steps: draft.steps.filter((entry) => entry.id !== item.id) })}>
+          <MaterialIcons name="close" size={18} color={colors.faint} />
+        </Press>
+      </View>)}
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <View style={{ flex: 1 }}><Field value={step} onChangeText={setStep} placeholder="Add checklist step…" onSubmitEditing={addStep}
+          returnKeyType="done" submitBehavior="submit" maxLength={160} accessibilityLabel="New checklist step" /></View>
+        <Press label="Add step" onPress={addStep} style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center' }]}>
+          <T v="label" color={colors.primary}>+ Add</T>
+        </Press>
+      </View>
+    </Card>
+
+    <View style={{ gap: 8 }}>
+      <T v="label" color={colors.muted}>Priority</T>
+      <Segmented value={String(draft.priority)} onChange={(value) => update({ priority: Number(value) })} options={priorities} />
+    </View>
+
+    {isNew ? <SlideAction label={saving ? 'Adding…' : 'Add Task to Schedule →'} onPress={() => void commit()} />
+      : <>
+        {!draft.doneAt && <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
+          onPress={() => dirty ? void commit((task) => { router.back(); void startFocus(task) }) : (router.back(), void startFocus(draft))} />}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <SecondaryButton style={{ flex: 1 }} icon={draft.doneAt ? 'undo' : 'check'} tone="primary" label={draft.doneAt ? 'Reopen' : draft.repeat ? 'Done for now' : 'Mark done'}
+            onPress={() => {
+              const target = { ...draft, doneAt: draft.doneAt ? null : Date.now() }
+              if (dirty) return void commit(() => { void setDone(target, !draft.doneAt); router.back() })
+              void setDone(draft, !draft.doneAt).then((ok) => { if (ok) { leaving.current = true; router.back() } })
+            }} />
+          <SecondaryButton style={{ flex: 1 }} icon="delete-outline" tone="danger" label="Delete" onPress={() =>
+            Alert.alert('Delete this task?', draft.title, [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Delete', style: 'destructive', onPress: () => void deleteTask(original!).then((ok) => {
+                if (ok) { leaving.current = true; toast('Task deleted'); router.back() }
+              }) },
+            ])} />
+        </View>
+      </>}
+
+    <DateTimeSheet visible={picker === 'work'} title="Work on" value={draft.workAt} onClose={() => setPicker(null)}
+      onChange={(workAt) => update({ workAt, remindBefore: workAt === null ? null : draft.remindBefore }, 'work')} />
+    <DateTimeSheet visible={picker === 'due'} title="Due" value={draft.dueAt} onClose={() => setPicker(null)}
+      onChange={(dueAt) => update({ dueAt }, 'due')} />
+  </Screen>
+}
+
