@@ -42,11 +42,11 @@ export default function Welcome() {
     <Card style={{ paddingVertical: 4 }}>
       {ready.map((task) => <Press key={task.id} haptic="select" label={task.title} onPress={() => router.push({ pathname: '/task/[id]', params: { id: task.id } })}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line }}>
-          <IconTile area={task.area} />
+          <IconTile />
           <View style={{ flex: 1 }}>
             <T v="titleSm" numberOfLines={1}>{task.title}</T>
             <T v="bodySm" color={colors.muted} numberOfLines={1}>{[minutesLabel(remainingMinutes(task)),
-              task.workAt !== null ? relativeDay(task.workAt, now) + ' ' + clock(task.workAt) : task.area,
+              task.workAt !== null ? relativeDay(task.workAt, now) + ' ' + clock(task.workAt) : 'Anytime',
               remindersCount(task) ? (remindersCount(task) > 1 ? remindersCount(task) + ' reminders' : 'Reminder set') : task.dueAt ? 'Due ' + relativeDay(task.dueAt, now) : null].filter(Boolean).join(' · ')}</T>
           </View>
         </View>

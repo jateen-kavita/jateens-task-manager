@@ -11,11 +11,11 @@ export const openTask = (task: Task) => router.push({ pathname: '/task/[id]', pa
 export function TaskRow({ task, now, onStart, meta, last }: { task: Task; now: number; onStart?: () => void; meta?: string; last?: boolean }) {
   const colors = useColors()
   const p = progress(task)
-  const line = meta ?? [minutesLabel(remainingMinutes(task)), p.total ? p.summary : task.area, !p.total && dueLabel(task, now)].filter(Boolean).join(' · ')
+  const line = meta ?? [minutesLabel(remainingMinutes(task)), p.total && p.summary, !p.total && dueLabel(task, now)].filter(Boolean).join(' · ')
   return <Press onPress={() => openTask(task)} label={task.title} haptic="select">
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12,
       borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.line }}>
-      <IconTile area={task.area} />
+      <IconTile />
       <View style={{ flex: 1, gap: 2 }}>
         <T v="titleSm" numberOfLines={2} color={task.doneAt ? colors.faint : colors.ink}
           style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>

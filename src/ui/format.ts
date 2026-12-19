@@ -61,7 +61,6 @@ export function taskMeta(task: Task, now = Date.now()) {
   const parts: string[] = [minutesLabel(remainingMinutes(task))]
   const { summary } = progress(task)
   if (summary) parts.push(summary)
-  else parts.push(task.area)
   const due = dueLabel(task, now)
   if (due && !summary) parts.push(due)
   return parts.join(' · ')

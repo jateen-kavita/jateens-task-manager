@@ -89,6 +89,46 @@ export async function signUp(username: string, password: string, clientIp: strin
   })
 }
 
+/** Counts an attempt under `key`; true once there have been more than `limit` within the window. */
+export async function throttled(key: string, limit: number) {
+  const result = await database().query(
+    `INSERT INTO auth_throttles (login_key, attempts, expires_at) VALUES ($1, 1, now() + interval '15 minutes')
+      ON CONFLICT (login_key) DO UPDATE SET
+        attempts=CASE WHEN auth_throttles.expires_at<=now() THEN 1 ELSE auth_throttles.attempts+1 END,
+        expires_at=CASE WHEN auth_throttles.expires_at<=now() THEN excluded.expires_at ELSE auth_throttles.expires_at END
+      RETURNING attempts`, [hash(key)])
+  return result.rows[0].attempts > limit
+}
+
+async function ownerPassword(client: PoolClient, ownerId: string, password: string) {
+  const result = await client.query('SELECT password_hash FROM users WHERE id=$1 FOR UPDATE', [ownerId])
+  return passwordMatches(password, result.rows[0]?.password_hash)
+}
+
+/** Changes the password and signs out every other device. */
+export function changePassword(ownerId: string, sessionId: string, current: string, next: string) {
+  return transaction(async (client) => {
+    if (!await ownerPassword(client, ownerId, current)) return false
+    await client.query('UPDATE users SET password_hash=$2 WHERE id=$1', [ownerId, await hashPassword(next)])
+    await client.query('UPDATE auth_sessions SET revoked_at=now() WHERE owner_id=$1 AND id<>$2 AND revoked_at IS NULL', [ownerId, sessionId])
+    return true
+  })
+}
+
+// Tables whose rows point at other per-account rows without ON DELETE CASCADE, children first.
+const accountTables = ['reminder_deliveries', 'reminder_rules', 'focus_sessions', 'occurrence_checklist_items',
+  'task_occurrences', 'checklist_templates', 'note_attachments']
+
+/** Deletes the account and everything in it. Returns false when the password is wrong. */
+export function deleteAccount(ownerId: string, password: string) {
+  return transaction(async (client) => {
+    if (!await ownerPassword(client, ownerId, password)) return false
+    for (const table of accountTables) await client.query(`DELETE FROM ${table} WHERE owner_id=$1`, [ownerId])
+    await client.query('DELETE FROM users WHERE id=$1', [ownerId])
+    return true
+  })
+}
+
 export function refresh(refreshToken: string) {
   return transaction(async (client) => {
     const result = await client.query(

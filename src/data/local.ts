@@ -32,6 +32,11 @@ export async function readWorkspace(scope: string): Promise<Workspace> {
   return newWorkspace(legacy ? {...emptyPlan,...JSON.parse(legacy.state) as Plan} : emptyPlan)
 }
 
+export async function removeWorkspace(scope: string) {
+  const db=await getDatabase()
+  await db.runAsync('DELETE FROM planner_workspaces WHERE scope=?',scope)
+}
+
 export async function writeWorkspace(scope: string, workspace: Workspace) {
   const db=await getDatabase()
   await db.runAsync(`INSERT INTO planner_workspaces(scope,state) VALUES(?,?)

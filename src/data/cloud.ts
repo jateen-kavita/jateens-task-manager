@@ -28,7 +28,7 @@ export const validUsername = (value: string) => /^[a-z0-9_.-]{6}$/.test(value)
 export const validPassword = (value: string) => [...value].length === credentialLength && !/[\u0000-\u001f\u007f]/.test(value)
 
 export class CloudError extends Error {
-  constructor(readonly code: 'offline'|'sign-in'|'throttled'|'unavailable'|'invalid'|'reset'|'taken') {
+  constructor(readonly code: 'offline'|'sign-in'|'throttled'|'unavailable'|'invalid'|'reset'|'taken'|'password') {
     super(code)
   }
 }
@@ -178,6 +178,20 @@ export class CloudSession {
       result=await run(this.access!).catch(()=>{ throw new CloudError('offline') })
     }
     return result
+  }
+
+  /** Changes the password. Other devices are signed out; this one stays signed in. */
+  async changePassword(currentPassword:string,newPassword:string) {
+    const response=await this.authenticated('/v1/auth/password','POST',{currentPassword,newPassword})
+    if (response.status===403) throw new CloudError('password')
+    check(response)
+  }
+
+  /** Permanently deletes the account and everything in it on the server. */
+  async deleteAccount(password:string) {
+    const response=await this.authenticated('/v1/account/delete','POST',{password})
+    if (response.status===403) throw new CloudError('password')
+    check(response)
   }
 
   /** Uploads an attachment's bytes. Returns false while its note has not reached the server yet. */

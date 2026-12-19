@@ -3,7 +3,7 @@ import { AppState } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { CloudError, CloudSession, cloudOrigin } from '../data/cloud'
 import { transferAttachments } from './attachments'
-import { localScope, readWorkspace, writeWorkspace } from '../data/local'
+import { localScope, readWorkspace, removeWorkspace, writeWorkspace } from '../data/local'
 import type { Plan } from '../domain/planner'
 import { entityKey } from '../domain/sync'
 import { acceptChanges, acceptMutation, nextMutation, queuePlan, resetSnapshot, resolveConflict, type Workspace } from '../domain/workspace'
@@ -203,6 +203,26 @@ export function useWorkspace() {
     return active.revoke()
   }
 
+  async function changePassword(current:string,next:string) {
+    const active=state.current?.session
+    if (!active) throw new CloudError('sign-in')
+    await active.changePassword(current,next)
+  }
+
+  /** Deletes the account on the server, then its copy on this device. The device-only workspace is kept. */
+  async function deleteAccount(password:string) {
+    const active=state.current?.session
+    if (!active) throw new CloudError('sign-in')
+    await active.deleteAccount(password)
+    await serial(async()=>{
+      await active.forget()
+      await removeWorkspace(active.scope)
+      signInRequired.current=false
+      show({workspace:await readWorkspace(localScope),session:null})
+      setStatus('local')
+    })
+  }
+
   async function importLocal() {
     await serial(async()=>{
       const active=state.current
@@ -226,6 +246,6 @@ export function useWorkspace() {
     schedule()
   }
 
-  return {view,loadError,load,mutate,signIn,signOut,importLocal,choose,status,
+  return {view,loadError,load,mutate,signIn,signOut,changePassword,deleteAccount,importLocal,choose,status,
     configured:!!cloudOrigin,syncNow:()=>void sync(true)}
 }

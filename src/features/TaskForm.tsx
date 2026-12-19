@@ -3,7 +3,7 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, withReminders, type Area, type Repeat, type Task } from '../domain/planner'
+import { minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, Segmented, SlideAction, T } from '../ui/kit'
@@ -15,10 +15,10 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const durations = [5, 10, 15, 25, 30, 45, 60, 90]
 // Pick any number of these (up to 6); each one is its own alert before the task starts.
 const reminderChoices = [0, 5, 10, 15, 30, 60, 120, 1440]
-const priorities = [{ value: '0', label: 'Low' }, { value: '1', label: 'Normal' }, { value: '2', label: 'High' }, { value: '3', label: 'Urgent' }]
 
 // New tasks with a time start with these reminders: 10 minutes before and at the start.
 const defaultReminders = [10, 0]
+// Area and priority are no longer shown; new tasks keep neutral defaults so sync stays compatible.
 const blank = (workAt: number | null): Task => withReminders({ id: randomUUID(), title: '', area: 'Personal', minutes: 25, priority: 1,
   workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }, workAt === null ? [] : defaultReminders)
 
@@ -147,7 +147,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
 
     {isNew ? <Card style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <IconTile area={draft.area} size={38} />
+        <IconTile size={38} />
         <T v="overline" color={colors.primary} style={{ flex: 1 }}>Task summary</T>
         <View style={[neu(colors).inset, { borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 4 }]}>
           <T v="labelSm" color={colors.primary}>{parsed && (parsed.minutes || parsed.workAt || parsed.reminder !== null) ? 'Smart Parse ✓' : 'Smart Parse'}</T>
@@ -169,7 +169,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
       </View>}
     </Card> : <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-        <IconTile area={draft.area} size={48} />
+        <IconTile size={48} />
         <TextInput value={draft.title} onChangeText={(title) => update({ title })} multiline maxLength={160} accessibilityLabel="Task title"
           style={[type.headline, { color: draft.doneAt ? colors.faint : colors.ink, flex: 1, paddingTop: 0 }]} />
       </View>
@@ -182,9 +182,6 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
         {draft.dueAt !== null && !draft.doneAt && draft.dueAt < now && <Chip label="Overdue" tone="danger" />}
       </View>
     </Card>}
-
-    <Segmented<Area> value={draft.area} onChange={(area) => update({ area })}
-      options={[{ value: 'Work', label: 'Work' }, { value: 'Study', label: 'Study' }, { value: 'Personal', label: 'Personal' }]} />
 
     <Card style={{ gap: 10 }}>
       <T v="titleSm">Schedule</T>
@@ -268,11 +265,6 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
         </Press>
       </View>
     </Card>
-
-    <View style={{ gap: 8 }}>
-      <T v="label" color={colors.muted}>Priority</T>
-      <Segmented value={String(draft.priority)} onChange={(value) => update({ priority: Number(value) })} options={priorities} />
-    </View>
 
     {isNew ? <SlideAction label={saving ? 'Adding…' : 'Add Task to Schedule →'} onPress={() => void commit()} />
       : <>

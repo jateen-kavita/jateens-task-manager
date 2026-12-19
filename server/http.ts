@@ -1,4 +1,4 @@
-import { authenticate, hash, normalizeUsername, refresh, signIn, signUp, validPassword, validUsername } from './auth'
+import { authenticate, changePassword, deleteAccount, hash, normalizeUsername, refresh, signIn, signUp, throttled, validPassword, validUsername } from './auth'
 import { database } from './database'
 import { applyMutation, bootstrap, pullChanges } from './sync'
 import { createHash } from 'node:crypto'
@@ -54,6 +54,24 @@ export async function handle(request: Request, clientIp = 'local') {
       if (result === 'taken') return json({ error: 'That username is taken', code: 'taken' }, 409)
       if ('throttled' in result) return json({ error: 'Try again later' }, 429)
       return json(result, 201)
+    }
+    if ((path === '/v1/auth/password' || path === '/v1/account/delete') && request.method === 'POST') {
+      const session = await authenticate(request)
+      if (!session) return json({ error: 'Unauthorized' }, 401)
+      if (await throttled('account\n' + session.owner_id, 10)) return json({ error: 'Try again later' }, 429)
+      const input = await body(request)
+      if (path === '/v1/auth/password') {
+        const { currentPassword, newPassword } = input
+        if (!validPassword(currentPassword) || !validPassword(newPassword)) {
+          return json({ error: 'Passwords must be exactly 6 characters', code: 'invalid' }, 400)
+        }
+        return await changePassword(session.owner_id, session.id, currentPassword, newPassword)
+          ? new Response(null, { status: 204 }) : json({ error: 'Current password is incorrect', code: 'password' }, 403)
+      }
+      if (!validPassword(input.password)) return json({ error: 'Password must be exactly 6 characters', code: 'invalid' }, 400)
+      if (!await deleteAccount(session.owner_id, input.password)) return json({ error: 'Password is incorrect', code: 'password' }, 403)
+      await purgeAttachments(session.owner_id, true)
+      return new Response(null, { status: 204 })
     }
     if (path === '/v1/auth/refresh' && request.method === 'POST') {
       const { refreshToken } = await body(request)
@@ -115,6 +133,7 @@ export async function handle(request: Request, clientIp = 'local') {
         if (!mutation) return json({error:'Invalid sync mutation'},400)
         const result = await applyMutation(session.owner_id,mutation)
         if (result==='operation-reused') return json({error:'Mutation ID already used for a different request'},409)
+        if (mutation.kind==='note' && result.status==='applied') await purgeAttachments(session.owner_id,false)
         return json(result,result.status==='conflict' ? 409 : 200)
       }
     }
@@ -160,4 +179,25 @@ async function downloadAttachment(ownerId: string, id: string) {
   const bytes = await attachments().get(row.object_key,{ type:'arrayBuffer' })
   if (!bytes) return json({ error:'Not found' },404)
   return new Response(bytes,{ headers:{ 'content-type':row.mime_type, 'cache-control':'private, max-age=31536000, immutable' } })
+}
+
+/**
+ * Deletes stored files that no note uses anymore (or, for a deleted account, all of them).
+ * Best effort: a failure here never fails the request; the next note change retries.
+ */
+async function purgeAttachments(ownerId: string, everything: boolean) {
+  try {
+    const store = attachments()
+    if (everything) {
+      const { blobs } = await store.list({ prefix: ownerId + '/' })
+      await Promise.all(blobs.map((blob) => store.delete(blob.key)))
+      return
+    }
+    const removed = await database().query<{ id: string; object_key: string }>(
+      `SELECT id,object_key FROM note_attachments WHERE owner_id=$1 AND deleted_at IS NOT NULL AND uploaded_at IS NOT NULL`, [ownerId])
+    for (const row of removed.rows) {
+      await store.delete(row.object_key)
+      await database().query('UPDATE note_attachments SET uploaded_at=NULL WHERE owner_id=$1 AND id=$2 AND deleted_at IS NOT NULL', [ownerId, row.id])
+    }
+  } catch { /* retried on the next note change */ }
 }

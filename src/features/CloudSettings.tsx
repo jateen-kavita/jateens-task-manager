@@ -4,6 +4,7 @@ import { CloudError } from '../data/cloud'
 import { Field, PrimaryButton, SecondaryButton, T } from '../ui/kit'
 import { useColors } from '../ui/theme'
 import type { useWorkspace } from './useWorkspace'
+import { AccountActions } from './AccountSheet'
 
 type WorkspaceControls = ReturnType<typeof useWorkspace>
 const labels: Record<WorkspaceControls['status'], string> = {
@@ -88,6 +89,7 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
         </View>
       </View>
     })}
+    {!!session && cloud.status!=='sign-in' && <AccountActions cloud={cloud}/>}
     {!!session && <SecondaryButton icon="logout" tone="danger" label="Sign out" onPress={()=>{
       Alert.alert('Sign out of Daymark?', 'Pending changes stay private to this account on this device.', [
         {text:'Cancel',style:'cancel'},

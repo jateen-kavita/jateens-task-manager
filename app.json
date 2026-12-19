@@ -25,7 +25,6 @@
       "expo-notifications",
       "expo-font",
       "@react-native-community/datetimepicker",
-      "expo-splash-screen",
       "expo-status-bar",
       [
         "expo-widgets",
@@ -49,7 +48,21 @@
           "microphonePermission": false
         }
       ],
-      "expo-asset"
-    ]
+      "expo-asset",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#EFECE6",
+          "dark": {
+            "image": "./assets/images/icon.png",
+            "backgroundColor": "#1B1E28"
+          }
+        }
+      ]
+    ],
+    "icon": "./assets/images/icon.png"
   }
 }
