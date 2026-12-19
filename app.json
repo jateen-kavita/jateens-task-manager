@@ -48,7 +48,8 @@
           "cameraPermission": "Allow Daymark to take photos for your notes.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-asset"
     ]
   }
 }
