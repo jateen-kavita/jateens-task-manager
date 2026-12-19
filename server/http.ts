@@ -1,4 +1,4 @@
-import { authenticate, hash, normalizeUsername, refresh, signIn, validUsername } from './auth'
+import { authenticate, hash, normalizeUsername, refresh, signIn, signUp, validPassword, validUsername } from './auth'
 import { database } from './database'
 import { applyMutation, bootstrap, pullChanges } from './sync'
 import { createHash } from 'node:crypto'
@@ -37,12 +37,23 @@ export async function handle(request: Request, clientIp = 'local') {
     }
     if (path === '/v1/auth/sign-in' && request.method === 'POST') {
       const { username, password } = await body(request)
-      if (typeof username !== 'string' || typeof password !== 'string' || password.length > 256) return json({ error: 'Invalid credentials' }, 401)
+      if (typeof username !== 'string' || !validPassword(password)) return json({ error: 'Invalid credentials' }, 401)
       const normalized = normalizeUsername(username)
       if (!validUsername(normalized)) return json({ error: 'Invalid credentials' }, 401)
       const result = await signIn(normalized, password, clientIp)
       if (result && 'throttled' in result) return json({ error: 'Try again later' }, 429)
       return result ? json(result) : json({ error: 'Invalid credentials' }, 401)
+    }
+    if (path === '/v1/auth/sign-up' && request.method === 'POST') {
+      const { username, password } = await body(request)
+      const normalized = typeof username === 'string' ? normalizeUsername(username) : ''
+      if (!validUsername(normalized) || !validPassword(password)) {
+        return json({ error: 'Username and password must each be exactly 6 characters', code: 'invalid' }, 400)
+      }
+      const result = await signUp(normalized, password, clientIp)
+      if (result === 'taken') return json({ error: 'That username is taken', code: 'taken' }, 409)
+      if ('throttled' in result) return json({ error: 'Try again later' }, 429)
+      return json(result, 201)
     }
     if (path === '/v1/auth/refresh' && request.method === 'POST') {
       const { refreshToken } = await body(request)

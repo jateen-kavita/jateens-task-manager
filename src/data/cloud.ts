@@ -21,8 +21,14 @@ function updateVault(write: () => Promise<void>) {
   return pending
 }
 
+/** Usernames and passwords are exactly six characters. */
+export const credentialLength = 6
+export const normalizeUsername = (value: string) => value.trim().toLowerCase()
+export const validUsername = (value: string) => /^[a-z0-9_.-]{6}$/.test(value)
+export const validPassword = (value: string) => [...value].length === credentialLength && !/[\u0000-\u001f\u007f]/.test(value)
+
 export class CloudError extends Error {
-  constructor(readonly code: 'offline'|'sign-in'|'throttled'|'unavailable'|'invalid'|'reset') {
+  constructor(readonly code: 'offline'|'sign-in'|'throttled'|'unavailable'|'invalid'|'reset'|'taken') {
     super(code)
   }
 }
@@ -96,10 +102,20 @@ export class CloudSession {
   }
 
   static async signIn(username: string,password: string) {
+    return CloudSession.start('/v1/auth/sign-in',username,password)
+  }
+
+  /** Creates the account, then signs in to it. */
+  static async signUp(username: string,password: string) {
+    return CloudSession.start('/v1/auth/sign-up',username,password)
+  }
+
+  private static async start(path: string,username: string,password: string) {
     if (!cloudOrigin) throw new CloudError('unavailable')
-    const normalized=username.trim().toLowerCase()
-    if (!/^[a-z0-9_.-]{3,80}$/.test(normalized) || !password || password.length>256) throw new CloudError('sign-in')
-    const response=await request(cloudOrigin,'/v1/auth/sign-in','POST',{username:normalized,password})
+    const normalized=normalizeUsername(username)
+    if (!validUsername(normalized) || !validPassword(password)) throw new CloudError('invalid')
+    const response=await request(cloudOrigin,path,'POST',{username:normalized,password})
+    if (response.status===409) throw new CloudError('taken')
     check(response)
     const tokens=parseTokens(await data(response))
     return new CloudSession({origin:cloudOrigin,accountId:tokens.accountId,username:normalized,refreshToken:tokens.refreshToken},tokens.accessToken)
