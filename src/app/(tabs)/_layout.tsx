@@ -19,7 +19,9 @@ const items: Record<string, { label: string; icon: IconName }> = {
 
 // iOS 26+ renders Apple's Liquid Glass; older systems get the frosted blur.
 const liquid = (() => { try { return isLiquidGlassAvailable() } catch { return false } })()
-const PAD = 6
+const PAD = 5
+// The lens is this much wider than one tab; it shifts inward at the two ends so it stays inside the bar.
+const SPREAD = 10
 
 /** A floating neumorphic shell: soft extruded shadow outside, Liquid Glass (or frost) inside. */
 function GlassShell({ round, style, children }: { round: number; style?: StyleProp<ViewStyle>; children: ReactNode }) {
@@ -127,7 +129,10 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
         rowRef.current?.measureInWindow((left: number) => { live.current.left = left })
       }}>
         {slot > 0 && <Animated.View pointerEvents="none" style={[styles.lens, {
-          width: slot, transform: [{ translateX: x }, { scaleX: squish }, { scale: lift }],
+          width: slot + SPREAD, transform: [{ translateX: routes.length > 2 ? x.interpolate({
+            inputRange: [0, slot, (routes.length - 2) * slot, (routes.length - 1) * slot],
+            outputRange: [0, slot - SPREAD / 2, (routes.length - 2) * slot - SPREAD / 2, (routes.length - 1) * slot - SPREAD],
+            extrapolate: 'clamp' }) : x }, { scaleX: squish }, { scale: lift }],
           backgroundColor: light ? 'rgba(234,230,222,0.92)' : 'rgba(10,12,18,0.55)',
           boxShadow: light
             ? 'inset 3px 3px 7px rgba(170,160,145,0.55), inset -3px -3px 7px rgba(255,255,255,0.85)'
@@ -168,11 +173,11 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 16, right: 16 },
-  group: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  wrap: { position: 'absolute', left: 12, right: 12 },
+  group: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   row: { flexDirection: 'row', padding: PAD },
   lens: { position: 'absolute', top: PAD, bottom: PAD, left: PAD, borderRadius: radius.full },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 54, gap: 1 },
-  cradle: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center' },
-  plus: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
+  cradle: { width: 66, height: 66, alignItems: 'center', justifyContent: 'center' },
+  plus: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
 })
