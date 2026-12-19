@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
 import { useStore } from '../../features/store'
-import { clock } from '../../ui/format'
+import { clock, salutation } from '../../ui/format'
 import { Card, Empty, IconTile, Inset, Press, Screen, T, type IconName } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
 import { attachmentLimit, type Attachment } from '../../domain/planner'
@@ -15,7 +15,7 @@ import { mmss } from '../../ui/format'
 const stamp = (value: number) => new Date(value).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + clock(value)
 
 export default function Notes() {
-  const { plan, now, colors, saveNote, toast } = useStore()
+  const { plan, now, colors, saveNote, toast, displayName } = useStore()
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [attached, setAttached] = useState<Attachment[]>([])
@@ -48,7 +48,7 @@ export default function Notes() {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <IconTile icon="notebook-edit-outline" size={46} />
       <View style={{ flex: 1 }}>
-        <T v="mono" color={colors.muted}>{stamp(now).toUpperCase()}</T>
+        <T v="label" color={colors.primary} numberOfLines={1}>{salutation(now, displayName)}</T>
         <T v="display">Notes</T>
       </View>
       <View style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 12, paddingVertical: 6 }]}>

@@ -69,8 +69,10 @@ export function taskMeta(task: Task, now = Date.now()) {
 
 export const greeting = (now: number) => {
   const hour = new Date(now).getHours()
-  return hour < 5 ? 'Good Night' : hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening'
+  return hour < 5 || hour >= 21 ? 'Good Night' : hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening'
 }
+/** "Good Evening, Jateen :)" for the top of the main screens. */
+export const salutation = (now: number, name: string) => greeting(now) + (name ? ', ' + name : '') + ' :)'
 
 export const weekStrip = (center: number, before = 0, after = 13) =>
   Array.from({ length: before + after + 1 }, (_, i) => addDays(dayStart(center), i - before))

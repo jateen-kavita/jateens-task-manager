@@ -5,7 +5,7 @@ import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { recommendations, remainingSeconds } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskChips, TaskRow, openTask } from '../../features/TaskBits'
-import { clock, minutesLabel, shortDate } from '../../ui/format'
+import { clock, minutesLabel, salutation } from '../../ui/format'
 import { Card, Chip, Empty, Field, Press, PrimaryButton, Screen, SecondaryButton, Sheet, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 import { Odometer } from '../../ui/Odometer'
@@ -13,7 +13,7 @@ import { Odometer } from '../../ui/Odometer'
 const presets = [10, 15, 25, 30, 45, 60, 90, 120]
 
 export default function Now() {
-  const { plan, now, colors, startFocus, run, toast } = useStore()
+  const { plan, now, colors, startFocus, run, toast, displayName } = useStore()
   const [sheet, setSheet] = useState(false)
   const [tick, setTick] = useState(Date.now)
   const running = !!plan.session && plan.session.deadline !== null
@@ -36,7 +36,7 @@ export default function Now() {
   return <Screen tabbar>
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <T v="mono" color={colors.muted}>{clock(now)} · {shortDate(now)}</T>
+        <T v="label" color={colors.primary} numberOfLines={1} style={{ flex: 1 }}>{salutation(now, displayName)}</T>
         <Press label="Settings" onPress={() => router.push('/settings')} style={[neu(colors).raised, { borderRadius: radius.full, padding: 7 }]}>
           <MaterialIcons name="settings" size={18} color={colors.muted} />
         </Press>
