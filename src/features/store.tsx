@@ -6,6 +6,7 @@ import { localScope } from '../data/local'
 import { completeTask, finishSession, remainingMinutes, remainingSeconds, type Block, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity } from '../platform/liveActivity'
+import { discard } from './attachments'
 import { PrimaryButton, setHaptics, T, tapFeedback } from '../ui/kit'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
 import { useAppLock } from './LockGate'
@@ -140,7 +141,8 @@ function useStoreValue() {
     session: latest.session?.taskId === task.id ? null : latest.session })), [run])
 
   const saveNote = useCallback((note: Note, original: Note | null) => {
-    if (!note.title.trim() && !note.body.trim()) return Promise.resolve(false)
+    if (!note.title.trim() && !note.body.trim() && !note.attachments?.length) return Promise.resolve(false)
+    if (note.attachments && !note.attachments.length) { const { attachments: _, ...rest } = note; note = rest }
     return run((latest) => {
       const saved = latest.notes.find((item) => item.id === note.id) ?? null
       if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This note changed on another device. Reopen it to see the latest version.')
@@ -148,7 +150,13 @@ function useStoreValue() {
     })
   }, [run])
 
-  const deleteNote = useCallback((id: string) => run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) })), [run])
+  const deleteNote = useCallback((id: string) => {
+    const files = plan?.notes.find((item) => item.id === id)?.attachments ?? []
+    return run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) })).then((ok) => {
+      if (ok) discard(files)
+      return ok
+    })
+  }, [run, plan])
 
   const saveBlock = useCallback((block: Block) => run((latest) => ({ ...latest,
     blocks: [...latest.blocks.filter((item) => item.id !== block.id), block] })), [run])

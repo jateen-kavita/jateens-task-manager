@@ -53,3 +53,18 @@ test('validates immutable operation, entity ownership boundary and note constrai
   assert.equal(readMutation({kind:'note',id,operationId:op,expectedRevision:0,value:{...note,id:secondOp}}),null)
   assert.equal(readMutation({kind:'note',id,operationId:op,expectedRevision:0,value:{...note,body:'x'.repeat(12_001)}}),null)
 })
+
+test('validates note attachments', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const id = '0b5d7d3e-6f1a-4c2b-9a7e-1f2d3c4b5a69'
+  const item = { id: '1c5d7d3e-6f1a-4c2b-9a7e-1f2d3c4b5a69', kind: 'image', mime: 'image/jpeg', size: 1200,
+    sha256: 'a'.repeat(64), createdAt: 1_700_000_000_000 }
+  const note = { id, title: '', body: '', updatedAt: 1_700_000_000_000, attachments: [item] }
+  assert.deepEqual(readValue('note', id, note), note)
+  assert.equal(readValue('note', id, { ...note, attachments: [{ ...item, kind: 'audio' }] }), undefined)
+  assert.equal(readValue('note', id, { ...note, attachments: [{ ...item, size: 5_000_000 }] }), undefined)
+  assert.equal(readValue('note', id, { ...note, attachments: [item, item] }), undefined)
+  assert.equal(readValue('note', id, { ...note, attachments: [] }), undefined)
+  const { attachments, ...plain } = note
+  assert.deepEqual(readValue('note', id, { ...plain, body: 'hi', attachments: [] }), { ...plain, body: 'hi' })
+})

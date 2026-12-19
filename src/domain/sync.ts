@@ -1,4 +1,4 @@
-import type { Note, Task } from './planner'
+import { attachmentLimit, attachmentTypes, type Attachment, type Note, type Task } from './planner.ts'
 
 export type SyncKind = 'task' | 'note'
 export type SyncValue = Task | Note
@@ -27,8 +27,12 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (!object(input) || input.id !== id) return
   if (kind === 'note') {
     const { title, body, updatedAt } = input
-    if (!short(title,160) || !short(body,12_000) || !(title.trim() || body.trim()) || !time(updatedAt)) return
-    return { id, title:title.trim(), body, updatedAt }
+    const attachments = readAttachments(input.attachments ?? [])
+    if (!attachments || !short(title,160) || !short(body,12_000) || !(title.trim() || body.trim() || attachments.length)
+      || !time(updatedAt)) return
+    const note: Note = { id, title:title.trim(), body, updatedAt }
+    if (attachments.length) note.attachments = attachments
+    return note
   }
   const { title, area, minutes, priority, workAt, dueAt, doneAt, focusedSeconds, steps } = input
   const remindBefore = input.remindBefore ?? null
@@ -54,6 +58,23 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (details) task.description = details
   if (repeat !== null) task.repeat = readRepeat(repeat)!
   return task
+}
+
+function readAttachments(input: unknown): Attachment[] | undefined {
+  if (!Array.isArray(input) || input.length > attachmentLimit.count) return
+  const parsed: Attachment[] = []
+  const seen = new Set<string>()
+  for (const item of input) {
+    if (!object(item) || !isId(item.id) || seen.has(item.id) || typeof item.mime !== 'string'
+      || attachmentTypes[item.mime] === undefined || item.kind !== attachmentTypes[item.mime]
+      || !integer(item.size,1,attachmentLimit.bytes) || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)
+      || !time(item.createdAt) || (item.seconds !== undefined && !integer(item.seconds,0,86_400))) return
+    seen.add(item.id)
+    const attachment: Attachment = { id:item.id, kind:attachmentTypes[item.mime], mime:item.mime, size:item.size, sha256:item.sha256, createdAt:item.createdAt }
+    if (item.seconds !== undefined) attachment.seconds = item.seconds as number
+    parsed.push(attachment)
+  }
+  return parsed
 }
 
 function readRepeat(input: unknown): Task['repeat'] | undefined {

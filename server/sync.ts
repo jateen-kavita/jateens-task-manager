@@ -74,6 +74,7 @@ async function persistTask(client: PoolClient, ownerId: string, id: string, revi
 async function persistNote(client: PoolClient, ownerId: string, id: string, revision: number, note: Note | null) {
   if (!note) {
     await client.query('UPDATE notes SET deleted_at=now(), updated_at=now(), revision=$3 WHERE owner_id=$1 AND id=$2',[ownerId,id,revision])
+    await client.query('UPDATE note_attachments SET deleted_at=now(), updated_at=now() WHERE owner_id=$1 AND note_id=$2 AND deleted_at IS NULL',[ownerId,id])
     return
   }
   await client.query(
@@ -81,6 +82,22 @@ async function persistNote(client: PoolClient, ownerId: string, id: string, revi
      ON CONFLICT (owner_id,id) DO UPDATE SET title=excluded.title,body=excluded.body,
        updated_at=excluded.updated_at,revision=excluded.revision,deleted_at=NULL`,
     [ownerId,id,note.title,note.body,timestamp(note.updatedAt),revision])
+  // Attachment rows track which files a note owns; the bytes are uploaded separately.
+  const attachments = note.attachments ?? []
+  await client.query(
+    `UPDATE note_attachments SET deleted_at=now(), updated_at=now()
+      WHERE owner_id=$1 AND note_id=$2 AND deleted_at IS NULL AND NOT (id = ANY($3::uuid[]))`,
+    [ownerId,id,attachments.map((item) => item.id)])
+  for (const item of attachments) {
+    await client.query(
+      `INSERT INTO note_attachments (owner_id,id,note_id,object_key,mime_type,size_bytes,sha256,revision)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (owner_id,id) DO UPDATE SET note_id=excluded.note_id, mime_type=excluded.mime_type,
+         size_bytes=excluded.size_bytes, sha256=excluded.sha256, revision=excluded.revision, updated_at=now(), deleted_at=NULL,
+         uploaded_at=CASE WHEN note_attachments.sha256=excluded.sha256 AND note_attachments.size_bytes=excluded.size_bytes
+           THEN note_attachments.uploaded_at ELSE NULL END`,
+      [ownerId,item.id,id,ownerId+'/'+item.id,item.mime,item.size,item.sha256,revision])
+  }
 }
 
 export function applyMutation(ownerId: string, mutation: Mutation): Promise<MutationResult | 'operation-reused'> {

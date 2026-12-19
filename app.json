@@ -33,6 +33,21 @@
           "bundleIdentifier": "com.jateenpatil.daymark.ExpoWidgetsTarget",
           "groupIdentifier": "group.com.jateenpatil.daymark"
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Daymark to record voice notes.",
+          "enableBackgroundRecording": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Daymark to attach photos to your notes.",
+          "cameraPermission": "Allow Daymark to take photos for your notes.",
+          "microphonePermission": false
+        }
       ]
     ]
   }

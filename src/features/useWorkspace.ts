@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { CloudError, CloudSession, cloudOrigin } from '../data/cloud'
+import { transferAttachments } from './attachments'
 import { localScope, readWorkspace, writeWorkspace } from '../data/local'
 import type { Plan } from '../domain/planner'
 import { entityKey } from '../domain/sync'
@@ -109,6 +110,7 @@ export function useWorkspace() {
       active=current()
       if (!active) return
       retry.current={count:0,until:0}
+      void transferAttachments(active.workspace.plan,client)
       const pending=Object.values(active.workspace.sync.pending).some((entry)=>!entry.conflict)
       setStatus(more || pending ? 'waiting' : 'synced')
     } catch(error) {
