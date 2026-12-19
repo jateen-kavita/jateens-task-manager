@@ -12,7 +12,9 @@ export const cloudOrigin = (() => {
   } catch { return null }
 })()
 
-type Credential = { origin:string; accountId:string; username:string; refreshToken:string }
+type Credential = { origin:string; accountId:string; username:string; refreshToken:string; access?:string; accessUntil?:number }
+/** Access tokens live 15 minutes on the server; reuse a saved one until a minute before then. */
+const accessLife=14*60_000
 type Tokens = { accountId:string; accessToken:string; refreshToken:string }
 let vaultQueue: Promise<void> = Promise.resolve()
 function updateVault(write: () => Promise<void>) {
@@ -98,7 +100,9 @@ export class CloudSession {
     const saved:unknown=JSON.parse(raw)
     if (!object(saved) || saved.origin!==cloudOrigin || !isId(saved.accountId)
       || typeof saved.username!=='string' || !isToken(saved.refreshToken)) return null
-    return new CloudSession({origin:cloudOrigin,accountId:saved.accountId,username:saved.username,refreshToken:saved.refreshToken},null)
+    const fresh=isToken(saved.access) && typeof saved.accessUntil==='number' && saved.accessUntil>Date.now() ? saved.access : null
+    return new CloudSession({origin:cloudOrigin,accountId:saved.accountId,username:saved.username,refreshToken:saved.refreshToken,
+      ...(fresh ? {access:fresh,accessUntil:saved.accessUntil as number} : {})},fresh)
   }
 
   static async signIn(username: string,password: string) {
@@ -118,7 +122,8 @@ export class CloudSession {
     if (response.status===409) throw new CloudError('taken')
     check(response)
     const tokens=parseTokens(await data(response))
-    return new CloudSession({origin:cloudOrigin,accountId:tokens.accountId,username:normalized,refreshToken:tokens.refreshToken},tokens.accessToken)
+    return new CloudSession({origin:cloudOrigin,accountId:tokens.accountId,username:normalized,refreshToken:tokens.refreshToken,
+      access:tokens.accessToken,accessUntil:Date.now()+accessLife},tokens.accessToken)
   }
 
   async store() {
@@ -150,9 +155,9 @@ export class CloudSession {
         check(response)
         const tokens=parseTokens(await data(response))
         if (this.stopped || tokens.accountId!==this.credential.accountId) throw new CloudError('sign-in')
-        this.credential={...this.credential,refreshToken:tokens.refreshToken}
-        await this.store()
+        this.credential={...this.credential,refreshToken:tokens.refreshToken,access:tokens.accessToken,accessUntil:Date.now()+accessLife}
         this.access=tokens.accessToken
+        await this.store()
       })().finally(()=>{this.refreshing=null})
     }
     await this.refreshing

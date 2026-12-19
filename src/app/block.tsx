@@ -35,7 +35,7 @@ export default function BlockEditor() {
   return <Screen header={<NavHeader title={original ? 'Busy Block' : 'New Busy Block'} back="Cancel" />}>
     <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
       <MaterialIcons name="lock-outline" size={18} color={colors.muted} />
-      <T v="bodySm" color={colors.muted} style={{ flex: 1 }}>Busy blocks reduce the time Now suggests for tasks. They stay on this device.</T>
+      <T v="bodySm" color={colors.muted} style={{ flex: 1 }}>Busy blocks reduce the time Now suggests for tasks. They sync to your account.</T>
     </View>
     <Field label="Title" value={title} onChangeText={setTitle} placeholder="Team sync" maxLength={160} autoFocus={!original} />
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

@@ -5,13 +5,13 @@ import { CloudError, CloudSession, cloudOrigin } from '../data/cloud'
 import { transferAttachments } from './attachments'
 import { localScope, readWorkspace, removeWorkspace, writeWorkspace } from '../data/local'
 import type { Plan } from '../domain/planner'
-import { entityKey } from '../domain/sync'
-import { acceptChanges, acceptMutation, nextMutation, queuePlan, resetSnapshot, resolveConflict, type Workspace } from '../domain/workspace'
+import { acceptChanges, acceptMutation, newWorkspace, nextMutation, queuePlan, resetSnapshot, resolveConflict, type Workspace } from '../domain/workspace'
 
 type State = { workspace:Workspace; session:CloudSession | null }
 type Status = 'local' | 'waiting' | 'syncing' | 'synced' | 'offline' | 'sign-in' | 'error'
 const scope = (view:State) => view.session?.scope ?? localScope
-const syncDelay=30_000
+/** How often an open app checks the server for changes made elsewhere. */
+const syncDelay=4_000
 
 export function useWorkspace() {
   const [view,setView]=useState<State|null>(null)
@@ -37,7 +37,8 @@ export function useWorkspace() {
 
   const save=useCallback(async (active:State,workspace:Workspace)=>{
     if (workspace===active.workspace) return
-    await writeWorkspace(scope(active),workspace)
+    // Signed out there is nothing to keep: the phone only caches an account's data.
+    if (active.session) await writeWorkspace(scope(active),workspace)
     show({...active,workspace})
   },[show])
 
@@ -45,7 +46,9 @@ export function useWorkspace() {
     setLoadError(false)
     void serial(async()=>{
       const session=await CloudSession.restore()
-      const workspace=await readWorkspace(session?.scope ?? localScope)
+      // Everything lives in the account; the phone only keeps a cache of it. Drop the old device-only workspace.
+      void removeWorkspace(localScope).catch(()=>undefined)
+      const workspace=session ? await readWorkspace(session.scope) : newWorkspace()
       show({workspace,session})
       setStatus(session ? 'waiting' : 'local')
     }).catch(()=>setLoadError(true))
@@ -58,7 +61,9 @@ export function useWorkspace() {
     if (!manual && Date.now()<retry.current.until) return
     running.current=client
     const current=()=>state.current?.session===client ? state.current : null
-    setStatus('syncing')
+    const start=current()?.workspace.sync
+    // Quiet background checks don't flash "Syncing…"; only real uploads and first downloads do.
+    if (!start?.bootstrapped || Object.keys(start.pending).length) setStatus('syncing')
     try {
       let more=false
       let active=current()
@@ -139,7 +144,7 @@ export function useWorkspace() {
 
   const schedule=useCallback(()=>{
     if (timer.current!==null) clearTimeout(timer.current)
-    timer.current=setTimeout(()=>{timer.current=null;void sync()},600)
+    timer.current=setTimeout(()=>{timer.current=null;void sync()},120)
   },[sync])
 
   useEffect(()=>{
@@ -194,10 +199,10 @@ export function useWorkspace() {
     if (!active) return true
     await serial(async()=>{
       if (state.current?.session!==active) return
-      const workspace=await readWorkspace(localScope)
       await active.forget()
+      await removeWorkspace(active.scope)
       signInRequired.current=false
-      show({workspace,session:null})
+      show({workspace:newWorkspace(),session:null})
       setStatus('local')
     })
     return active.revoke()
@@ -209,7 +214,7 @@ export function useWorkspace() {
     await active.changePassword(current,next)
   }
 
-  /** Deletes the account on the server, then its copy on this device. The device-only workspace is kept. */
+  /** Deletes the account on the server, then its cached copy on this phone. */
   async function deleteAccount(password:string) {
     const active=state.current?.session
     if (!active) throw new CloudError('sign-in')
@@ -218,24 +223,9 @@ export function useWorkspace() {
       await active.forget()
       await removeWorkspace(active.scope)
       signInRequired.current=false
-      show({workspace:await readWorkspace(localScope),session:null})
+      show({workspace:newWorkspace(),session:null})
       setStatus('local')
     })
-  }
-
-  async function importLocal() {
-    await serial(async()=>{
-      const active=state.current
-      if (!active?.session || !active.workspace.sync.bootstrapped) throw new Error('Connect to the account before importing.')
-      const local=(await readWorkspace(localScope)).plan
-      const { plan,sync }=active.workspace
-      const ids=new Set([...Object.keys(sync.known),...plan.tasks.map((task)=>entityKey('task',task.id)),
-        ...plan.notes.map((note)=>entityKey('note',note.id))])
-      const merged={...plan,tasks:[...plan.tasks,...local.tasks.filter((task)=>!ids.has(entityKey('task',task.id)))],
-        notes:[...plan.notes,...local.notes.filter((note)=>!ids.has(entityKey('note',note.id)))]}
-      await save(active,queuePlan(active.workspace,merged,true))
-    })
-    schedule()
   }
 
   async function choose(key:string,choice:'local'|'cloud') {
@@ -246,6 +236,6 @@ export function useWorkspace() {
     schedule()
   }
 
-  return {view,loadError,load,mutate,signIn,signOut,changePassword,deleteAccount,importLocal,choose,status,
+  return {view,loadError,load,mutate,signIn,signOut,changePassword,deleteAccount,choose,status,
     configured:!!cloudOrigin,syncNow:()=>void sync(true)}
 }

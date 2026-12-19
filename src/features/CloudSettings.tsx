@@ -8,13 +8,13 @@ import { AccountActions } from './AccountSheet'
 
 type WorkspaceControls = ReturnType<typeof useWorkspace>
 const labels: Record<WorkspaceControls['status'], string> = {
-  local:'Tasks and notes are saved on this device.',
-  waiting:'Local changes are waiting to sync.',
-  syncing:'Syncing with your account…',
-  synced:'Tasks and notes are up to date.',
-  offline:'Offline. Changes are saved on this device and will retry.',
-  'sign-in':'Sign in again to resume sync. Local changes are saved.',
-  error:'Sync needs attention. Changes are saved on this device.',
+  local:'Signed out.',
+  waiting:'Saving to your account…',
+  syncing:'Saving to your account…',
+  synced:'Everything is saved to your account. Live updates are on.',
+  offline:"Offline. Changes will upload when you're back online.",
+  'sign-in':'Sign in again to keep saving to your account.',
+  error:"Sync needs attention. Changes will upload once it's fixed.",
 }
 
 const messageFor=(error:unknown) => {
@@ -24,7 +24,7 @@ const messageFor=(error:unknown) => {
     if (error.code==='offline') return 'Could not connect. Check your connection and try again.'
     return 'Cloud sync is unavailable. Try again later.'
   }
-  return 'Could not complete the request. Your data is still on this device.'
+  return 'Could not complete the request. Try again.'
 }
 
 export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
@@ -70,12 +70,6 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
     </>}
     {!!session && cloud.status!=='sign-in' && <SecondaryButton icon="sync" tone="primary" label={cloud.status==='syncing' ? 'Syncing…' : 'Sync now'} onPress={cloud.syncNow}/>}
     {!!session && pending>0 && <T v="bodySm" color={colors.muted}>{pending} {pending===1 ? 'change' : 'changes'} waiting to sync</T>}
-    {!!session && !!sync?.bootstrapped && <SecondaryButton icon="upload" label="Copy local tasks and notes to account" onPress={()=>{
-      Alert.alert('Copy local tasks and notes?', 'Tasks and notes already in this account are kept. Your local workspace stays on this device.', [
-        {text:'Cancel',style:'cancel'},
-        {text:'Copy',onPress:()=>action(async()=>{await cloud.importLocal();setMessage('Local items are ready to sync.')})},
-      ])
-    }}/>}
     {!!conflicts.length && <T v="titleSm" accessibilityRole="header">Changes to review</T>}
     {conflicts.map(([key,entry])=>{
       const cloudVersion=sync?.known[key]
@@ -91,7 +85,7 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
     })}
     {!!session && cloud.status!=='sign-in' && <AccountActions cloud={cloud}/>}
     {!!session && <SecondaryButton icon="logout" tone="danger" label="Sign out" onPress={()=>{
-      Alert.alert('Sign out of Daymark?', 'Pending changes stay private to this account on this device.', [
+      Alert.alert('Sign out of Daymark?', pending>0 ? `${pending} ${pending===1 ? 'change hasn\'t' : 'changes haven\'t'} reached your account yet and will be lost. Sync first if you can.` : 'Your tasks and notes stay safe in your account.', [
         {text:'Cancel',style:'cancel'},
         {text:'Sign out',onPress:()=>action(async()=>{
           const revoked=await cloud.signOut()

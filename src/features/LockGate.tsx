@@ -136,7 +136,7 @@ export function LockGate({ children }: { children: ReactNode }) {
     lock: () => { faceTried.current = false; setMessage(''); setLocked(true) },
   }
 
-  const forgot = () => Alert.alert('Forgot your PIN?', 'You\'ll sign out, then sign in with your username and password and choose a new PIN. Changes that haven\'t synced yet stay on this device.', [
+  const forgot = () => Alert.alert('Forgot your PIN?', 'You\'ll sign out, then sign in with your username and password and choose a new PIN. Anything not yet uploaded is lost.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Sign out', style: 'destructive', onPress: () => { setForgotten(true); setLocked(false); setMessage('') } },
   ])
