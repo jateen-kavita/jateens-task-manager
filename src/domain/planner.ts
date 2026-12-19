@@ -32,6 +32,9 @@ export type Plan = {
   welcomed: boolean
   hideTitles?: boolean
   snoozes?: Record<string,number>
+  /** Device-only preferences; they are not part of task and note sync. */
+  name?: string
+  haptics?: boolean
 }
 export const emptyPlan: Plan = {
   tasks: [], notes: [], blocks: [], session: null, window: 30, theme: 'system', welcomed: false,

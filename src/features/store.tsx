@@ -1,0 +1,192 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ActivityIndicator, Animated, AppState, StyleSheet, useColorScheme, View } from 'react-native'
+import { router } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { localScope } from '../data/local'
+import { finishSession, remainingMinutes, remainingSeconds, type Block, type Note, type Plan, type Task } from '../domain/planner'
+import { reconcileReminders, watchReminderActions } from '../platform/reminders'
+import { PrimaryButton, setHaptics, T, tapFeedback } from '../ui/kit'
+import { dark, light, ThemeContext, type Palette } from '../ui/theme'
+import { useAppLock } from './LockGate'
+import { useWorkspace } from './useWorkspace'
+
+export type FocusResult = { taskId: string; title: string; seconds: number; minutes: number; done: number; total: number }
+type Change = (latest: Plan) => Plan
+
+function useStoreValue() {
+  const cloud = useWorkspace()
+  const plan = cloud.view?.workspace.plan ?? null
+  const scope = cloud.view?.session?.scope ?? localScope
+  const system = useColorScheme()
+  const colors: Palette = plan?.theme === 'dark' || (plan?.theme !== 'light' && system === 'dark') ? dark : light
+  const [now, setNow] = useState(Date.now)
+  const [toastText, setToastText] = useState<string | null>(null)
+  const [result, setResult] = useState<FocusResult | null>(null)
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const protectedView = useAppLock()?.protectedView ?? false
+
+  const toast = useCallback((message: string) => {
+    setToastText(message)
+    if (toastTimer.current) clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToastText(null), 2600)
+  }, [])
+
+  const run = useCallback((change: Change, failure = 'Could not save. Please try again.') =>
+    cloud.mutate(change).then(() => true, (error: unknown) => {
+      toast(error instanceof Error && error.message.startsWith('This ') ? error.message : failure)
+      return false
+    }), [cloud.mutate, toast])
+
+  useEffect(() => { setHaptics(plan?.haptics !== false) }, [plan?.haptics])
+
+  // Clock: a slow tick for planning screens; the focus screen runs its own fast tick.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000)
+    const listener = AppState.addEventListener('change', (state) => { if (state === 'active') setNow(Date.now()) })
+    return () => { clearInterval(timer); listener.remove() }
+  }, [])
+
+  // Local notifications follow the plan.
+  useEffect(() => { if (plan) void reconcileReminders(plan, scope).catch(() => undefined) }, [plan, scope])
+
+  // Notification actions (Open Task / Mark Done / Snooze).
+  const [pendingAction, setPendingAction] = useState<{ action: string; taskId: string; scope: string } | null>(null)
+  useEffect(() => watchReminderActions((action, taskId, from) => setPendingAction({ action, taskId, scope: from })), [])
+
+  const setDone = useCallback((task: Task, done: boolean) => run((latest) => {
+    const stamp = Date.now()
+    const ended = done && latest.session?.taskId === task.id ? finishSession(latest, stamp, true) : latest
+    const snoozes = { ...ended.snoozes }
+    delete snoozes[task.id]
+    return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? { ...item, doneAt: done ? (item.doneAt ?? stamp) : null } : item) }
+  }).then((ok) => { if (ok) { tapFeedback(done ? 'success' : 'light'); toast(done ? 'Marked done' : 'Task reopened') } return ok }), [run, toast])
+
+  useEffect(() => {
+    if (!plan || protectedView || !pendingAction) return
+    setPendingAction(null)
+    if (pendingAction.scope !== scope) return
+    const task = plan.tasks.find((item) => item.id === pendingAction.taskId && !item.doneAt)
+    if (!task) return
+    if (pendingAction.action === 'done') void setDone(task, true)
+    else if (pendingAction.action === 'snooze') router.push({ pathname: '/notifications', params: { snooze: task.id } })
+    else router.push({ pathname: '/task/[id]', params: { id: task.id } })
+  }, [pendingAction, plan, protectedView, scope, setDone])
+
+  const startFocus = useCallback(async (task: Task) => {
+    const startedAt = Date.now()
+    const plannedSeconds = remainingMinutes(task) * 60
+    const ok = await run((latest) => {
+      if (latest.session?.taskId === task.id) return latest
+      if (latest.session) throw new Error('This would replace the running focus session. End it first.')
+      if (!latest.tasks.some((item) => item.id === task.id && !item.doneAt)) throw new Error('This task is already done.')
+      return { ...latest, session: { taskId: task.id, plannedSeconds, startedAt, deadline: startedAt + plannedSeconds * 1000, pausedSeconds: plannedSeconds } }
+    })
+    if (ok) router.push('/focus')
+  }, [run])
+
+  const togglePause = useCallback(() => {
+    const stamp = Date.now()
+    return run((latest) => !latest.session ? latest : { ...latest, session: latest.session.deadline === null
+      ? { ...latest.session, deadline: stamp + latest.session.pausedSeconds * 1000 }
+      : { ...latest.session, deadline: null, pausedSeconds: remainingSeconds(latest.session, stamp) } })
+  }, [run])
+
+  const completeFocus = useCallback(async () => {
+    const session = plan?.session
+    const task = session && plan?.tasks.find((item) => item.id === session.taskId)
+    if (!session || !task) return
+    const stamp = Date.now()
+    const seconds = session.plannedSeconds - remainingSeconds(session, stamp)
+    const ok = await run((latest) => finishSession(latest, stamp, true))
+    if (!ok) return
+    tapFeedback('success')
+    setResult({ taskId: task.id, title: task.title, seconds, minutes: task.minutes,
+      done: task.steps.filter((step) => step.done).length, total: task.steps.length })
+    router.replace('/completed')
+  }, [plan, run])
+
+  /** Stops the clock and records the focused time; the task stays open. */
+  const leaveOpen = useCallback(() => run((latest) => finishSession(latest, Date.now(), false)), [run])
+
+  const toggleStep = useCallback((taskId: string, stepId: string) => run((latest) => ({ ...latest,
+    tasks: latest.tasks.map((item) => item.id === taskId
+      ? { ...item, steps: item.steps.map((step) => step.id === stepId ? { ...step, done: !step.done } : step) } : item) })), [run])
+
+  /** Saves a new or edited task. `original` guards against overwriting a newer synced version. */
+  const saveTask = useCallback((task: Task, original: Task | null) => run((latest) => {
+    const saved = latest.tasks.find((item) => item.id === task.id)
+    if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This task changed on another device. Reopen it to see the latest version.')
+    const snoozes = { ...latest.snoozes }
+    if (task.doneAt || saved?.workAt !== task.workAt || saved?.remindBefore !== task.remindBefore) delete snoozes[task.id]
+    return { ...latest, snoozes, tasks: saved
+      ? latest.tasks.map((item) => item.id === task.id ? { ...task, focusedSeconds: item.focusedSeconds } : item)
+      : [...latest.tasks, task] }
+  }), [run])
+
+  const deleteTask = useCallback((task: Task) => run((latest) => ({ ...latest,
+    tasks: latest.tasks.filter((item) => item.id !== task.id),
+    session: latest.session?.taskId === task.id ? null : latest.session })), [run])
+
+  const saveNote = useCallback((note: Note, original: Note | null) => {
+    if (!note.title.trim() && !note.body.trim()) return Promise.resolve(false)
+    return run((latest) => {
+      const saved = latest.notes.find((item) => item.id === note.id) ?? null
+      if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This note changed on another device. Reopen it to see the latest version.')
+      return { ...latest, notes: [{ ...note, title: note.title.trim(), updatedAt: Date.now() }, ...latest.notes.filter((item) => item.id !== note.id)] }
+    })
+  }, [run])
+
+  const deleteNote = useCallback((id: string) => run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) })), [run])
+
+  const saveBlock = useCallback((block: Block) => run((latest) => ({ ...latest,
+    blocks: [...latest.blocks.filter((item) => item.id !== block.id), block] })), [run])
+  const deleteBlock = useCallback((id: string) => run((latest) => ({ ...latest, blocks: latest.blocks.filter((item) => item.id !== id) })), [run])
+
+  const displayName = plan?.name?.trim() || (cloud.view?.session?.username
+    ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
+
+  return { cloud, plan, scope, colors, now, setNow, toast, toastText, run, result, setResult, displayName,
+    setDone, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask,
+    saveNote, deleteNote, saveBlock, deleteBlock }
+}
+
+export type Store = ReturnType<typeof useStoreValue> & { plan: Plan }
+const StoreContext = createContext<Store | null>(null)
+
+export function useStore() {
+  const store = useContext(StoreContext)
+  if (!store) throw new Error('useStore must be used inside StoreProvider')
+  return store
+}
+
+function Toast({ text, colors }: { text: string | null; colors: Palette }) {
+  const insets = useSafeAreaInsets()
+  const opacity = useRef(new Animated.Value(0)).current
+  const [shown, setShown] = useState(text)
+  useEffect(() => {
+    if (text) setShown(text)
+    Animated.timing(opacity, { toValue: text ? 1 : 0, duration: text ? 180 : 260, useNativeDriver: true }).start()
+  }, [text, opacity])
+  return <Animated.View pointerEvents="none" style={[styles.toast, { top: insets.top + 8, opacity,
+    backgroundColor: colors.scheme === 'light' ? '#17181C' : '#F4F3EE' }]}>
+    <T v="label" accessibilityLiveRegion="polite" color={colors.scheme === 'light' ? '#F4F3EE' : '#17181C'}>{shown}</T>
+  </Animated.View>
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const value = useStoreValue()
+  const content = useMemo(() => value.plan ? children : null, [value.plan, children])
+  return <ThemeContext.Provider value={value.colors}>
+    {value.plan ? <StoreContext.Provider value={value as Store}>{content}</StoreContext.Provider>
+      : <View style={[styles.center, { backgroundColor: value.colors.canvas }]}>
+        {value.cloud.loadError ? <PrimaryButton label="Retry opening Daymark" onPress={value.cloud.load} />
+          : <ActivityIndicator color={value.colors.primary} />}
+      </View>}
+    <Toast text={value.toastText} colors={value.colors} />
+  </ThemeContext.Provider>
+}
+
+const styles = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  toast: { position: 'absolute', alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 999, maxWidth: '88%' },
+})

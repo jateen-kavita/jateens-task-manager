@@ -10,3 +10,4 @@ android/
 *.ipa
 *.zip
 *.sqlite*
+.env*.local

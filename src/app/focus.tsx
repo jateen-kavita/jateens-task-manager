@@ -1,0 +1,96 @@
+import { useEffect, useState } from 'react'
+import { Alert, View } from 'react-native'
+import { router } from 'expo-router'
+import Svg, { Circle } from 'react-native-svg'
+import { MaterialIcons } from '@expo/vector-icons'
+import { recommendations, remainingSeconds } from '../domain/planner'
+import { useStore } from '../features/store'
+import { TaskRow } from '../features/TaskBits'
+import { dueLabel, minutesLabel, mmss, progress } from '../ui/format'
+import { Card, Check, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar, Screen, SecondaryButton, Sheet, SlideAction, T } from '../ui/kit'
+import { neu, radius } from '../ui/theme'
+
+const SIZE = 220
+const STROKE = 22
+
+export default function Focus() {
+  const { plan, colors, togglePause, completeFocus, leaveOpen, toggleStep } = useStore()
+  const [tick, setTick] = useState(Date.now)
+  const [ending, setEnding] = useState(false)
+  useEffect(() => { const timer = setInterval(() => setTick(Date.now()), 250); return () => clearInterval(timer) }, [])
+  const session = plan.session
+  const task = session && plan.tasks.find((item) => item.id === session.taskId)
+  if (!session || !task) return <Screen header={<NavHeader title="Focus Session" back="Back" />}>
+    <Empty icon="timer-off-outline" title="No focus session running" body="Start a task from Now or Plan to begin a focus session."
+      action={<PrimaryButton label="Go to Now" onPress={() => router.replace('/(tabs)/now')} />} />
+  </Screen>
+
+  const left = remainingSeconds(session, tick)
+  const fraction = session.plannedSeconds ? left / session.plannedSeconds : 0
+  const paused = session.deadline === null
+  const finished = left === 0
+  const p = progress(task)
+  const next = recommendations({ ...plan, window: 24 * 60 }, tick).ranked.find((item) => item.id !== task.id)
+  const circumference = Math.PI * (SIZE - STROKE)
+  const due = dueLabel(task, tick)
+
+  const markDone = () => {
+    if (p.total && p.done < p.total) Alert.alert('Mark done with unchecked steps?', p.done + ' of ' + p.total + ' steps are checked.', [
+      { text: 'Cancel', style: 'cancel' }, { text: 'Mark done', onPress: () => void completeFocus() }])
+    else void completeFocus()
+  }
+
+  return <Screen header={<NavHeader title="Focus Session" back="Now" />}>
+    <Card style={{ alignItems: 'center', gap: 6, paddingVertical: 20 }}>
+      <T v="overline" color={colors.primary}>{finished ? 'Time is up' : paused ? 'Paused' : 'Current task'}</T>
+      <T v="headline" style={{ textAlign: 'center' }}>{task.title}</T>
+      <T v="bodySm" color={colors.muted}>{minutesLabel(Math.round(session.plannedSeconds / 60))}{due ? ' · ' + due : ''}</T>
+      <View style={[neu(colors).card, { width: SIZE + 24, height: SIZE + 24, borderRadius: (SIZE + 24) / 2, alignItems: 'center', justifyContent: 'center', marginVertical: 14 }]}>
+        <Svg width={SIZE} height={SIZE} style={{ transform: [{ rotate: '-90deg' }] }}>
+          <Circle cx={SIZE / 2} cy={SIZE / 2} r={(SIZE - STROKE) / 2} stroke={colors.inset} strokeWidth={STROKE} fill="none" />
+          <Circle cx={SIZE / 2} cy={SIZE / 2} r={(SIZE - STROKE) / 2} stroke={colors.primary} strokeWidth={STROKE} fill="none"
+            strokeLinecap="round" strokeDasharray={`${circumference} ${circumference}`} strokeDashoffset={circumference * (1 - fraction)} />
+        </Svg>
+        <View style={{ position: 'absolute', alignItems: 'center', gap: 4 }}>
+          <Inset style={{ borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 4 }}>
+            <T v="mono" accessibilityLabel={'Time remaining ' + mmss(left)} style={{ fontSize: 34, lineHeight: 42 }}>{mmss(left)}</T>
+          </Inset>
+          <T v="labelSm" color={colors.primary}>{Math.round(fraction * 100)}% left</T>
+        </View>
+      </View>
+      {finished ? <View style={{ alignSelf: 'stretch', gap: 10 }}>
+        <PrimaryButton label="Mark as done" icon="check" onPress={markDone} />
+        <SecondaryButton label="Reschedule remaining work" icon="event-repeat" tone="primary" onPress={() => router.push('/replan')} />
+      </View> : <View style={{ flexDirection: 'row', gap: 10, alignSelf: 'stretch' }}>
+        <SecondaryButton style={{ flex: 2 }} icon={paused ? 'play-arrow' : 'pause'} label={paused ? 'Resume' : 'Pause'} onPress={() => void togglePause()} />
+        <SecondaryButton style={{ flex: 1 }} icon="stop" label="End" tone="danger" onPress={() => setEnding(true)} />
+      </View>}
+    </Card>
+
+    {p.total > 0 && <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <T v="titleSm">Checklist</T>
+        <Chip label={p.summary!} tone="primary" />
+      </View>
+      <ProgressBar value={p.percent} />
+      {task.steps.map((step) => <Check key={step.id} checked={step.done} label={step.title} onPress={() => void toggleStep(task.id, step.id)} />)}
+    </Card>}
+
+    {next && <>
+      <T v="overline" color={colors.muted}>Up next</T>
+      <Card style={{ paddingVertical: 0 }}><TaskRow task={next} now={tick} last /></Card>
+    </>}
+
+    <SlideAction label="Mark as done →" icon="check" onPress={markDone} />
+
+    <Sheet visible={ending} onClose={() => setEnding(false)} title="End session">
+      <T v="bodySm" color={colors.muted}>{mmss(session.plannedSeconds - left)} focused so far. What would you like to do with the rest?</T>
+      <PrimaryButton label="Mark task done" icon="check" onPress={() => { setEnding(false); markDone() }} />
+      <SecondaryButton label="Reschedule remaining work" icon="event-repeat" tone="primary" onPress={() => { setEnding(false); router.push('/replan') }} />
+      <SecondaryButton label="Stop and keep task open" icon="stop" onPress={() => {
+        setEnding(false)
+        void leaveOpen().then((ok) => { if (ok) router.back() })
+      }} />
+    </Sheet>
+  </Screen>
+}

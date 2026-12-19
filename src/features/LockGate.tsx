@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Alert, AppState, Modal, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, AppState, Modal, StyleSheet, View } from 'react-native'
+import { MaterialIcons } from '@expo/vector-icons'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { authenticateFaceId, expoGo, getLock, makeLock, storeLock, supportsFaceId, verifyPin, type LockConfig } from '../platform/appLock'
-import { Button, dark, type Palette } from './controls'
+import { Field, PrimaryButton, SecondaryButton, T } from '../ui/kit'
+import { dark, neu, ThemeContext, useColors } from '../ui/theme'
 
 type LockControls = {
   config: LockConfig | null
@@ -84,24 +86,28 @@ export function LockGate({ children }: {children:ReactNode}) {
   return <Context.Provider value={{config,manage,protectedView:Boolean(config && (locked || covered)),lock:()=>{setMessage('');setLocked(true)}}}>
     {ready && children}
     <Modal visible={!ready || Boolean(config && (covered || locked))} animationType="none" presentationStyle="fullScreen">
-      <SafeAreaView style={styles.gate}>
-        <Text accessibilityRole="header" style={styles.title}>Daymark</Text>
-        {!ready && (message ? <Button colors={dark} label="Retry" onPress={load}/> : <ActivityIndicator color={dark.accent}/>)}
-        {ready && locked && <>
-          <Text style={styles.text}>Unlock your workspace</Text>
-          <TextInput accessibilityLabel="Daymark app PIN" secureTextEntry keyboardType="number-pad" maxLength={6}
-            value={pin} onChangeText={setPin} editable={!working} style={styles.input}
-            placeholder="Six-digit PIN" placeholderTextColor={dark.muted}/>
-          <Button colors={dark} label={working ? 'Checking…' : 'Unlock with PIN'} active onPress={()=>void unlock(false)}/>
-          {config?.faceId && canUseFace && <Button colors={dark} label="Use Face ID" onPress={()=>void unlock(true)}/>}
-        </>}
-        {!!message && <Text accessibilityLiveRegion="polite" style={styles.text}>{message}</Text>}
-      </SafeAreaView>
+      <ThemeContext.Provider value={dark}>
+        <SafeAreaView style={styles.gate}>
+          <View style={[neu(dark).primary, styles.badge]}><MaterialIcons name="lock-outline" size={34} color={dark.onPrimary}/></View>
+          <T v="display" accessibilityRole="header">Daymark</T>
+          {!ready && (message ? <PrimaryButton label="Retry" onPress={load}/> : <ActivityIndicator color={dark.primary}/>)}
+          {ready && locked && <>
+            <T v="body" color={dark.muted}>Unlock your workspace</T>
+            <Field accessibilityLabel="Daymark app PIN" secureTextEntry keyboardType="number-pad" maxLength={6}
+              value={pin} onChangeText={setPin} editable={!working} placeholder="Six-digit PIN"
+              onSubmitEditing={()=>void unlock(false)} style={{fontSize:22,letterSpacing:8,textAlign:'center'}}/>
+            <PrimaryButton label={working ? 'Checking…' : 'Unlock with PIN'} onPress={()=>void unlock(false)}/>
+            {config?.faceId && canUseFace && <SecondaryButton icon="face" label="Use Face ID" onPress={()=>void unlock(true)}/>}
+          </>}
+          {!!message && <T v="bodySm" accessibilityLiveRegion="polite" color={dark.muted}>{message}</T>}
+        </SafeAreaView>
+      </ThemeContext.Provider>
     </Modal>
   </Context.Provider>
 }
 
-export function LockSettings({colors,close}: {colors:Palette;close:()=>void}) {
+export function LockSettings({close}: {close:()=>void}) {
+  const colors=useColors()
   const control=useContext(Context)
   const [mode,setMode]=useState<'pin'|'disable'|'face' | null>(null)
   const [oldPin,setOldPin]=useState('')
@@ -140,15 +146,15 @@ export function LockSettings({colors,close}: {colors:Palette;close:()=>void}) {
       busy.current=false
     }
   }
-  const box=[styles.input,{backgroundColor:colors.surface,color:colors.ink,borderColor:colors.line}]
+  const box={keyboardType:'number-pad' as const,secureTextEntry:true,maxLength:6}
   return <View style={{gap:10}}>
-    <Text style={{color:colors.muted}}>{config ? 'App lock is on.' : 'Protect the local workspace with a six-digit app PIN.'}</Text>
-    <Button colors={colors} label={config ? 'Change PIN' : 'Set up App Lock'} onPress={()=>setMode('pin')}/>
+    <T v="bodySm" color={colors.muted}>{config ? 'App lock is on. Daymark locks after a minute away.' : 'Protect your workspace with a six-digit app PIN.'}</T>
+    <SecondaryButton icon="pin" label={config ? 'Change PIN' : 'Set up App Lock'} onPress={()=>setMode('pin')}/>
     {config && <>
-      <Button colors={colors} label="Lock now" onPress={()=>{close();lock()}}/>
-      <Button colors={colors} label="Disable app lock" onPress={()=>setMode('disable')}/>
-      {expoGo ? <Text style={{color:colors.muted}}>Face ID requires the installed Daymark app.</Text>
-        : <Button colors={colors} label={config.faceId ? 'Turn off Face ID' : 'Use Face ID'} onPress={()=>{
+      <SecondaryButton icon="lock" label="Lock now" onPress={()=>{close();lock()}}/>
+      <SecondaryButton icon="lock-open" tone="danger" label="Turn off app lock" onPress={()=>setMode('disable')}/>
+      {expoGo ? <T v="bodySm" color={colors.muted}>Face ID works in the installed Daymark app (not Expo Go).</T>
+        : <SecondaryButton icon="face" label={config.faceId ? 'Turn off Face ID' : 'Use Face ID'} onPress={()=>{
           void supportsFaceId().then((available)=>{
             if (available || config.faceId) setMode('face')
             else Alert.alert('Face ID unavailable','Continue using your Daymark PIN.')
@@ -156,22 +162,20 @@ export function LockSettings({colors,close}: {colors:Palette;close:()=>void}) {
         }}/>}
     </>}
     {mode && <>
-      {config && <TextInput accessibilityLabel="Current PIN" style={box} value={oldPin} onChangeText={setOldPin}
-        maxLength={6} keyboardType="number-pad" secureTextEntry placeholder="Current PIN" placeholderTextColor={colors.muted}/>}
+      {config && <Field accessibilityLabel="Current PIN" {...box} value={oldPin} onChangeText={setOldPin} placeholder="Current PIN"/>}
       {mode==='pin' && <>
-        <TextInput accessibilityLabel="New PIN" style={box} value={pin} onChangeText={setPin}
-          maxLength={6} keyboardType="number-pad" secureTextEntry placeholder="New PIN" placeholderTextColor={colors.muted}/>
-        <TextInput accessibilityLabel="Confirm new PIN" style={box} value={confirm} onChangeText={setConfirm}
-          maxLength={6} keyboardType="number-pad" secureTextEntry placeholder="Confirm PIN" placeholderTextColor={colors.muted}/>
+        <Field accessibilityLabel="New PIN" {...box} value={pin} onChangeText={setPin} placeholder="New six-digit PIN"/>
+        <Field accessibilityLabel="Confirm new PIN" {...box} value={confirm} onChangeText={setConfirm} placeholder="Confirm PIN"/>
       </>}
-      <Button colors={colors} label="Confirm" active onPress={()=>void submit()}/>
-      <Button colors={colors} label="Cancel app lock change" onPress={()=>{setMode(null);setOldPin('');setPin('');setConfirm('');setMessage('')}}/>
+      <View style={{flexDirection:'row',gap:10}}>
+        <SecondaryButton style={{flex:1}} label="Cancel" onPress={()=>{setMode(null);setOldPin('');setPin('');setConfirm('');setMessage('')}}/>
+        <PrimaryButton style={{flex:1}} label="Confirm" onPress={()=>void submit()}/>
+      </View>
     </>}
-    {!!message && <Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{message}</Text>}
+    {!!message && <T v="bodySm" accessibilityLiveRegion="polite" color={colors.danger}>{message}</T>}
   </View>
 }
 const styles=StyleSheet.create({
-  gate:{flex:1,padding:24,justifyContent:'center',gap:14,backgroundColor:dark.canvas},
-  title:{color:dark.ink,fontSize:40,fontWeight:'800'},text:{color:dark.muted,fontSize:16},
-  input:{borderWidth:1,borderColor:dark.line,borderRadius:14,backgroundColor:dark.surface,color:dark.ink,padding:14,minHeight:48,fontSize:16},
+  gate:{flex:1,padding:24,justifyContent:'center',gap:16,backgroundColor:dark.canvas},
+  badge:{width:72,height:72,borderRadius:24,alignItems:'center',justifyContent:'center'},
 })

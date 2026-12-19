@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Alert, StyleSheet, View } from 'react-native'
 import { CloudError } from '../data/cloud'
-import { Button, type Palette } from './controls'
+import { Field, PrimaryButton, SecondaryButton, T } from '../ui/kit'
+import { useColors } from '../ui/theme'
 import type { useWorkspace } from './useWorkspace'
 
 type WorkspaceControls = ReturnType<typeof useWorkspace>
@@ -25,7 +26,8 @@ const messageFor=(error:unknown) => {
   return 'Could not complete the request. Your data is still on this device.'
 }
 
-export function CloudSettings({cloud,colors}: {cloud:WorkspaceControls;colors:Palette}) {
+export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
+  const colors=useColors()
   const session=cloud.view?.session
   const [username,setUsername]=useState(session?.username ?? '')
   const [password,setPassword]=useState('')
@@ -49,47 +51,44 @@ export function CloudSettings({cloud,colors}: {cloud:WorkspaceControls;colors:Pa
   }
 
   return <View style={styles.group}>
-    <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{labels[cloud.status]}</Text>
-    {!cloud.configured && <Text style={{color:colors.muted}}>Cloud sync requires a Daymark API URL for this build.</Text>}
-    {!!session && <Text style={{color:colors.ink}}>{session.username}</Text>}
+    <T v="bodySm" accessibilityLiveRegion="polite" color={cloud.status==='error' || cloud.status==='sign-in' ? colors.danger : colors.muted}>{labels[cloud.status]}</T>
+    {!cloud.configured && <T v="bodySm" color={colors.muted}>Cloud sync requires a Daymark API URL for this build.</T>}
+    {!!session && <T v="titleSm">Signed in as {session.username}</T>}
     {cloud.configured && (!session || cloud.status==='sign-in') && <>
-      {!session && <TextInput accessibilityLabel="Username" autoCapitalize="none" autoCorrect={false}
+      {!session && <Field accessibilityLabel="Username" autoCapitalize="none" autoCorrect={false}
         textContentType="username" maxLength={80} value={username} onChangeText={setUsername}
-        editable={!working} style={[styles.field,{borderColor:colors.line,color:colors.ink}]}
-        placeholder="Username" placeholderTextColor={colors.muted}/>}
-      <TextInput accessibilityLabel="Password" secureTextEntry maxLength={256} value={password}
-        onChangeText={setPassword} editable={!working} textContentType="password"
-        style={[styles.field,{borderColor:colors.line,color:colors.ink}]}
-        placeholder="Password" placeholderTextColor={colors.muted}/>
-      <Button colors={colors} active label={working ? 'Connecting…' : 'Sign in to Daymark'} onPress={()=>{
+        editable={!working} placeholder="Username"/>}
+      <Field accessibilityLabel="Password" secureTextEntry maxLength={256} value={password}
+        onChangeText={setPassword} editable={!working} textContentType="password" placeholder="Password"/>
+      <PrimaryButton label={working ? 'Connecting…' : 'Sign in to Daymark'} onPress={()=>{
         const secret=password
         if (!secret) return setMessage('Enter your password.')
         setPassword('')
         action(()=>cloud.signIn(session?.username ?? username,secret))
       }}/>
     </>}
-    {!!session && cloud.status!=='sign-in' && <Button colors={colors} label="Sync now" onPress={cloud.syncNow}/>}
-    {!!session && pending>0 && <Text style={{color:colors.muted}}>{pending} {pending===1 ? 'change' : 'changes'} waiting to sync</Text>}
-    {!!session && !!sync?.bootstrapped && <Button colors={colors} label="Copy local tasks and notes to account" onPress={()=>{
+    {!!session && cloud.status!=='sign-in' && <SecondaryButton icon="sync" tone="primary" label={cloud.status==='syncing' ? 'Syncing…' : 'Sync now'} onPress={cloud.syncNow}/>}
+    {!!session && pending>0 && <T v="bodySm" color={colors.muted}>{pending} {pending===1 ? 'change' : 'changes'} waiting to sync</T>}
+    {!!session && !!sync?.bootstrapped && <SecondaryButton icon="upload" label="Copy local tasks and notes to account" onPress={()=>{
       Alert.alert('Copy local tasks and notes?', 'Tasks and notes already in this account are kept. Your local workspace stays on this device.', [
         {text:'Cancel',style:'cancel'},
         {text:'Copy',onPress:()=>action(async()=>{await cloud.importLocal();setMessage('Local items are ready to sync.')})},
       ])
     }}/>}
-    {!!conflicts.length && <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>Changes to review</Text>}
+    {!!conflicts.length && <T v="titleSm" accessibilityRole="header">Changes to review</T>}
     {conflicts.map(([key,entry])=>{
       const cloudVersion=sync?.known[key]
       const label=entry.value?.title || cloudVersion?.value?.title || (entry.kind==='task' ? 'Task' : 'Untitled note')
       return <View key={key} style={styles.group}>
-        <Text style={{color:colors.ink}}>{label}</Text>
-        <Text style={{color:colors.muted}}>{cloudVersion?.value ? 'This item also changed in the cloud.' : 'This item was removed in the cloud.'}</Text>
+        <T v="titleSm">{label}</T>
+        <T v="bodySm" color={colors.muted}>{cloudVersion?.value ? 'This item also changed in the cloud.' : 'This item was removed in the cloud.'}</T>
         <View style={styles.row}>
-          <Button colors={colors} label={entry.value ? 'Keep my edit' : 'Keep my deletion'} onPress={()=>action(()=>cloud.choose(key,'local'))}/>
-          <Button colors={colors} label="Use cloud version" onPress={()=>action(()=>cloud.choose(key,'cloud'))}/>
+          <SecondaryButton compact label={entry.value ? 'Keep my edit' : 'Keep my deletion'} onPress={()=>action(()=>cloud.choose(key,'local'))}/>
+          <SecondaryButton compact tone="primary" label="Use cloud version" onPress={()=>action(()=>cloud.choose(key,'cloud'))}/>
         </View>
       </View>
     })}
-    {!!session && <Button colors={colors} label="Sign out" onPress={()=>{
+    {!!session && <SecondaryButton icon="logout" tone="danger" label="Sign out" onPress={()=>{
       Alert.alert('Sign out of Daymark?', 'Pending changes stay private to this account on this device.', [
         {text:'Cancel',style:'cancel'},
         {text:'Sign out',onPress:()=>action(async()=>{
@@ -99,12 +98,11 @@ export function CloudSettings({cloud,colors}: {cloud:WorkspaceControls;colors:Pa
         })},
       ])
     }}/>}
-    {!!message && <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{message}</Text>}
+    {!!message && <T v="bodySm" accessibilityLiveRegion="polite" color={colors.muted}>{message}</T>}
   </View>
 }
 
 const styles=StyleSheet.create({
   group:{gap:10},
   row:{flexDirection:'row',flexWrap:'wrap',gap:8},
-  field:{borderWidth:1,borderRadius:14,padding:12,minHeight:48,fontSize:16},
 })
