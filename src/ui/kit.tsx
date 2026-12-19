@@ -3,6 +3,7 @@ import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, St
   type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { setHaptics, tapFeedback } from './feedback'
+import { play } from '../platform/sounds'
 export { setHaptics, tapFeedback }
 export { SlideAction } from './SlideAction'
 import { router, usePreventRemove } from 'expo-router'
@@ -99,7 +100,8 @@ export function IconTile({ area, icon, size = 44, tint }: { area?: Area; icon?: 
 
 export function Check({ checked, onPress, label }: { checked: boolean; onPress: () => void; label: string }) {
   const colors = useColors()
-  return <Press onPress={onPress} role="checkbox" selected={checked} label={label} haptic="select">
+  // Checklist ticks are the one selection that plays a sound.
+  return <Press onPress={() => { play('tick'); onPress() }} role="checkbox" selected={checked} label={label} haptic="select">
     <Inset style={styles.checkRow}>
       <View style={[styles.checkDot, checked ? { backgroundColor: colors.primary, borderColor: colors.primary }
         : { borderColor: colors.faint, backgroundColor: colors.raised }]}>
