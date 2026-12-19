@@ -13,7 +13,7 @@ type Mode = 'create' | 'sign-in'
 
 function reason(error: unknown, mode: Mode) {
   if (error instanceof CloudError) {
-    if (error.code === 'taken') return 'That username is taken. Try another.'
+    if (error.code === 'taken') return 'An account named that already exists. If it\'s yours, sign in instead.'
     if (error.code === 'invalid') return 'Username and password must each be exactly ' + credentialLength + ' characters.'
     if (error.code === 'sign-in') return mode === 'create' ? 'Could not create the account.' : 'Wrong username or password.'
     if (error.code === 'throttled') return 'Too many attempts. Try again in a few minutes.'
@@ -32,6 +32,7 @@ function AuthScreen() {
   const [reveal, setReveal] = useState(false)
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState('')
+  const [taken, setTaken] = useState(false)
   const busy = useRef(false)
   const name = normalizeUsername(username)
   const ready = validUsername(name) && validPassword(password) && (mode === 'sign-in' || confirm === password)
@@ -44,11 +45,13 @@ function AuthScreen() {
     busy.current = true
     setWorking(true)
     setMessage('')
+    setTaken(false)
     try {
       await cloud.signIn(name, password, mode === 'create')
       play(mode === 'create' ? 'created' : 'sparkle')
     } catch (error) {
       play('error')
+      setTaken(error instanceof CloudError && error.code === 'taken')
       setMessage(reason(error, mode))
     } finally {
       busy.current = false
@@ -69,7 +72,7 @@ function AuthScreen() {
             {mode === 'create' ? 'Create your account to keep tasks and notes in sync.' : 'Welcome back. Sign in to your account.'}
           </T>
         </View>
-        <Segmented<Mode> value={mode} onChange={(next) => { setMode(next); setMessage(''); setConfirm('') }}
+        <Segmented<Mode> value={mode} onChange={(next) => { setMode(next); setMessage(''); setConfirm(''); setTaken(false) }}
           options={[{ value: 'create', label: 'Create account' }, { value: 'sign-in', label: 'Sign in' }]} />
         <View style={{ gap: 12 }}>
           <View style={styles.labelRow}><T v="label">Username</T>{counter(username)}</View>
@@ -97,6 +100,10 @@ function AuthScreen() {
           </>}
         </View>
         {!!message && <T v="bodySm" accessibilityLiveRegion="polite" color={colors.danger}>{message}</T>}
+        {taken && <Pressable accessibilityRole="button" hitSlop={8} onPress={() => { setMode('sign-in'); setTaken(false); setMessage(''); setConfirm('') }}
+          style={[neu(colors).raised, { borderRadius: radius.full, paddingVertical: 12, alignItems: 'center' }]}>
+          <T v="label" color={colors.primary}>Sign in as {name} →</T>
+        </Pressable>}
         <PrimaryButton label={working ? (mode === 'create' ? 'Creating…' : 'Signing in…') : mode === 'create' ? 'Create account' : 'Sign in'}
           onPress={() => void submit()} disabled={!ready || working} />
         <T v="bodySm" color={colors.faint} style={{ textAlign: 'center' }}>
