@@ -22,7 +22,8 @@ test -n "$(read_plist MinimumOSVersion)"
 lipo -verify_arch arm64 "$app/$exe"
 xcrun vtool -show-build "$app/$exe" | grep -E 'platform +IOS$'
 test -s "$app/main.jsbundle"
-test -z "$(find "$app" -name '*.appex' -print -quit)"
+test "$(read_plist NSSupportsLiveActivities)" = 'true'
+test -d "$app/PlugIns/ExpoWidgetsTarget.appex"
 ditto "$app" artifacts/Payload/Daymark.app
 (
   cd artifacts

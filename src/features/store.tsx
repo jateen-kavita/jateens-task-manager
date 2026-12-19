@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { localScope } from '../data/local'
 import { completeTask, finishSession, remainingMinutes, remainingSeconds, type Block, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
+import { syncFocusActivity } from '../platform/liveActivity'
 import { PrimaryButton, setHaptics, T, tapFeedback } from '../ui/kit'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
 import { useAppLock } from './LockGate'
@@ -45,6 +46,9 @@ function useStoreValue() {
     const listener = AppState.addEventListener('change', (state) => { if (state === 'active') setNow(Date.now()) })
     return () => { clearInterval(timer); listener.remove() }
   }, [])
+
+  // The Dynamic Island / Lock Screen Live Activity mirrors the focus session (installed app only).
+  useEffect(() => { if (plan) void syncFocusActivity(plan) }, [plan])
 
   // Local notifications follow the plan.
   useEffect(() => { if (plan) void reconcileReminders(plan, scope).catch(() => undefined) }, [plan, scope])

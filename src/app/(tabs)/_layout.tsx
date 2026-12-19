@@ -61,8 +61,8 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const lift = useRef(new Animated.Value(1)).current
   const [hover, setHover] = useState<number | null>(null)
   const rowRef = useRef<ComponentRef<typeof View>>(null)
-  const live = useRef({ slot, active, routes, left: 0, hover: -1, dragging: false })
-  live.current = { ...live.current, slot, active, routes }
+  const live = useRef({ slot, active, routes, navigateToTab, left: 0, hover: -1, dragging: false })
+  live.current = { ...live.current, slot, active, routes, navigateToTab }
 
   useEffect(() => {
     if (!slot || live.current.dragging) return
@@ -115,7 +115,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
       Animated.spring(lift, { toValue: 1, useNativeDriver: true, friction: 5 }),
       Animated.spring(x, { toValue: target * state.slot, useNativeDriver: true, friction: 7, tension: 110 }),
     ]).start()
-    if (target !== state.active && state.routes[target]) navigateToTab(state.routes[target].key)
+    if (target !== state.active && state.routes[target]) state.navigateToTab(state.routes[target].key)
   }
   const shown = hover ?? active
   const light = colors.scheme === 'light'
