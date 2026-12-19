@@ -33,7 +33,7 @@ export async function handle(request: Request, clientIp = 'local') {
     if (path === '/v1/health' && request.method === 'GET') {
       const result = await database().query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')
       return json({ ok: Boolean(result.rows[0]), environment: process.env.DAYMARK_ENVIRONMENT ?? 'local',
-        migration: result.rows[0]?.version }, result.rows[0] ? 200 : 503)
+        migration: result.rows[0]?.version, region: process.env.AWS_REGION ?? null }, result.rows[0] ? 200 : 503)
     }
     if (path === '/v1/auth/sign-in' && request.method === 'POST') {
       const { username, password } = await body(request)
