@@ -2,19 +2,22 @@ import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { recommendations, remainingSeconds } from '../../domain/planner'
+import { remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskChips, TaskRow, openTask } from '../../features/TaskBits'
-import { clock, minutesLabel, salutation } from '../../ui/format'
-import { Card, Chip, Empty, Field, Press, PrimaryButton, Screen, SecondaryButton, Sheet, T } from '../../ui/kit'
+import { clock, minutesLabel, relativeDateTime, salutation } from '../../ui/format'
+import { Card, Empty, Press, PrimaryButton, ProgressBar, Screen, SecondaryButton, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 import { Odometer } from '../../ui/Odometer'
 
-const presets = [10, 15, 25, 30, 45, 60, 90, 120]
+/** "in 45 min", "in 2h 10m", or the day for anything further out. */
+function startsIn(at: number, now: number) {
+  const minutes = Math.max(1, Math.round((at - now) / 60_000))
+  return minutes < 24 * 60 ? 'in ' + minutesLabel(minutes) : relativeDateTime(at, now)
+}
 
 export default function Now() {
-  const { plan, now, colors, startFocus, run, toast, displayName } = useStore()
-  const [sheet, setSheet] = useState(false)
+  const { plan, now, colors, startFocus, setDone, displayName } = useStore()
   const [tick, setTick] = useState(Date.now)
   const running = !!plan.session && plan.session.deadline !== null
   useEffect(() => {
@@ -22,16 +25,12 @@ export default function Now() {
     const timer = setInterval(() => setTick(Date.now()), 500)
     return () => clearInterval(timer)
   }, [running])
-  const [custom, setCustom] = useState('')
-  const { minutes, ranked, activeBlock, nextBlock } = recommendations(plan, now)
-  const best = ranked[0]
-  const others = ranked.slice(1, 4)
   const session = plan.session
   const focusTask = session && plan.tasks.find((task) => task.id === session.taskId)
-  const until = now + minutes * 60_000
-  const open = plan.tasks.filter((task) => !task.doneAt)
-  const setWindow = (value: number) => run((latest) => ({ ...latest, window: value }))
-    .then((ok) => { if (ok) { setSheet(false); toast(value + ' minutes available') } })
+  const { current, focused, block, upcoming, missed, anytime, hasTasks } = timeline(plan, now)
+  const next = upcoming[0]
+  const later = current || block ? upcoming.slice(0, 4) : upcoming.slice(1, 5)
+  const start = (task: Task) => focusTask?.id === task.id ? router.push('/focus') : void startFocus(task)
 
   return <Screen tabbar>
     <View>
@@ -41,17 +40,7 @@ export default function Now() {
           <MaterialIcons name="settings" size={18} color={colors.muted} />
         </Press>
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 2 }}>
-        <T v="display">Now</T>
-        <View style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 12, paddingVertical: 6 }]}>
-          <T v="labelSm">{activeBlock ? 'Busy until ' + clock(activeBlock.end) : minutes + ' minutes available'}</T>
-        </View>
-        <View style={{ flex: 1 }} />
-        <Press label="Change available time" onPress={() => { setCustom(String(plan.window)); setSheet(true) }}
-          style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 14, minHeight: 36, justifyContent: 'center' }]}>
-          <T v="label" color={colors.primary}>Change</T>
-        </Press>
-      </View>
+      <T v="display" style={{ marginTop: 2 }}>Now</T>
     </View>
 
     {focusTask && session && <Press label="Return to focus session" onPress={() => router.push('/focus')}>
@@ -67,30 +56,58 @@ export default function Now() {
       </View>
     </Press>}
 
-    {best ? <Card style={{ gap: 12 }}>
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <Press style={{ flex: 1, gap: 4 }} onPress={() => openTask(best)} label={best.title}>
-          <T v="overline" color={colors.primary}>Best fit right now</T>
-          <T v="headline">{best.title}</T>
-        </Press>
-        <View style={[neu(colors).raised, { width: 64, height: 64, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }]}>
-          <MaterialCommunityIcons name="timer-outline" size={34} color={colors.primary} />
+    {current ? <CurrentCard task={current} now={now} focused={focused} onStart={() => start(current)} onDone={() => void setDone(current, true)} />
+      : block ? <Card style={{ gap: 10 }}>
+        <T v="overline" color={colors.primary}>Busy right now</T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={[neu(colors).inset, styles.badge]}><MaterialCommunityIcons name="lock-clock" size={30} color={colors.primary} /></View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T v="headline" numberOfLines={2}>{block.title}</T>
+            <T v="mono" color={colors.muted}>{clock(block.start)} – {clock(block.end)} · free {startsIn(block.end, now)}</T>
+          </View>
         </View>
-      </View>
-      <TaskChips task={best} now={now} />
-      <T v="bodySm" color={colors.muted}>{activeBlock ? '' : 'Fits your free time before ' + clock(until)}{nextBlock && minutes < plan.window ? ' · then ' + nextBlock.title : ''}</T>
-      <PrimaryButton label={focusTask?.id === best.id ? 'Resume' : 'Start'} onPress={() => focusTask?.id === best.id ? router.push('/focus') : void startFocus(best)} />
-    </Card> : <Empty icon={activeBlock ? 'lock-clock' : open.length ? 'clock-fast' : 'tray-arrow-down'}
-      title={activeBlock ? 'You\'re in a busy block' : open.length ? 'Nothing fits in ' + minutesLabel(minutes) : 'Your list is clear'}
-      body={activeBlock ? activeBlock.title + ' runs until ' + clock(activeBlock.end) + '.' : open.length
-        ? 'Every open task needs more time. Increase your available time or split a task.' : 'Add a task and Daymark will suggest what fits the time you have.'}
-      action={open.length && !activeBlock ? <SecondaryButton label="Change available time" tone="primary" onPress={() => setSheet(true)} />
-        : <PrimaryButton label="Add Task" icon="add" onPress={() => router.push('/task/new')} />} />}
+      </Card>
+      : next ? <Card style={{ gap: 12 }}>
+        <T v="overline" color={colors.success}>You're free right now</T>
+        <Press label={next.title} onPress={() => openTask(next)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={[neu(colors).inset, styles.badge]}><MaterialCommunityIcons name="calendar-clock" size={30} color={colors.primary} /></View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T v="labelSm" color={colors.muted}>UP NEXT</T>
+            <T v="headline" numberOfLines={2}>{next.title}</T>
+            <T v="mono" color={colors.primary}>{relativeDateTime(next.workAt!, now)} · {startsIn(next.workAt!, now)}</T>
+          </View>
+        </Press>
+        <TaskChips task={next} now={now} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <SecondaryButton style={{ flex: 1 }} label="Details" onPress={() => openTask(next)} />
+          <PrimaryButton style={{ flex: 1 }} icon="play-arrow" label="Start early" onPress={() => start(next)} />
+        </View>
+      </Card>
+      : <Empty icon={hasTasks ? 'coffee-outline' : 'tray-arrow-down'}
+        title={hasTasks ? 'Nothing scheduled' : 'No tasks yet'}
+        body={hasTasks ? 'You\'re free. Pick something from Anytime below, or plan a time for it.' : 'Add your first task and it will show up here when it\'s time.'}
+        action={<PrimaryButton label="Add Task" icon="add" onPress={() => router.push('/task/new')} />} />}
 
-    {others.length > 0 && <>
-      <T v="label" color={colors.muted}>Also fits in {minutesLabel(minutes)}</T>
+    {later.length > 0 && <>
+      <T v="label" color={colors.muted}>Up next</T>
       <Card style={{ paddingVertical: 0 }}>
-        {others.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === others.length - 1}
+        {later.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === later.length - 1}
+          meta={relativeDateTime(task.workAt!, now) + ' · ' + startsIn(task.workAt!, now) + ' · ' + minutesLabel(task.minutes)} />)}
+      </Card>
+    </>}
+
+    {missed.length > 0 && <>
+      <T v="label" color={colors.warning}>Missed earlier</T>
+      <Card style={{ paddingVertical: 0 }}>
+        {missed.slice(0, 3).map((task, i, list) => <TaskRow key={task.id} task={task} now={now} last={i === list.length - 1}
+          meta={'Was ' + relativeDateTime(task.workAt!, now) + ' · tap to reschedule'} />)}
+      </Card>
+    </>}
+
+    {anytime.length > 0 && <>
+      <T v="label" color={colors.muted}>Anytime</T>
+      <Card style={{ paddingVertical: 0 }}>
+        {anytime.slice(0, 4).map((task, i, list) => <TaskRow key={task.id} task={task} now={now} last={i === list.length - 1}
           onStart={focusTask ? undefined : () => void startFocus(task)} />)}
       </Card>
     </>}
@@ -101,21 +118,33 @@ export default function Now() {
         <MaterialIcons name="arrow-forward" size={16} color={colors.primary} />
       </View>
     </Press>
-
-    <Sheet visible={sheet} onClose={() => setSheet(false)} title="Time available">
-      <T v="bodySm" color={colors.muted}>How much time do you have right now? Daymark suggests tasks that fit.</T>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {presets.map((value) => <Chip key={value} label={minutesLabel(value)} tone="raised" selected={plan.window === value}
-          onPress={() => void setWindow(value)} />)}
-      </View>
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-        <View style={{ flex: 1 }}><Field value={custom} onChangeText={setCustom} inputMode="numeric" maxLength={3} placeholder="Custom minutes" accessibilityLabel="Custom minutes" /></View>
-        <PrimaryButton label="Apply" onPress={() => {
-          const value = Number(custom)
-          if (!Number.isInteger(value) || value < 1 || value > 480) return toast('Enter 1 to 480 minutes')
-          void setWindow(value)
-        }} />
-      </View>
-    </Sheet>
   </Screen>
 }
+
+/** The task happening now: its slot, time left in it, and the actions. */
+function CurrentCard({ task, now, focused, onStart, onDone }: { task: Task; now: number; focused: boolean; onStart: () => void; onDone: () => void }) {
+  const { colors } = useStore()
+  const slot = task.workAt !== null && task.workAt <= now
+  const end = slot ? task.workAt! + task.minutes * 60_000 : null
+  const left = end ? Math.max(1, Math.round((end - now) / 60_000)) : remainingMinutes(task)
+  return <Card style={{ gap: 12 }}>
+    <View style={{ flexDirection: 'row', gap: 12 }}>
+      <Press style={{ flex: 1, gap: 4 }} onPress={() => openTask(task)} label={task.title}>
+        <T v="overline" color={colors.primary}>{focused ? 'In focus' : 'Happening now'}</T>
+        <T v="headline">{task.title}</T>
+        <T v="mono" color={colors.muted}>{slot ? clock(task.workAt!) + ' – ' + clock(end!) + ' · ' : ''}{minutesLabel(left)} left</T>
+      </Press>
+      <View style={[neu(colors).raised, styles.badge]}>
+        <MaterialCommunityIcons name={focused ? 'timer-sand' : 'timer-outline'} size={32} color={colors.primary} />
+      </View>
+    </View>
+    {slot && <ProgressBar value={Math.min(1, (now - task.workAt!) / (task.minutes * 60_000))} />}
+    <TaskChips task={task} now={now} />
+    <View style={{ flexDirection: 'row', gap: 10 }}>
+      <SecondaryButton style={{ flex: 1 }} icon="check" tone="primary" label={task.repeat ? 'Done for now' : 'Mark done'} onPress={onDone} />
+      <PrimaryButton style={{ flex: 1 }} icon="play-arrow" label={focused ? 'Resume' : 'Start focus'} onPress={onStart} />
+    </View>
+  </Card>
+}
+
+const styles = { badge: { width: 60, height: 60, borderRadius: 18, alignItems: 'center' as const, justifyContent: 'center' as const } }

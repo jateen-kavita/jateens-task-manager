@@ -62,3 +62,23 @@ test('projects later occurrences of repeating tasks', async () => {
   assert.equal(repeatsBetween({ ...base, repeat: { every: 'day' } }, addDays(dayStart(monday), 2), addDays(dayStart(monday), 3)).length, 1)
   assert.equal(repeatsBetween(base, 0, addDays(monday, 30)).length, 0)
 })
+
+test('splits the day into now, next, missed and anytime', async () => {
+  const { timeline } = await import('../src/domain/planner.ts')
+  const at = (h: number, m = 0) => new Date(2026, 11, 19, h, m).getTime()
+  const task = (id: string, workAt: number | null, minutes = 30) => ({ id, title: id, area: 'Work', minutes, priority: 1, workAt,
+    dueAt: null, doneAt: null, remindBefore: null, focusedSeconds: 0, steps: [] }) as Task
+  const plan = { ...emptyPlan, tasks: [task('missed', at(9)), task('now', at(14), 60), task('next', at(16)), task('later', at(18)), task('any', null)] }
+  const view = timeline(plan, at(14, 20))
+  assert.equal(view.current?.id, 'now')
+  assert.deepEqual(view.upcoming.map((t) => t.id), ['next', 'later'])
+  assert.deepEqual(view.missed.map((t) => t.id), ['missed'])
+  assert.deepEqual(view.anytime.map((t) => t.id), ['any'])
+  const free = timeline(plan, at(15, 30))
+  assert.equal(free.current, null)
+  assert.equal(free.upcoming[0]?.id, 'next')
+  // A running focus session is the current task even outside its slot.
+  const focus = timeline({ ...plan, session: { taskId: 'later', plannedSeconds: 1800, startedAt: at(15, 30), deadline: at(16), pausedSeconds: 1800 } }, at(15, 30))
+  assert.equal(focus.current?.id, 'later')
+  assert.deepEqual(focus.upcoming.map((t) => t.id), ['next'])
+})

@@ -123,6 +123,24 @@ export function nextOccurrence(repeat: Repeat, anchor: number, after: number) {
   }
   return candidate
 }
+/** What the Now screen shows: the task happening now, what's next, what was missed and unscheduled tasks. */
+export function timeline(plan: Plan, now: number) {
+  const open = plan.tasks.filter((task) => !task.doneAt)
+  const ends = (task: Task) => task.workAt! + task.minutes * 60_000
+  const scheduled = open.filter((task) => task.workAt !== null).sort((a, b) => a.workAt! - b.workAt!)
+  const focused = plan.session ? open.find((task) => task.id === plan.session!.taskId) ?? null : null
+  const current = focused ?? scheduled.find((task) => task.workAt! <= now && now < ends(task)) ?? null
+  return {
+    current,
+    focused: !!focused,
+    block: plan.blocks.find((block) => block.start <= now && now < block.end) ?? null,
+    upcoming: scheduled.filter((task) => task.workAt! > now && task !== current),
+    missed: scheduled.filter((task) => ends(task) <= now && task !== current),
+    anytime: open.filter((task) => task.workAt === null && task !== current),
+    hasTasks: open.length > 0,
+  }
+}
+
 /** Later dates of a repeating task that fall in [from, to), after its current occurrence. */
 export function repeatsBetween(task: Task, from: number, to: number): number[] {
   if (!task.repeat || task.workAt === null || task.doneAt) return []
