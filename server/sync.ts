@@ -1,6 +1,6 @@
 import type { PoolClient } from '@neondatabase/serverless'
 import { isId, isKind, sequence, readChange, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../src/domain/sync'
-import type { Note, Task } from '../src/domain/planner'
+import type { Block, Note, Task } from '../src/domain/planner'
 import { database, transaction } from './database'
 import { hash } from './auth'
 
@@ -74,6 +74,7 @@ async function persistTask(client: PoolClient, ownerId: string, id: string, revi
 async function persistNote(client: PoolClient, ownerId: string, id: string, revision: number, note: Note | null) {
   if (!note) {
     await client.query('UPDATE notes SET deleted_at=now(), updated_at=now(), revision=$3 WHERE owner_id=$1 AND id=$2',[ownerId,id,revision])
+    await client.query('UPDATE note_attachments SET deleted_at=now(), updated_at=now() WHERE owner_id=$1 AND note_id=$2 AND deleted_at IS NULL',[ownerId,id])
     return
   }
   await client.query(
@@ -81,6 +82,34 @@ async function persistNote(client: PoolClient, ownerId: string, id: string, revi
      ON CONFLICT (owner_id,id) DO UPDATE SET title=excluded.title,body=excluded.body,
        updated_at=excluded.updated_at,revision=excluded.revision,deleted_at=NULL`,
     [ownerId,id,note.title,note.body,timestamp(note.updatedAt),revision])
+  // Attachment rows track which files a note owns; the bytes are uploaded separately.
+  const attachments = note.attachments ?? []
+  await client.query(
+    `UPDATE note_attachments SET deleted_at=now(), updated_at=now()
+      WHERE owner_id=$1 AND note_id=$2 AND deleted_at IS NULL AND NOT (id = ANY($3::uuid[]))`,
+    [ownerId,id,attachments.map((item) => item.id)])
+  for (const item of attachments) {
+    await client.query(
+      `INSERT INTO note_attachments (owner_id,id,note_id,object_key,mime_type,size_bytes,sha256,revision)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (owner_id,id) DO UPDATE SET note_id=excluded.note_id, mime_type=excluded.mime_type,
+         size_bytes=excluded.size_bytes, sha256=excluded.sha256, revision=excluded.revision, updated_at=now(), deleted_at=NULL,
+         uploaded_at=CASE WHEN note_attachments.sha256=excluded.sha256 AND note_attachments.size_bytes=excluded.size_bytes
+           THEN note_attachments.uploaded_at ELSE NULL END`,
+      [ownerId,item.id,id,ownerId+'/'+item.id,item.mime,item.size,item.sha256,revision])
+  }
+}
+
+async function persistBlock(client: PoolClient, ownerId: string, id: string, revision: number, block: Block | null) {
+  if (!block) {
+    await client.query('UPDATE time_blocks SET deleted_at=now(), updated_at=now(), revision=$3 WHERE owner_id=$1 AND id=$2',[ownerId,id,revision])
+    return
+  }
+  await client.query(
+    `INSERT INTO time_blocks (owner_id,id,title,kind,starts_at,ends_at,timezone,revision) VALUES ($1,$2,$3,'busy',$4,$5,'device',$6)
+     ON CONFLICT (owner_id,id) DO UPDATE SET title=excluded.title,starts_at=excluded.starts_at,ends_at=excluded.ends_at,
+       revision=excluded.revision,updated_at=now(),deleted_at=NULL`,
+    [ownerId,id,block.title,timestamp(block.start),timestamp(block.end),revision])
 }
 
 export function applyMutation(ownerId: string, mutation: Mutation): Promise<MutationResult | 'operation-reused'> {
@@ -99,7 +128,8 @@ export function applyMutation(ownerId: string, mutation: Mutation): Promise<Muta
     if (current.revision !== expectedRevision) return { status:'conflict',change:current }
     const revision = current.revision + 1
     if (kind === 'task') await persistTask(client,ownerId,id,revision,value as Task | null)
-    else await persistNote(client,ownerId,id,revision,value as Note | null)
+    else if (kind === 'note') await persistNote(client,ownerId,id,revision,value as Note | null)
+    else await persistBlock(client,ownerId,id,revision,value as Block | null)
     const cursor = await client.query('UPDATE sync_cursors SET high_water=high_water+1 WHERE owner_id=$1 RETURNING high_water',[ownerId])
     const change = {kind,id,value,revision,sequence:Number(cursor.rows[0].high_water)}
     await client.query(

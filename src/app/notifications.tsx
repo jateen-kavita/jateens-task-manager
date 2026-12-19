@@ -28,7 +28,7 @@ export default function Notifications() {
   const upcoming = plan.tasks.filter((task) => !task.doneAt && (alertAt(task) ?? 0) > now).sort((a, b) => alertAt(a)! - alertAt(b)!)
   const preview = upcoming[0]
 
-  const snooze = (task: Task, minutes: number) => void run((latest) => ({ ...latest, snoozes: { ...latest.snoozes, [task.id]: Date.now() + minutes * 60_000 } }))
+  const snooze = (task: Task, minutes: number) => void run((latest) => ({ ...latest, snoozes: { ...latest.snoozes, [task.id]: Date.now() + minutes * 60_000 } }), 'saved')
     .then((ok) => { if (ok) { setSnoozing(null); toast('Snoozed until ' + clock(Date.now() + minutes * 60_000)) } })
 
   return <Screen header={<NavHeader title="Notifications & Snooze" back="Back" />}>

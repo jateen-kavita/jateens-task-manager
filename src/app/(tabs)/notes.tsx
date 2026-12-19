@@ -7,6 +7,10 @@ import { useStore } from '../../features/store'
 import { clock } from '../../ui/format'
 import { Card, Empty, IconTile, Inset, Press, Screen, T, type IconName } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
+import { attachmentLimit, type Attachment } from '../../domain/planner'
+import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
+import { mmss } from '../../ui/format'
 
 const stamp = (value: number) => new Date(value).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + clock(value)
 
@@ -14,19 +18,31 @@ export default function Notes() {
   const { plan, now, colors, saveNote, toast } = useStore()
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
+  const [attached, setAttached] = useState<Attachment[]>([])
+  const add = (items: Attachment[]) => setAttached((list) => [...list, ...items])
+  const fail = (error: unknown) => toast(error instanceof Error ? error.message : 'Could not attach that.')
+  const voice = useVoiceRecorder((item) => add([item]), toast)
+  const room = attachmentLimit.count - attached.length
   const save = () => {
-    if (!title.trim() && !body.trim()) return toast('Write something first')
-    void saveNote({ id: randomUUID(), title: title.trim(), body, updatedAt: Date.now() }, null).then((ok) => {
-      if (ok) { setTitle(''); setBody(''); toast('Note saved') }
+    if (voice.recording) return toast('Stop the recording first')
+    if (!title.trim() && !body.trim() && !attached.length) return toast('Write something first')
+    const note = { id: randomUUID(), title: title.trim(), body, updatedAt: Date.now(), ...(attached.length ? { attachments: attached } : {}) }
+    void saveNote(note, null).then((ok) => {
+      if (ok) { setTitle(''); setBody(''); setAttached([]); toast('Note saved') }
     })
   }
-  const media = (label: string) => toast(label + ' capture is coming with attachment sync')
-  const tool = (icon: IconName, label: string, onPress: () => void, primary = false) =>
-    <Press key={label} label={label} onPress={onPress} style={[primary ? neu(colors).primary : neu(colors).raised,
+  const remove = (id: string) => {
+    discard(attached.filter((item) => item.id === id))
+    setAttached((list) => list.filter((item) => item.id !== id))
+  }
+  const tool = (icon: IconName, label: string, onPress: () => void, primary = false) => {
+    const tint = primary ? colors.onPrimary : icon === 'stop' ? colors.danger : icon === 'mic' ? colors.primary : colors.ink
+    return <Press key={label} label={label} onPress={onPress} style={[primary ? neu(colors).primary : neu(colors).raised,
       { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: radius.md }]}>
-      <MaterialIcons name={icon} size={20} color={primary ? colors.onPrimary : label === 'Mic' ? colors.primary : colors.ink} />
-      <T v="labelSm" color={primary ? colors.onPrimary : label === 'Mic' ? colors.primary : colors.ink}>{label}</T>
+      <MaterialIcons name={icon} size={20} color={tint} />
+      <T v="labelSm" color={tint}>{label}</T>
     </Press>
+  }
 
   return <Screen tabbar>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -51,10 +67,14 @@ export default function Notes() {
         <TextInput value={body} onChangeText={setBody} placeholder="Type a quick note…" placeholderTextColor={colors.faint} multiline maxLength={12000}
           accessibilityLabel="Note text" style={[type.body, { color: colors.ink, minHeight: 44, paddingVertical: 4 }]} />
       </Inset>
+      <AttachmentStrip items={attached} onRemove={remove} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        {tool('mic', 'Mic', () => media('Voice'))}
-        {tool('photo-library', 'Gallery', () => media('Gallery'))}
-        {tool('photo-camera', 'Camera', () => media('Camera'))}
+        {tool(voice.recording ? 'stop' : 'mic', voice.recording ? mmss(voice.seconds) : 'Mic', () => {
+          if (!voice.recording && room <= 0) return toast('A note can hold ' + attachmentLimit.count + ' attachments')
+          void voice.toggle()
+        })}
+        {tool('photo-library', 'Gallery', () => void pickPhotos(room).then(add, fail))}
+        {tool('photo-camera', 'Camera', () => void takePhoto(room).then(add, fail))}
         {tool('check', 'Save', save, true)}
       </View>
     </Card>
@@ -65,9 +85,18 @@ export default function Notes() {
       <Card style={{ flexDirection: 'row', gap: 12 }}>
         <IconTile icon="note-text-outline" tint={colors.muted} />
         <View style={{ flex: 1, gap: 3 }}>
-          <T v="titleSm" numberOfLines={1}>{note.title || note.body.split('\n')[0] || 'Untitled note'}</T>
+          <T v="titleSm" numberOfLines={1}>{note.title || note.body.split('\n')[0] || (note.attachments?.length ? 'Media note' : 'Untitled note')}</T>
           <T v="mono" color={colors.muted}>{stamp(note.updatedAt)}</T>
           {!!note.body && <T v="bodySm" color={colors.muted} numberOfLines={2}>{note.body}</T>}
+          {!!note.attachments?.length && <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
+            {(['image', 'audio'] as const).map((kind) => {
+              const count = note.attachments!.filter((item) => item.kind === kind).length
+              return count ? <View key={kind} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <MaterialIcons name={kind === 'image' ? 'photo' : 'mic'} size={14} color={colors.primary} />
+                <T v="labelSm" color={colors.primary}>{count}</T>
+              </View> : null
+            })}
+          </View>}
         </View>
       </Card>
     </Press>) : <Empty icon="note-outline" title="No notes yet" body="Quick thoughts, lists and things to remember will appear here." />}

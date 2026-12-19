@@ -1,7 +1,7 @@
-import type { Note, Task } from './planner'
+import { attachmentLimit, attachmentTypes, type Attachment, type Block, type Note, type Task } from './planner.ts'
 
-export type SyncKind = 'task' | 'note'
-export type SyncValue = Task | Note
+export type SyncKind = 'task' | 'note' | 'block'
+export type SyncValue = Task | Note | Block
 export type Entity = { kind: SyncKind; id: string; value: SyncValue | null }
 export type Change = Entity & { revision: number; sequence: number }
 export type Mutation = Entity & { operationId: string; expectedRevision: number }
@@ -12,7 +12,7 @@ export type BootstrapPage = { changes: Change[]; snapshot: number; after: string
 const areas = ['Work','Study','Personal']
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const isId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value)
-export const isKind = (value: unknown): value is SyncKind => value === 'task' || value === 'note'
+export const isKind = (value: unknown): value is SyncKind => value === 'task' || value === 'note' || value === 'block'
 export const sequence = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
 const integer = (value: unknown, min: number, max: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
@@ -25,10 +25,19 @@ export const entityKey = (kind: SyncKind, id: string) => kind + ':' + id
 export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue | null | undefined {
   if (input === null) return null
   if (!object(input) || input.id !== id) return
+  if (kind === 'block') {
+    const { title, start, end } = input
+    if (!short(title,160) || !title.trim() || !time(start) || !time(end) || end <= start || end - start > 7 * 86_400_000) return
+    return { id, title:title.trim(), start, end }
+  }
   if (kind === 'note') {
     const { title, body, updatedAt } = input
-    if (!short(title,160) || !short(body,12_000) || !(title.trim() || body.trim()) || !time(updatedAt)) return
-    return { id, title:title.trim(), body, updatedAt }
+    const attachments = readAttachments(input.attachments ?? [])
+    if (!attachments || !short(title,160) || !short(body,12_000) || !(title.trim() || body.trim() || attachments.length)
+      || !time(updatedAt)) return
+    const note: Note = { id, title:title.trim(), body, updatedAt }
+    if (attachments.length) note.attachments = attachments
+    return note
   }
   const { title, area, minutes, priority, workAt, dueAt, doneAt, focusedSeconds, steps } = input
   const remindBefore = input.remindBefore ?? null
@@ -54,6 +63,23 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (details) task.description = details
   if (repeat !== null) task.repeat = readRepeat(repeat)!
   return task
+}
+
+function readAttachments(input: unknown): Attachment[] | undefined {
+  if (!Array.isArray(input) || input.length > attachmentLimit.count) return
+  const parsed: Attachment[] = []
+  const seen = new Set<string>()
+  for (const item of input) {
+    if (!object(item) || !isId(item.id) || seen.has(item.id) || typeof item.mime !== 'string'
+      || attachmentTypes[item.mime] === undefined || item.kind !== attachmentTypes[item.mime]
+      || !integer(item.size,1,attachmentLimit.bytes) || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)
+      || !time(item.createdAt) || (item.seconds !== undefined && !integer(item.seconds,0,86_400))) return
+    seen.add(item.id)
+    const attachment: Attachment = { id:item.id, kind:attachmentTypes[item.mime], mime:item.mime, size:item.size, sha256:item.sha256, createdAt:item.createdAt }
+    if (item.seconds !== undefined) attachment.seconds = item.seconds as number
+    parsed.push(attachment)
+  }
+  return parsed
 }
 
 function readRepeat(input: unknown): Task['repeat'] | undefined {

@@ -34,7 +34,7 @@ export default function Replan() {
     const go = () => void run((latest) => {
       const ended = latest.session?.taskId === task!.id ? finishSession(latest, Date.now(), false) : latest
       return { ...ended, tasks: ended.tasks.map((item) => item.id === task!.id ? { ...item, workAt } : item) }
-    }).then((ok) => { if (ok) setApplied({ previous: task!.workAt, next: workAt }) })
+    }, 'saved').then((ok) => { if (ok) setApplied({ previous: task!.workAt, next: workAt }) })
     if (crossesDue) Alert.alert('This runs past the deadline', 'The due date stays where it is.', [
       { text: 'Cancel', style: 'cancel' }, { text: 'Apply anyway', onPress: go }])
     else go()
@@ -43,7 +43,7 @@ export default function Replan() {
   function undo() {
     if (!applied) return
     void run((latest) => ({ ...latest, tasks: latest.tasks.map((item) => item.id === task!.id && item.workAt === applied.next
-      ? { ...item, workAt: applied.previous } : item) })).then((ok) => { if (ok) { setApplied(null); toast('Previous work block restored') } })
+      ? { ...item, workAt: applied.previous } : item) }), 'saved').then((ok) => { if (ok) { setApplied(null); toast('Previous work block restored') } })
   }
 
   const leave = () => { if (router.canDismiss()) router.dismissAll(); router.replace('/(tabs)/plan') }

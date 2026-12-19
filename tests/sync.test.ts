@@ -53,3 +53,33 @@ test('validates immutable operation, entity ownership boundary and note constrai
   assert.equal(readMutation({kind:'note',id,operationId:op,expectedRevision:0,value:{...note,id:secondOp}}),null)
   assert.equal(readMutation({kind:'note',id,operationId:op,expectedRevision:0,value:{...note,body:'x'.repeat(12_001)}}),null)
 })
+
+test('validates note attachments', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const id = '0b5d7d3e-6f1a-4c2b-9a7e-1f2d3c4b5a69'
+  const item = { id: '1c5d7d3e-6f1a-4c2b-9a7e-1f2d3c4b5a69', kind: 'image', mime: 'image/jpeg', size: 1200,
+    sha256: 'a'.repeat(64), createdAt: 1_700_000_000_000 }
+  const note = { id, title: '', body: '', updatedAt: 1_700_000_000_000, attachments: [item] }
+  assert.deepEqual(readValue('note', id, note), note)
+  assert.equal(readValue('note', id, { ...note, attachments: [{ ...item, kind: 'audio' }] }), undefined)
+  assert.equal(readValue('note', id, { ...note, attachments: [{ ...item, size: 5_000_000 }] }), undefined)
+  assert.equal(readValue('note', id, { ...note, attachments: [item, item] }), undefined)
+  assert.equal(readValue('note', id, { ...note, attachments: [] }), undefined)
+  const { attachments, ...plain } = note
+  assert.deepEqual(readValue('note', id, { ...plain, body: 'hi', attachments: [] }), { ...plain, body: 'hi' })
+})
+
+test('syncs busy blocks, including ones created before block sync', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const id = '2c5d7d3e-6f1a-4c2b-9a7e-1f2d3c4b5a69'
+  const block = { id, title: 'Gym', start: 1_700_000_000_000, end: 1_700_003_600_000 }
+  assert.deepEqual(readValue('block', id, block), block)
+  assert.equal(readValue('block', id, { ...block, end: block.start }), undefined)
+  const plan = { ...newWorkspace().plan, blocks: [block] }
+  const old = { ...newWorkspace(plan), sync: { ...newWorkspace(plan).sync, bootstrapped: true } }
+  // Any later change uploads the block the account has never seen.
+  const next = queuePlan(old, { ...plan, window: 45 }, true)
+  assert.ok(next.sync.pending[entityKey('block', id)])
+  const remote: Change = { kind: 'block', id, revision: 1, sequence: 1, value: { ...block, title: 'Gym (moved)' } }
+  assert.equal(acceptChanges(newWorkspace(), [remote]).plan.blocks[0]?.title, 'Gym (moved)')
+})

@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store'
+import type { File } from 'expo-file-system'
 import { isId, readChange, sequence, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../domain/sync'
 
 const configured = process.env.EXPO_PUBLIC_API_URL
@@ -150,6 +151,35 @@ export class CloudSession {
       response=await request(this.credential.origin,path,method,body,this.access ?? undefined)
     }
     return response
+  }
+
+  private async withToken<T extends {status:number}>(run:(token:string)=>Promise<T>) {
+    if (this.stopped) throw new CloudError('sign-in')
+    if (!this.access) await this.refresh()
+    let result=await run(this.access!).catch(()=>{ throw new CloudError('offline') })
+    if (result.status===401) {
+      await this.refresh()
+      result=await run(this.access!).catch(()=>{ throw new CloudError('offline') })
+    }
+    return result
+  }
+
+  /** Uploads an attachment's bytes. Returns false while its note has not reached the server yet. */
+  async uploadAttachment(id:string,file:File,mime:string) {
+    const result=await this.withToken((token)=>file.upload(this.credential.origin+'/v1/attachments/'+id,
+      {httpMethod:'PUT',headers:{authorization:'Bearer '+token,'content-type':mime}}))
+    if (result.status===409) return false
+    if (result.status<200 || result.status>=300) check(new Response(null,{status:result.status}))
+    return true
+  }
+
+  /** Downloads an attachment, or returns null when it has not been uploaded yet. */
+  async downloadAttachment(id:string) {
+    const response=await this.withToken((token)=>fetch(this.credential.origin+'/v1/attachments/'+id,
+      {headers:{authorization:'Bearer '+token}}))
+    if (response.status===404) return null
+    check(response)
+    return new Uint8Array(await response.arrayBuffer())
   }
 
   async mutate(mutation:Mutation): Promise<MutationResult> {

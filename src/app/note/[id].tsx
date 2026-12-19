@@ -6,19 +6,46 @@ import { useStore } from '../../features/store'
 import { clock, shortDate } from '../../ui/format'
 import { Card, Inset, NavHeader, Press, Screen, SecondaryButton, T, useDiscardGuard } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
-import type { Note } from '../../domain/planner'
+import { attachmentLimit, type Attachment, type Note } from '../../domain/planner'
+import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
+import { mmss } from '../../ui/format'
+import { MaterialIcons } from '@expo/vector-icons'
+import type { IconName } from '../../ui/kit'
 
 export default function NoteEditor() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { plan, colors, saveNote, deleteNote, toast } = useStore()
   const [original] = useState<Note | null>(() => plan.notes.find((note) => note.id === id) ?? null)
   const [draft, setDraft] = useState<Note>(() => original ?? { id: randomUUID(), title: '', body: '', updatedAt: Date.now() })
+  const files = draft.attachments ?? []
   const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '')
+    || files.map((item) => item.id).join() !== (original?.attachments ?? []).map((item) => item.id).join()
   const guard = useDiscardGuard(dirty, 'Your saved note stays as it was.')
+  const add = (items: Attachment[]) => setDraft((note) => ({ ...note, attachments: [...(note.attachments ?? []), ...items] }))
+  const fail = (error: unknown) => toast(error instanceof Error ? error.message : 'Could not attach that.')
+  const voice = useVoiceRecorder((item) => add([item]), toast)
+  const room = attachmentLimit.count - files.length
+  const remove = (id: string) => setDraft((note) => ({ ...note, attachments: (note.attachments ?? []).filter((item) => item.id !== id) }))
 
   const save = () => {
-    if (!draft.title.trim() && !draft.body.trim()) return toast('Write something first')
-    void saveNote(draft, original).then((ok) => { if (ok) { toast('Note saved'); guard.leave() } })
+    if (voice.recording) return toast('Stop the recording first')
+    if (!draft.title.trim() && !draft.body.trim() && !files.length) return toast('Write something first')
+    void saveNote(draft, original).then((ok) => {
+      if (!ok) return
+      const kept = new Set(files.map((item) => item.id))
+      discard((original?.attachments ?? []).filter((item) => !kept.has(item.id)))
+      toast('Note saved')
+      guard.leave()
+    })
+  }
+  const tool = (icon: IconName, label: string, onPress: () => void) => {
+    const tint = icon === 'stop' ? colors.danger : colors.primary
+    return <Press key={label} label={label} onPress={onPress} style={[neu(colors).raised,
+      { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: radius.md }]}>
+      <MaterialIcons name={icon} size={18} color={tint} />
+      <T v="labelSm" color={tint}>{label}</T>
+    </Press>
   }
   const close = () => router.back()
 
@@ -35,6 +62,15 @@ export default function NoteEditor() {
           style={[type.body, { color: colors.ink, minHeight: 240, textAlignVertical: 'top' }]} />
       </Inset>
       <T v="labelSm" color={colors.faint} style={{ textAlign: 'right' }}>{draft.body.length.toLocaleString()} / 12,000</T>
+      <AttachmentStrip items={files} onRemove={remove} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {tool(voice.recording ? 'stop' : 'mic', voice.recording ? mmss(voice.seconds) : 'Record', () => {
+          if (!voice.recording && room <= 0) return toast('A note can hold ' + attachmentLimit.count + ' attachments')
+          void voice.toggle()
+        })}
+        {tool('photo-library', 'Gallery', () => void pickPhotos(room).then(add, fail))}
+        {tool('photo-camera', 'Camera', () => void takePhoto(room).then(add, fail))}
+      </View>
     </Card>
     {original && <View>
       <SecondaryButton label="Delete note" icon="delete-outline" tone="danger" onPress={() => Alert.alert('Delete this note?', original.title, [
