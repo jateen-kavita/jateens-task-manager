@@ -33,7 +33,9 @@ export default function Calendar() {
   const used = [...cells.keys()].map((key) => Number(key.split(':')[1]))
   const nowHour = new Date(now).getHours()
   const showNow = days.includes(today)
-  const hours = [...new Set([8, 12, 16, 20, ...used, ...(showNow ? [nowHour] : [])])].sort((a, b) => a - b)
+  // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
+  const dayHours = Array.from({ length: 18 }, (_, i) => i + 6)
+  const hours = [...new Set([...dayHours, ...used, ...(showNow ? [nowHour] : [])])].sort((a, b) => a - b)
   const toneStyle = (tone: Cell['tone']) => ({
     task: [{ backgroundColor: colors.primarySoft, borderRadius: radius.md }, colors.onPrimarySoft],
     done: [{ backgroundColor: colors.successSoft, borderRadius: radius.md }, colors.onSuccessSoft],
