@@ -28,11 +28,13 @@ async function persistTask(client: PoolClient, ownerId: string, id: string, revi
     return
   }
   await client.query(
-    `INSERT INTO tasks (owner_id,id,title,estimate_minutes,priority,timezone,daymark_area,revision)
-     VALUES ($1,$2,$3,$4,$5,'UTC',$6,$7)
+    `INSERT INTO tasks (owner_id,id,title,estimate_minutes,priority,timezone,daymark_area,revision,description,recurrence)
+     VALUES ($1,$2,$3,$4,$5,'UTC',$6,$7,$8,$9::jsonb)
      ON CONFLICT (owner_id,id) DO UPDATE SET title=excluded.title,estimate_minutes=excluded.estimate_minutes,
-       priority=excluded.priority,daymark_area=excluded.daymark_area,revision=excluded.revision,updated_at=now(),deleted_at=NULL`,
-    [ownerId,id,task.title,task.minutes,task.priority,task.area,revision])
+       priority=excluded.priority,daymark_area=excluded.daymark_area,revision=excluded.revision,
+       description=excluded.description,recurrence=excluded.recurrence,updated_at=now(),deleted_at=NULL`,
+    [ownerId,id,task.title,task.minutes,task.priority,task.area,revision,task.description ?? '',
+      task.repeat ? JSON.stringify(task.repeat) : null])
   await client.query(
     `INSERT INTO task_occurrences
        (owner_id,id,task_id,occurrence_key,work_start,work_end,due_at,timezone,status,completed_at,revision,focused_seconds)
