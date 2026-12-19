@@ -54,6 +54,7 @@ export type Plan = {
   /** Device-only preferences; they are not part of task and note sync. */
   name?: string
   haptics?: boolean
+  sounds?: boolean
   /** Minutes after midnight for the daily agenda alerts; null or missing turns them off. */
   morningAt?: number | null
   eveningAt?: number | null
@@ -121,6 +122,17 @@ export function nextOccurrence(repeat: Repeat, anchor: number, after: number) {
     candidate = addDays(candidate, 1)
   }
   return candidate
+}
+/** Later dates of a repeating task that fall in [from, to), after its current occurrence. */
+export function repeatsBetween(task: Task, from: number, to: number): number[] {
+  if (!task.repeat || task.workAt === null || task.doneAt) return []
+  const dates: number[] = []
+  let at = task.workAt
+  for (let i = 0; i < 400 && at < to; i++) {
+    at = nextOccurrence(task.repeat, at, at)
+    if (at >= from && at < to) dates.push(at)
+  }
+  return dates
 }
 /** Completes a task. A repeating task moves to its next occurrence with a fresh checklist instead of closing. */
 export function completeTask(task: Task, now: number): Task {
