@@ -1,4 +1,4 @@
-import { attachmentLimit, attachmentTypes, type Attachment, type Block, type Note, type Task } from './planner.ts'
+import { attachmentLimit, attachmentTypes, reminderLimit, type Attachment, type Block, type Note, type Task } from './planner.ts'
 
 export type SyncKind = 'task' | 'note' | 'block'
 export type SyncValue = Task | Note | Block
@@ -40,14 +40,17 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
     return note
   }
   const { title, area, minutes, priority, workAt, dueAt, doneAt, focusedSeconds, steps } = input
-  const remindBefore = input.remindBefore ?? null
+  // Older clients send one `remindBefore`; it becomes a one-item list.
+  const legacy = input.remindBefore ?? null
+  const reminders = input.reminders ?? (legacy === null ? [] : [legacy])
   const description = input.description ?? ''
   const repeat = input.repeat ?? null
   if (!short(description,2000) || (repeat !== null && (!readRepeat(repeat) || workAt === null))) return
   if (!short(title,160) || !title.trim() || typeof area !== 'string' || !areas.includes(area)
     || !integer(minutes,1,1440) || !integer(priority,0,3) || !optionalTime(workAt) || !optionalTime(dueAt)
     || !optionalTime(doneAt) || !integer(focusedSeconds,0,Number.MAX_SAFE_INTEGER)
-    || (remindBefore !== null && (!integer(remindBefore,0,10080) || workAt === null))
+    || !Array.isArray(reminders) || reminders.length > reminderLimit || new Set(reminders).size !== reminders.length
+    || !reminders.every((offset) => integer(offset,0,10080)) || (reminders.length > 0 && workAt === null)
     || !Array.isArray(steps) || steps.length > 160) return
   const parsed: Task['steps'] = []
   const seen = new Set<string>()
@@ -58,7 +61,8 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
     parsed.push({ id:step.id, title:step.title.trim(), done:step.done })
   }
   const task: Task = { id, title:title.trim(), area:area as Task['area'], minutes, priority, workAt, dueAt, doneAt,
-    remindBefore, focusedSeconds, steps:parsed }
+    focusedSeconds, steps:parsed }
+  if (reminders.length) task.reminders = [...(reminders as number[])].sort((a, b) => b - a)
   const details = (description as string).trim()
   if (details) task.description = details
   if (repeat !== null) task.repeat = readRepeat(repeat)!

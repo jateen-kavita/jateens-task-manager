@@ -60,14 +60,16 @@ async function persistTask(client: PoolClient, ownerId: string, id: string, revi
           revision=excluded.revision,updated_at=now(),deleted_at=NULL`,
       [ownerId,id,revision,JSON.stringify(checklist)])
   }
-  if (task.remindBefore==null) {
+  // reminder_rules keeps the earliest alert; the full list travels in the synced task value.
+  const remindBefore = task.reminders?.[0] ?? null
+  if (remindBefore==null) {
     await client.query('UPDATE reminder_rules SET deleted_at=now(), updated_at=now(), revision=$3 WHERE owner_id=$1 AND id=$2 AND deleted_at IS NULL',[ownerId,id,revision])
   } else {
     await client.query(
       `INSERT INTO reminder_rules (owner_id,id,occurrence_id,anchor,offset_minutes,revision)
        VALUES ($1,$2,$2,'work',$3,$4)
        ON CONFLICT (owner_id,id) DO UPDATE SET offset_minutes=excluded.offset_minutes,
-        revision=excluded.revision,updated_at=now(),deleted_at=NULL`,[ownerId,id,task.remindBefore,revision])
+        revision=excluded.revision,updated_at=now(),deleted_at=NULL`,[ownerId,id,remindBefore,revision])
   }
 }
 
