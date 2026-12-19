@@ -41,6 +41,9 @@ export type Plan = {
   /** Device-only preferences; they are not part of task and note sync. */
   name?: string
   haptics?: boolean
+  /** Minutes after midnight for the daily agenda alerts; null or missing turns them off. */
+  morningAt?: number | null
+  eveningAt?: number | null
 }
 export const emptyPlan: Plan = {
   tasks: [], notes: [], blocks: [], session: null, window: 30, theme: 'system', welcomed: false,
