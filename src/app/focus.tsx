@@ -22,6 +22,14 @@ export default function Focus() {
   useEffect(() => { const timer = setInterval(() => setTick(Date.now()), 250); return () => clearInterval(timer) }, [])
   const session = plan.session
   const task = session && plan.tasks.find((item) => item.id === session.taskId)
+  // Hooks stay above the early return below: ending a session must not change how many hooks run.
+  const finished = !!session && remainingSeconds(session, tick) === 0
+  const wasFinished = useRef(finished)
+  useEffect(() => {
+    // The moment the countdown reaches zero on screen.
+    if (finished && !wasFinished.current) { play('finish'); tapFeedback('success') }
+    wasFinished.current = finished
+  }, [finished])
   if (!session || !task) return <Screen header={<NavHeader title="Focus Session" back="Back" />}>
     <Empty icon="timer-off-outline" title="No focus session running" body="Start a task from Now or Plan to begin a focus session."
       action={<PrimaryButton label="Go to Now" onPress={() => router.replace('/(tabs)/now')} />} />
@@ -30,13 +38,6 @@ export default function Focus() {
   const left = remainingSeconds(session, tick)
   const fraction = session.plannedSeconds ? left / session.plannedSeconds : 0
   const paused = session.deadline === null
-  const finished = left === 0
-  const wasFinished = useRef(finished)
-  useEffect(() => {
-    // The moment the countdown reaches zero on screen.
-    if (finished && !wasFinished.current) { play('finish'); tapFeedback('success') }
-    wasFinished.current = finished
-  }, [finished])
   const p = progress(task)
   const next = recommendations({ ...plan, window: 24 * 60 }, tick).ranked.find((item) => item.id !== task.id)
   const circumference = Math.PI * (SIZE - STROKE)
