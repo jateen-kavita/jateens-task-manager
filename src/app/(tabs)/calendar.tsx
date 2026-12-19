@@ -10,7 +10,8 @@ import { Card, DayStrip, IconTile, Press, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 
 type Cell = { key: string; label: string; tone: 'task' | 'done' | 'block' | 'due'; onPress: () => void }
-const hourLabel = (hour: number) => (hour % 12 || 12) + ' ' + (hour < 12 ? 'AM' : 'PM')
+// A non-breaking space keeps "11 PM" on one line.
+const hourLabel = (hour: number) => (hour % 12 || 12) + '\u00A0' + (hour < 12 ? 'AM' : 'PM')
 
 export default function Calendar() {
   const { plan, now, colors } = useStore()
@@ -73,7 +74,7 @@ export default function Calendar() {
       </View>
       {hours.map((hour) => <View key={hour} style={{ gap: 6 }}>
         <View style={{ flexDirection: 'row', gap: 6, alignItems: 'stretch' }}>
-          <T v="mono" color={showNow && hour === nowHour ? colors.primary : colors.muted} style={{ width: 46, paddingTop: 10 }}>{hourLabel(hour)}</T>
+          <T v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} color={showNow && hour === nowHour ? colors.primary : colors.muted} style={{ width: 46, paddingTop: 10 }}>{hourLabel(hour)}</T>
           {days.map((day) => {
             const list = cells.get(day + ':' + hour) ?? []
             const at = new Date(day).setHours(hour, 0, 0, 0)
@@ -99,7 +100,7 @@ export default function Calendar() {
           })}
         </View>
         {showNow && hour === nowHour && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <T v="mono" color={colors.primary} style={{ width: 46, fontSize: 10 }}>{clock(now)}</T>
+          <T v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} color={colors.primary} style={{ width: 46, fontSize: 10 }}>{clock(now).replace(' ', '\u00A0')}</T>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} />
           <View style={{ flex: 1, height: 2, backgroundColor: colors.primary }} />
         </View>}
