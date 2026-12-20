@@ -11,6 +11,8 @@ import { attachmentLimit, type Attachment } from '../../domain/planner'
 import { discard, pickPhotos, takePhoto } from '../../features/attachments'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
 import { mmss } from '../../ui/format'
+import { searchNotes } from '../../domain/search'
+import { SearchField } from '../../ui/SearchField'
 
 const stamp = (value: number) => new Date(value).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + clock(value)
 
@@ -19,6 +21,9 @@ export default function Notes() {
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [attached, setAttached] = useState<Attachment[]>([])
+  const [query, setQuery] = useState('')
+  const searching = !!query.trim()
+  const shown = searching ? searchNotes(plan, query) : plan.notes
   const add = (items: Attachment[]) => setAttached((list) => [...list, ...items])
   const fail = (error: unknown) => toast(error instanceof Error ? error.message : 'Could not attach that.')
   const voice = useVoiceRecorder((item) => add([item]), toast)
@@ -79,8 +84,9 @@ export default function Notes() {
       </View>
     </Card>
 
-    <T v="label" color={colors.muted}>Recent Notes</T>
-    {plan.notes.length ? plan.notes.map((note) => <Press key={note.id} label={note.title || 'Untitled note'}
+    <T v="label" color={colors.muted}>{searching ? (shown.length ? shown.length + (shown.length === 1 ? ' note' : ' notes') : 'No notes match') : 'Recent Notes'}</T>
+    {plan.notes.length > 0 && <SearchField value={query} onChange={setQuery} placeholder="Search notes" />}
+    {shown.length ? shown.map((note) => <Press key={note.id} label={note.title || 'Untitled note'}
       onPress={() => router.push({ pathname: '/note/[id]', params: { id: note.id } })}>
       <Card style={{ flexDirection: 'row', gap: 12 }}>
         <IconTile icon="note-text-outline" tint={colors.muted} />
@@ -99,6 +105,7 @@ export default function Notes() {
           </View>}
         </View>
       </Card>
-    </Press>) : <Empty icon="note-outline" title="No notes yet" body="Quick thoughts, lists and things to remember will appear here." />}
+    </Press>) : searching ? <T v="bodySm" color={colors.muted}>Try another word. Titles and note text are searched.</T>
+      : <Empty icon="note-outline" title="No notes yet" body="Quick thoughts, lists and things to remember will appear here." />}
   </Screen>
 }

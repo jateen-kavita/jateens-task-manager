@@ -9,12 +9,16 @@ import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } fro
 import { Card, Chip, DayStrip, IconTile, Press, PrimaryButton, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
+import { searchTasks } from '../../domain/search'
+import { SearchField } from '../../ui/SearchField'
 
 type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'block'; block: Block } | { at: number; kind: 'now' }
 
 export default function PlanScreen() {
   const { plan, now, colors, setDone } = useStore()
   const [date, setDate] = useState(() => dayStart(Date.now()))
+  const [query, setQuery] = useState('')
+  const found = query.trim() ? searchTasks(plan, query) : null
   const today = dayStart(now)
   const isToday = date === today
   const end = addDays(date, 1)
@@ -42,6 +46,16 @@ export default function PlanScreen() {
         {!isToday && <Chip label="Today" tone="raised" onPress={() => setDate(today)} />}
       </View>
     </View>
+    <SearchField value={query} onChange={setQuery} placeholder="Search tasks" />
+    {found ? <>
+      <T v="label" color={colors.muted}>{found.length ? found.length + (found.length === 1 ? ' task' : ' tasks') : 'No tasks match'}</T>
+      {found.length ? <Card style={{ paddingVertical: 0 }}>
+        {found.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === found.length - 1}
+          meta={task.doneAt ? 'Done · ' + relativeDay(task.doneAt, now)
+            : task.workAt !== null ? relativeDay(task.workAt, now) + ', ' + clock(task.workAt) + ' · ' + minutesLabel(task.minutes)
+            : 'Anytime · ' + minutesLabel(task.minutes)} />)}
+      </Card> : <T v="bodySm" color={colors.muted}>Try another word. Titles, descriptions and checklist steps are searched.</T>}
+    </> : <>
     <DayStrip days={weekStrip(today, 3, 20)} selected={date} today={now} onSelect={setDate} />
 
     {overdue.length > 0 && <Card style={{ gap: 4, paddingVertical: 8 }}>
@@ -129,5 +143,6 @@ export default function PlanScreen() {
     {unscheduled.length ? <Card style={{ paddingVertical: 0 }}>
       {unscheduled.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === unscheduled.length - 1} />)}
     </Card> : <T v="bodySm" color={colors.muted}>Every open task has a work block.</T>}
+    </>}
   </Screen>
 }
