@@ -54,15 +54,24 @@ function Runner({ who, height, delay = 0, style }: { who: 'cat' | 'mouse'; heigh
  * The checklist progress bar from the design: the cat runs at the edge of the filled part and
  * the mouse stays just ahead of it. At 100% the cat has caught up.
  */
-export function ChaseBar({ value }: { value: number }) {
+export function ChaseBar({ value: raw }: { value: number }) {
   const colors = useColors()
+  // Accepts 0–1 or a percentage (0–100).
+  const value = Math.max(0, Math.min(1, raw > 1 ? raw / 100 : raw))
   const [width, setWidth] = useState(0)
   const fill = useRef(new Animated.Value(value)).current
   useEffect(() => { Animated.spring(fill, { toValue: value, friction: 9, tension: 60, useNativeDriver: false }).start() }, [value, fill])
   const cat = 26, mouse = 20
   const catWidth = cat * ratio.catRun, mouseWidth = mouse * ratio.mouseRun
-  const catX = fill.interpolate({ inputRange: [0, 1], outputRange: [-catWidth * 0.35, Math.max(0, width - catWidth)] })
-  const mouseX = fill.interpolate({ inputRange: [0, 1], outputRange: [Math.min(width - mouseWidth, catWidth * 1.3), Math.max(0, width - mouseWidth * 0.6)], extrapolate: 'clamp' })
+  // The cat's nose sits at the edge of the fill; the mouse runs a little ahead and is caught at 100%.
+  // The cat's nose sits at the edge of the fill. The mouse stays a step ahead of the nose until it's
+  // cornered at the end of the bar, where the cat catches it at 100%.
+  const track = Math.max(1, width)
+  const catX = fill.interpolate({ inputRange: [0, 1], outputRange: [-catWidth, track - catWidth], extrapolate: 'clamp' })
+  const gap = 4
+  const end = Math.max(0, width - mouseWidth)
+  const cornered = Math.max(0.01, Math.min(1, (end - gap) / track))
+  const mouseX = fill.interpolate({ inputRange: [0, cornered, 1], outputRange: [gap, end, end], extrapolate: 'clamp' })
   return <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
     onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ height: 34, justifyContent: 'flex-end' }}>
     <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.inset, overflow: 'hidden', marginBottom: 4 }}>
@@ -86,15 +95,19 @@ export function ChaseBar({ value }: { value: number }) {
  */
 export function RingChase({ size, stroke, fraction }: { size: number; stroke: number; fraction: number }) {
   const radius = (size - stroke) / 2
-  const place = (degrees: number, height: number, ratioWH: number) => {
+  // Angles run clockwise from 12 o'clock. The arc's tip moves counter-clockwise as time runs out, so
+  // the art is mirrored (facing that way) and turned to follow the ring, feet toward the centre.
+  const place = (degrees: number, height: number, ratioWH: number): ViewStyle => {
     const angle = (degrees - 90) * Math.PI / 180
     const w = height * ratioWH
-    return { position: 'absolute' as const, left: size / 2 + radius * Math.cos(angle) - w / 2, top: size / 2 + radius * Math.sin(angle) - height / 2 }
+    return { position: 'absolute', width: w, height, left: size / 2 + radius * Math.cos(angle) - w / 2, top: size / 2 + radius * Math.sin(angle) - height / 2,
+      transform: [{ rotate: degrees + 'deg' }, { scaleX: -1 }] }
   }
   const end = Math.max(0, Math.min(1, fraction)) * 360
+  // Mouse just behind the shrinking tip (it leads the chase); the cat right on its tail.
   return <View pointerEvents="none" style={{ position: 'absolute', width: size, height: size }}>
-    <Runner who="mouse" height={18} delay={80} style={place(end + 16, 18, ratio.mouseRun)} />
-    <Runner who="cat" height={24} style={place(end + 40, 24, ratio.catRun)} />
+    <View style={place(end + 14, 18, ratio.mouseRun)}><Runner who="mouse" height={18} delay={80} /></View>
+    <View style={place(end + 36, 24, ratio.catRun)}><Runner who="cat" height={24} /></View>
   </View>
 }
 
