@@ -8,9 +8,17 @@ Notifications.setNotificationHandler({
 })
 export const readPermission=async ()=>(await Notifications.getPermissionsAsync()).granted
 export const requestPermission=async ()=>(await Notifications.requestPermissionsAsync()).granted
+/** Asks once, the first time it matters; never nags after the person has answered. */
+export async function askIfUndecided() {
+  const current=await Notifications.getPermissionsAsync()
+  if (current.status!=='undetermined') return current.granted
+  return (await Notifications.requestPermissionsAsync()).granted
+}
 export function reconcileReminders(plan:Plan,scope:string) {
   const pending=queue.then(async ()=>{
     const stamp=Date.now()
+    // First task with a reminder: ask for permission now, so its alerts can actually show.
+    if (plan.tasks.some((task)=>!task.doneAt && task.workAt!==null && task.workAt>stamp && reminderOffsets(task).length)) await askIfUndecided()
     const scopedPrefix=prefix+scope+':'
     const granted=await readPermission()
     const wanted=new Map<string,{title:string;body:string;at:number;taskId?:string}>()
