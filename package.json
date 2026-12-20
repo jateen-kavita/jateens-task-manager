@@ -10,7 +10,8 @@
     "preview:ios": "expo start --go --lan",
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.ts",
-    "provision": "tsx server/provision.ts"
+    "provision": "tsx server/provision.ts",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",
@@ -55,6 +56,7 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
+    "patch-package": "^8.0.1",
     "tsx": "^4.20.0",
     "typescript": "~6.0.3"
   }

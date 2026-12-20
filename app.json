@@ -41,7 +41,16 @@
                 "systemMedium",
                 "accessoryRectangular",
                 "accessoryInline"
-              ]
+              ],
+              "ios": {
+                "initialLayout": "src/platform/widget/NextUpWidget.tsx"
+              }
+            }
+          ],
+          "liveActivities": [
+            {
+              "name": "FocusActivity",
+              "layout": "src/platform/liveActivity/FocusActivity.tsx"
             }
           ]
         }

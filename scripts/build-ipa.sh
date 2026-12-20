@@ -24,6 +24,10 @@ xcrun vtool -show-build "$app/$exe" | grep -E 'platform +IOS$'
 test -s "$app/main.jsbundle"
 test "$(read_plist NSSupportsLiveActivities)" = 'true'
 test -d "$app/PlugIns/ExpoWidgetsTarget.appex"
+# The extension must carry the Live Activity layout itself: sideloaded builds have no shared app group.
+registry="$(find "$app/PlugIns/ExpoWidgetsTarget.appex" -name ExpoWidgetsLayoutRegistry.json -print -quit)"
+test -n "$registry"
+node -e 'const r=require(process.argv[1]); if (!r.liveActivities?.FocusActivity || !r.widgets?.NextUp) process.exit(1)' "$registry"
 ditto "$app" artifacts/Payload/Daymark.app
 (
   cd artifacts
