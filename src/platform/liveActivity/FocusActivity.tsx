@@ -1,6 +1,6 @@
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets'
-import { HStack, Image, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui'
-import { aspectRatio, font, foregroundStyle, frame, lineLimit, monospacedDigit, padding, resizable, tint } from '@expo/ui/swift-ui/modifiers'
+import { Button, HStack, Image, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui'
+import { aspectRatio, buttonBorderShape, buttonStyle, controlSize, font, foregroundStyle, frame, lineLimit, monospacedDigit, padding, resizable, tint } from '@expo/ui/swift-ui/modifiers'
 
 export type FocusActivityProps = {
   title: string
@@ -49,6 +49,14 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     {bar}
     {art(props.mouseImage, 16, 300 / 149)}
   </HStack>
+  // Pause / Mark done, as in the design. A tap runs in the app (LiveActivityIntent) and arrives as a
+  // user-interaction event with this target; the store handles it.
+  const controls = <HStack spacing={10}>
+    <Button target="pause" label={props.paused ? 'Resume' : 'Pause'} systemImage={props.paused ? 'play.fill' : 'pause.fill'}
+      modifiers={[buttonStyle('bordered'), buttonBorderShape('capsule'), controlSize('large'), tint(ink)]} />
+    <Button target="done" label="Mark done" systemImage="checkmark"
+      modifiers={[buttonStyle('borderedProminent'), buttonBorderShape('capsule'), controlSize('large'), tint(indigo)]} />
+  </HStack>
   const face = (size: number) => props.catImage
     ? <Image uiImage={props.catImage} modifiers={[resizable(), aspectRatio({ ratio: 360 / 196, contentMode: 'fit' }), frame({ width: size * 1.6, height: size })]} />
     : <Image systemName={props.paused ? 'pause.fill' : 'timer'} color={indigo} size={size} />
@@ -66,6 +74,7 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
         {timer(30)}
       </HStack>
       {dimmed ? null : track}
+      {dimmed ? null : controls}
     </VStack>,
     compactLeading: face(16),
     compactTrailing: <HStack modifiers={[frame({ width: 52 })]}>{timer(14)}</HStack>,
@@ -82,6 +91,7 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
         {props.steps ? <Text modifiers={[font({ size: 12 }), foregroundStyle(muted)]}>{props.steps}</Text> : null}
       </HStack>
       {track}
+      {controls}
     </VStack>,
   }
 }

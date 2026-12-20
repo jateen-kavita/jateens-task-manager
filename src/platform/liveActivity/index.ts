@@ -97,3 +97,22 @@ export function syncFocusActivity(plan: Plan) {
   }).catch(() => { current = null; lastKey = '' })
   return queue
 }
+
+/**
+ * Pause / Resume and Mark done in the Live Activity. iOS runs the tap in Daymark's process (waking it
+ * in the background if needed) and expo-widgets reports the button's target here.
+ */
+export function watchActivityButtons(handler: (target: 'pause' | 'done') => void) {
+  if (!load()) return () => undefined
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { addUserInteractionListener } = require('expo-widgets') as typeof import('expo-widgets')
+    const subscription = addUserInteractionListener((event) => {
+      // Only the focus Live Activity has buttons, so the target alone identifies the tap.
+      if (event.target === 'pause' || event.target === 'done') handler(event.target)
+    })
+    return () => subscription.remove()
+  } catch {
+    return () => undefined
+  }
+}

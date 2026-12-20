@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { localScope } from '../data/local'
 import { completeTask, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, type Block, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
-import { syncFocusActivity } from '../platform/liveActivity'
+import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
 import { discard } from './attachments'
 import { play, preloadSounds, setSounds, type SoundName } from '../platform/sounds'
@@ -130,6 +130,14 @@ function useStoreValue() {
       done: task.steps.filter((step) => step.done).length, total: task.steps.length })
     router.replace('/completed')
   }, [plan, run])
+
+  // Buttons in the Live Activity / Dynamic Island.
+  const activity = useRef({ togglePause, completeFocus })
+  activity.current = { togglePause, completeFocus }
+  useEffect(() => watchActivityButtons((target) => {
+    if (target === 'pause') void activity.current.togglePause()
+    else void activity.current.completeFocus()
+  }), [])
 
   /** Stops the clock and records the focused time; the task stays open. */
   const leaveOpen = useCallback(() => run((latest) => finishSession(latest, Date.now(), false), 'saved'), [run])
