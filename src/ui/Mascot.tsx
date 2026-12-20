@@ -63,36 +63,36 @@ export function ChaseBar({ value: raw }: { value: number }) {
   useEffect(() => { Animated.spring(fill, { toValue: value, friction: 9, tension: 60, useNativeDriver: false }).start() }, [value, fill])
   const cat = 26, mouse = 20
   const catWidth = cat * ratio.catRun, mouseWidth = mouse * ratio.mouseRun
-  // The cat's nose sits at the edge of the fill; the mouse runs a little ahead and is caught at 100%.
-  // The cat's nose sits at the edge of the fill. The mouse stays a step ahead of the nose until it's
-  // cornered at the end of the bar, where the cat catches it at 100%.
   const track = Math.max(1, width)
-  const catX = fill.interpolate({ inputRange: [0, 1], outputRange: [-catWidth, track - catWidth], extrapolate: 'clamp' })
+  // The cat's nose follows the edge of the fill, but never leaves the card on the left. The mouse
+  // stays a step ahead until it's cornered at the end of the bar.
   const gap = 4
-  const end = Math.max(0, width - mouseWidth)
-  const cornered = Math.max(0.01, Math.min(1, (end - gap) / track))
-  const mouseX = fill.interpolate({ inputRange: [0, cornered, 1], outputRange: [gap, end, end], extrapolate: 'clamp' })
+  const start = Math.min(0.99, catWidth / track)
+  const catX = fill.interpolate({ inputRange: [0, start, 1], outputRange: [0, 0, Math.max(0, track - catWidth)], extrapolate: 'clamp' })
+  const end = Math.max(0, track - mouseWidth)
+  const cornered = Math.max(start + 0.001, Math.min(1, (end - gap) / track))
+  const mouseX = fill.interpolate({ inputRange: [0, start, cornered, 1],
+    outputRange: [catWidth + gap, catWidth + gap, end, end], extrapolate: 'clamp' })
+  // The pair shows up after the first tick and fades in; at 100% the cat curls up for a nap.
+  const shown = useRef(new Animated.Value(value > 0 && value < 1 ? 1 : 0)).current
+  useEffect(() => { Animated.timing(shown, { toValue: value > 0 && value < 1 ? 1 : 0, duration: 350, useNativeDriver: true }).start() }, [value, shown])
   return <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
     onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ height: 34, justifyContent: 'flex-end' }}>
     <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.inset, overflow: 'hidden', marginBottom: 4 }}>
       <Animated.View style={{ height: 8, borderRadius: 4, backgroundColor: colors.primary,
-        width: fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} />
+        width: fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }) }} />
     </View>
-    {width > 0 && <>
-      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: mouseX }] }]} pointerEvents="none">
+    {width > 0 && value > 0 && value < 1 && <Animated.View style={[StyleSheet.absoluteFill, { opacity: shown }]} pointerEvents="none">
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: mouseX }] }]}>
         <Runner who="mouse" height={mouse} delay={60} style={{ position: 'absolute', bottom: 4 }} />
       </Animated.View>
-      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: catX }] }]} pointerEvents="none">
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: catX }] }]}>
         <Runner who="cat" height={cat} style={{ position: 'absolute', bottom: 2 }} />
       </Animated.View>
-    </>}
+    </Animated.View>}
+    {value >= 1 && <SleepingCat height={28} style={{ position: 'absolute', right: 0, bottom: 10 }} />}
   </View>
 }
-
-/**
- * Cat and mouse on the focus ring, just past the end of the time-left arc. As time runs out the arc
- * shrinks and the pair runs along with it.
- */
 export function RingChase({ size, stroke, fraction }: { size: number; stroke: number; fraction: number }) {
   const radius = (size - stroke) / 2
   // Angles run clockwise from 12 o'clock. The arc's tip moves counter-clockwise as time runs out, so
@@ -103,9 +103,17 @@ export function RingChase({ size, stroke, fraction }: { size: number; stroke: nu
     return { position: 'absolute', width: w, height, left: size / 2 + radius * Math.cos(angle) - w / 2, top: size / 2 + radius * Math.sin(angle) - height / 2,
       transform: [{ rotate: degrees + 'deg' }, { scaleX: -1 }] }
   }
-  const end = Math.max(0, Math.min(1, fraction)) * 360
+  const left = Math.max(0, Math.min(1, fraction))
+  const end = left * 360
+  // Time's up: the chase is over and the cat naps on top of the ring.
+  if (left <= 0) return <View pointerEvents="none" style={{ position: 'absolute', width: size, height: size }}>
+    <SleepingCat height={38} style={{ position: 'absolute', top: -30, alignSelf: 'center' }} />
+  </View>
+  // They join once there's room behind the arc's tip (about 15% of the time gone), fading in.
+  const opacity = Math.max(0, Math.min(1, (1 - left - 0.13) / 0.05))
+  if (!opacity) return null
   // Mouse just behind the shrinking tip (it leads the chase); the cat right on its tail.
-  return <View pointerEvents="none" style={{ position: 'absolute', width: size, height: size }}>
+  return <View pointerEvents="none" style={{ position: 'absolute', width: size, height: size, opacity }}>
     <View style={place(end + 14, 18, ratio.mouseRun)}><Runner who="mouse" height={18} delay={80} /></View>
     <View style={place(end + 36, 24, ratio.catRun)}><Runner who="cat" height={24} /></View>
   </View>
