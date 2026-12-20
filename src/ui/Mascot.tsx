@@ -61,13 +61,17 @@ export function ChaseBar({ value: raw }: { value: number }) {
   const [width, setWidth] = useState(0)
   const fill = useRef(new Animated.Value(value)).current
   useEffect(() => { Animated.spring(fill, { toValue: value, friction: 9, tension: 60, useNativeDriver: false }).start() }, [value, fill])
-  const cat = 26, sleep = 26
-  const catWidth = cat * ratio.catRun, sleepWidth = sleep * ratio.catSleep
-  // The running cat's back sits on the edge of the purple fill, so it looks like it's pulling the bar
-  // toward the sleeping cat waiting at the end. It stops just short of the sleeper.
-  const stop = Math.max(0, width - sleepWidth * 0.75 - catWidth)
+  const cat = 26, mouse = 20, sleep = 26
+  const catWidth = cat * ratio.catRun, mouseWidth = mouse * ratio.mouseRun, sleepWidth = sleep * ratio.catSleep
+  const gap = 4
+  // While ticking: the cat's back rides the edge of the purple fill (pulling the bar) and the rat
+  // runs just ahead of its nose. Both stay inside the card.
+  const stop = Math.max(0, width - mouseWidth - gap - catWidth)
   const reach = Math.max(0.001, Math.min(1, stop / Math.max(1, width)))
-  const pulled = fill.interpolate({ inputRange: [0, reach, Math.max(reach + 0.001, 1)], outputRange: [0, stop, stop], extrapolate: 'clamp' })
+  const top = Math.max(reach + 0.001, 1)
+  const catX = fill.interpolate({ inputRange: [0, reach, top], outputRange: [0, stop, stop], extrapolate: 'clamp' })
+  const mouseX = fill.interpolate({ inputRange: [0, reach, top], outputRange: [catWidth + gap, stop + catWidth + gap, stop + catWidth + gap], extrapolate: 'clamp' })
+  // Nothing ticked or everything ticked: the cat is asleep at the end of the bar.
   const running = value > 0 && value < 1
   const shown = useRef(new Animated.Value(running ? 1 : 0)).current
   useEffect(() => { Animated.timing(shown, { toValue: running ? 1 : 0, duration: 350, useNativeDriver: true }).start() }, [running, shown])
@@ -77,11 +81,14 @@ export function ChaseBar({ value: raw }: { value: number }) {
       <Animated.View style={{ height: 8, borderRadius: 4, backgroundColor: colors.primary,
         width: fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }) }} />
     </View>
-    <SleepingCat height={sleep} style={{ position: 'absolute', right: -sleepWidth * 0.25, bottom: 8 }} />
+    {!running && <SleepingCat height={sleep} style={{ position: 'absolute', right: -sleepWidth * 0.25, bottom: 8 }} />}
     {/* Fade (native driver) and position (follows the JS-driven fill) live on separate views:
         mixing them on one view makes React Native try to move the width animation to native. */}
     {width > 0 && running && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: shown }]}>
-      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: pulled }] }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: mouseX }] }]}>
+        <Runner who="mouse" height={mouse} delay={60} style={{ position: 'absolute', bottom: 8 }} />
+      </Animated.View>
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: catX }] }]}>
         <Runner who="cat" height={cat} style={{ position: 'absolute', bottom: 6 }} />
       </Animated.View>
     </Animated.View>}
