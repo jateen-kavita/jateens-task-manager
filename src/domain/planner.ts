@@ -18,6 +18,8 @@ export type Task = {
   description?: string
   /** Repeating schedule anchored on workAt; omitted for one-off tasks. */
   repeat?: Repeat
+  /** Busy time (a meeting, commute, socialising): holds its slot instead of being work to do. Omitted when false. */
+  busy?: true
 }
 /** `days` are weekdays (0 = Sunday … 6 = Saturday). */
 export type Repeat = { every: 'day' } | { every: 'week'; days: number[] }
@@ -102,12 +104,26 @@ export function readLocalDateTime(value: string) {
   const date = new Date(year, month - 1, day, hour, minute)
   return localDate(date.getTime()) + ' ' + localTime(date.getTime()) === value ? date.getTime() : null
 }
+/** Every stretch of busy time: busy tasks, plus any legacy blocks not converted yet. */
+export function busyTimes(plan: Plan): Block[] {
+  return [
+    ...plan.tasks.filter((task) => task.busy && task.workAt !== null && !task.doneAt)
+      .map((task) => ({ id: task.id, title: task.title, start: task.workAt!, end: task.workAt! + task.minutes * 60_000 })),
+    ...plan.blocks,
+  ]
+}
+/** A legacy busy block as a busy task (same id, so every device converts it to the same task). */
+export function blockToTask(block: Block): Task {
+  return { id: block.id, title: block.title, area: 'Personal', priority: 1, workAt: block.start, dueAt: null, doneAt: null,
+    minutes: Math.min(1440, Math.max(1, Math.round((block.end - block.start) / 60_000))), focusedSeconds: 0, steps: [], busy: true }
+}
 export const remainingMinutes = (task: Task) => Math.max(1, task.minutes - Math.floor(task.focusedSeconds / 60))
 export function recommendations(plan: Plan, now: number) {
-  const activeBlock = plan.blocks.filter((block) => block.start <= now && block.end > now).sort((a,b) => b.end-a.end)[0]
-  const nextBlock = plan.blocks.filter((block) => block.start > now).sort((a,b) => a.start-b.start)[0]
+  const busy = busyTimes(plan)
+  const activeBlock = busy.filter((block) => block.start <= now && block.end > now).sort((a,b) => b.end-a.end)[0]
+  const nextBlock = busy.filter((block) => block.start > now).sort((a,b) => a.start-b.start)[0]
   const minutes = activeBlock ? 0 : Math.min(plan.window, nextBlock ? Math.floor((nextBlock.start-now)/60_000) : plan.window)
-  const ranked = plan.tasks.filter((task) => task.doneAt === null && remainingMinutes(task) <= minutes)
+  const ranked = plan.tasks.filter((task) => !task.busy && task.doneAt === null && remainingMinutes(task) <= minutes)
     .sort((a,b) => {
       const due = (a.dueAt ?? Number.MAX_SAFE_INTEGER) - (b.dueAt ?? Number.MAX_SAFE_INTEGER)
       return due || b.priority-a.priority || Number(b.focusedSeconds>0)-Number(a.focusedSeconds>0)
@@ -145,7 +161,7 @@ export function nextOccurrence(repeat: Repeat, anchor: number, after: number) {
 }
 /** What the Now screen shows: the task happening now, what's next, what was missed and unscheduled tasks. */
 export function timeline(plan: Plan, now: number) {
-  const open = plan.tasks.filter((task) => !task.doneAt)
+  const open = plan.tasks.filter((task) => !task.doneAt && !task.busy)
   const ends = (task: Task) => task.workAt! + task.minutes * 60_000
   const scheduled = open.filter((task) => task.workAt !== null).sort((a, b) => a.workAt! - b.workAt!)
   const focused = plan.session ? open.find((task) => task.id === plan.session!.taskId) ?? null : null
@@ -153,7 +169,7 @@ export function timeline(plan: Plan, now: number) {
   return {
     current,
     focused: !!focused,
-    block: plan.blocks.find((block) => block.start <= now && now < block.end) ?? null,
+    block: busyTimes(plan).find((block) => block.start <= now && now < block.end) ?? null,
     upcoming: scheduled.filter((task) => task.workAt! > now && task !== current),
     missed: scheduled.filter((task) => ends(task) <= now && task !== current),
     anytime: open.filter((task) => task.workAt === null && task !== current),
