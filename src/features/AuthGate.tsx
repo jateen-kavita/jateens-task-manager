@@ -8,7 +8,7 @@ import { Field, PrimaryButton, Segmented, T } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
 import { PinSetup, useAppLock } from './LockGate'
 import { useStore } from './store'
-import { Mascots } from '../ui/Mascot'
+import { SassyCat } from '../ui/Mascot'
 
 type Mode = 'create' | 'sign-in'
 
@@ -67,7 +67,7 @@ function AuthScreen() {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
         <View style={{ alignItems: 'center', gap: 10 }}>
-          <Mascots mood="idle" size={110} />
+          <SassyCat size={104} />
           <T v="display" accessibilityRole="header">Daymark</T>
           <T v="body" color={colors.muted} style={{ textAlign: 'center' }}>
             {mode === 'create' ? 'Create your account to keep tasks and notes in sync.' : 'Welcome back. Sign in to your account.'}

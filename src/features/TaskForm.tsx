@@ -147,7 +147,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
 
     {isNew ? <Card style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <IconTile size={38} title={draft.title} />
+        <IconTile size={38} />
         <T v="overline" color={colors.primary} style={{ flex: 1 }}>Task summary</T>
         <View style={[neu(colors).inset, { borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 4 }]}>
           <T v="labelSm" color={colors.primary}>{parsed && (parsed.minutes || parsed.workAt || parsed.reminder !== null) ? 'Smart Parse ✓' : 'Smart Parse'}</T>
@@ -169,7 +169,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
       </View>}
     </Card> : <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-        <IconTile size={48} title={draft.title} />
+        <IconTile size={48} />
         <TextInput value={draft.title} onChangeText={(title) => update({ title })} multiline maxLength={160} accessibilityLabel="Task title"
           style={[type.headline, { color: draft.doneAt ? colors.faint : colors.ink, flex: 1, paddingTop: 0 }]} />
       </View>

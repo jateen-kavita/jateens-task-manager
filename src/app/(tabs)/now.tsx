@@ -78,7 +78,7 @@ export default function Now() {
           <PrimaryButton style={{ flex: 1 }} icon="play-arrow" label="Start early" onPress={() => start(next)} />
         </View>
       </Card>
-      : <Empty icon={hasTasks ? 'coffee-outline' : 'tray-arrow-down'} mascot={hasTasks ? 'sleep' : 'idle'}
+      : <Empty icon={hasTasks ? 'coffee-outline' : 'tray-arrow-down'} mascot={hasTasks ? 'sleep' : 'sassy'}
         title={hasTasks ? 'Nothing scheduled' : 'No tasks yet'}
         body={hasTasks ? 'You\'re free. Pick something from Anytime below, or plan a time for it.' : 'Add your first task and it will show up here when it\'s time.'}
         action={<PrimaryButton label="Add Task" icon="add" onPress={() => router.push('/task/new')} />} />}

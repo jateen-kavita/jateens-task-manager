@@ -1,6 +1,6 @@
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets'
 import { HStack, Image, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui'
-import { font, foregroundStyle, frame, lineLimit, monospacedDigit, padding, tint } from '@expo/ui/swift-ui/modifiers'
+import { aspectRatio, font, foregroundStyle, frame, lineLimit, monospacedDigit, padding, resizable, tint } from '@expo/ui/swift-ui/modifiers'
 
 export type FocusActivityProps = {
   title: string
@@ -15,6 +15,9 @@ export type FocusActivityProps = {
   steps: string
   /** 0…1 progress used while paused. */
   progress: number
+  /** file:// URIs of the mascot art in the shared app-group folder, or '' before they're copied. */
+  catImage: string
+  mouseImage: string
 }
 
 /**
@@ -34,9 +37,21 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     : <Text timerInterval={range} countsDown
       modifiers={[font({ size, weight: 'semibold', design: 'monospaced' }), foregroundStyle(ink), monospacedDigit()]} />
 
-  const track = props.paused
+  const bar = props.paused
     ? <ProgressView value={props.progress} modifiers={[tint(muted)]} />
     : <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(indigo)]} />
+  // The cat chases the mouse along the progress bar, as in the design.
+  const art = (uri: string, height: number, ratio: number) => uri
+    ? <Image uiImage={uri} modifiers={[resizable(), aspectRatio({ ratio, contentMode: 'fit' }), frame({ width: height * ratio, height })]} />
+    : null
+  const track = <HStack spacing={6}>
+    {art(props.catImage, 22, 360 / 196)}
+    {bar}
+    {art(props.mouseImage, 16, 300 / 149)}
+  </HStack>
+  const face = (size: number) => props.catImage
+    ? <Image uiImage={props.catImage} modifiers={[resizable(), aspectRatio({ ratio: 360 / 196, contentMode: 'fit' }), frame({ width: size * 1.6, height: size })]} />
+    : <Image systemName={props.paused ? 'pause.fill' : 'timer'} color={indigo} size={size} />
 
   return {
     banner: <VStack spacing={10} modifiers={[padding({ all: 16 })]}>
@@ -52,9 +67,9 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
       </HStack>
       {dimmed ? null : track}
     </VStack>,
-    compactLeading: <Image systemName={props.paused ? 'pause.fill' : 'timer'} color={indigo} size={15} />,
+    compactLeading: face(16),
     compactTrailing: <HStack modifiers={[frame({ width: 52 })]}>{timer(14)}</HStack>,
-    minimal: <Image systemName={props.paused ? 'pause.fill' : 'timer'} color={indigo} size={14} />,
+    minimal: face(14),
     expandedLeading: <HStack spacing={6} modifiers={[padding({ leading: 4 })]}>
       <Image systemName={props.paused ? 'pause.circle.fill' : 'timer'} color={indigo} size={22} />
       <Text modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle(indigo)]}>{props.paused ? 'Paused' : 'Focus'}</Text>

@@ -21,6 +21,35 @@ function load(): Factory | null {
   return factory
 }
 
+let art: { catImage: string; mouseImage: string } | undefined
+/**
+ * The Live Activity runs in the widget extension, which can only read the shared app-group folder.
+ * Copy the mascot images there once and hand their file URIs to the activity.
+ */
+async function mascotArt() {
+  if (art) return art
+  try {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const { Asset } = require('expo-asset') as typeof import('expo-asset')
+    const { File } = require('expo-file-system') as typeof import('expo-file-system')
+    const { widgetsDirectory } = require('expo-widgets') as typeof import('expo-widgets')
+    const copy = async (name: string, module: number) => {
+      const target = new File(widgetsDirectory, name)
+      if (!target.exists) {
+        const [asset] = await Asset.loadAsync(module)
+        new File(asset.localUri!).copy(target)
+      }
+      return target.uri
+    }
+    art = { catImage: await copy('cat-run.png', require('../../../assets/mascots/cat-run.png')),
+      mouseImage: await copy('mouse-run.png', require('../../../assets/mascots/mouse-run.png')) }
+    /* eslint-enable @typescript-eslint/no-require-imports */
+  } catch {
+    art = { catImage: '', mouseImage: '' }
+  }
+  return art
+}
+
 let queue: Promise<void> = Promise.resolve()
 let current: Instance | null = null
 let lastKey = ''
@@ -40,8 +69,9 @@ function propsFor(plan: Plan, now: number): FocusActivityProps | null {
     endsAt: session.deadline ?? now + left * 1000,
     paused: session.deadline === null,
     remainingLabel: pad(Math.floor(left / 60)) + ':' + pad(left % 60),
-    steps: task.steps.length ? done + '/' + task.steps.length + ' steps' : '',
+    steps: 'Cat closing in' + (task.steps.length ? ' · ' + done + '/' + task.steps.length + ' checklist' : ''),
     progress: session.plannedSeconds ? 1 - left / session.plannedSeconds : 0,
+    catImage: '', mouseImage: '',
   }
 }
 
@@ -61,8 +91,9 @@ export function syncFocusActivity(plan: Plan) {
       current = null
       return
     }
-    if (current) await current.update(props)
-    else current = live.start(props, 'daymark://focus')
+    const full = { ...props, ...await mascotArt() }
+    if (current) await current.update(full)
+    else current = live.start(full, 'daymark://focus')
   }).catch(() => { current = null; lastKey = '' })
   return queue
 }

@@ -8,6 +8,7 @@ import { TaskRow, openTask } from '../../features/TaskBits'
 import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
 import { Card, Chip, DayStrip, IconTile, Press, PrimaryButton, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
+import { SleepingCat } from '../../ui/Mascot'
 
 type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'block'; block: Block } | { at: number; kind: 'now' }
 
@@ -79,7 +80,7 @@ export default function PlanScreen() {
           <T v="mono" color={!past && isToday && !task.doneAt ? colors.primary : colors.muted} style={{ width: 70 }}>{clock(task.workAt!)}</T>
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <Card style={{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt ? 0.7 : 1 }}>
-              <IconTile size={40} title={task.title} />
+              <IconTile size={40} />
               <View style={{ flex: 1, gap: 6 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -109,7 +110,7 @@ export default function PlanScreen() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <T v="mono" color={colors.muted} style={{ width: 70 }}>11:00 PM</T>
         <View style={[neu(colors).inset, { flex: 1, borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
-          <MaterialCommunityIcons name="sleep" size={30} color={colors.primary} />
+          <SleepingCat height={44} />
           <View style={{ flex: 1 }}>
             <T v="titleSm">Free & Sleep <T v="labelSm" color={colors.primary}>zZ</T></T>
             <T v="bodySm" color={colors.muted}>Rest window · Snoring away</T>

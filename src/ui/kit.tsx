@@ -1,4 +1,4 @@
-import { useId, useState, type ComponentProps, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
   type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
@@ -12,9 +12,7 @@ import { dayStart } from '../domain/planner'
 import { dayName } from './format'
 import { areaIcon, areaTint, fonts, neu, radius, space, type, useColors } from './theme'
 import type { Area } from '../domain/planner'
-import { Mascots, type MascotMood } from './Mascot'
-import { taskIcon } from './taskIcon'
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
+import { SassyCat, SleepingCat } from './Mascot'
 
 export type IconName = ComponentProps<typeof MaterialIcons>['name']
 export type CommunityIconName = ComponentProps<typeof MaterialCommunityIcons>['name']
@@ -93,46 +91,11 @@ export function Chip({ label, icon, tone = 'inset', mono, onPress, selected }: {
   return onPress ? <Press onPress={onPress} haptic="select" selected={selected} label={label}>{body}</Press> : body
 }
 
-/** Mixes a #rrggbb colour toward white (amount > 0) or black (amount < 0). */
-function shade(hex: string, amount: number) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
-  if (!m) return hex
-  const n = parseInt(m[1], 16)
-  const target = amount > 0 ? 255 : 0
-  const mix = (c: number) => Math.round(c + (target - c) * Math.abs(amount))
-  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => mix(c).toString(16).padStart(2, '0')).join('')
-}
-
-/**
- * A glossy 3D icon tile: a gradient body sitting on a darker rim (its depth), a soft highlight
- * across the top and a white embossed glyph. Pass `title` to pick the icon and colour from a task's name.
- */
-export function IconTile({ area, icon, size = 44, tint, title }: { area?: Area; icon?: CommunityIconName; size?: number; tint?: string; title?: string }) {
+export function IconTile({ area, icon, size = 44, tint }: { area?: Area; icon?: CommunityIconName; size?: number; tint?: string }) {
   const colors = useColors()
-  const pick = icon ? null : taskIcon(title)
-  const color = tint ?? pick?.tint ?? (area ? areaTint[area] : colors.primary)
-  const name = icon ?? pick?.icon ?? (area ? areaIcon[area] : 'checkbox-marked-circle-outline')
-  const id = 'g' + useId().replace(/[^a-zA-Z0-9]/g, '')
-  const r = size * 0.3
-  const depth = Math.max(2, size * 0.07)
-  return <View style={[neu(colors).raised, { width: size, height: size, borderRadius: r, alignItems: 'center', justifyContent: 'center' }]}>
-    <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
-      <Defs>
-        <LinearGradient id={id + 'b'} x1="0" y1="0" x2="0.3" y2="1">
-          <Stop offset="0" stopColor={shade(color, 0.38)} />
-          <Stop offset="1" stopColor={shade(color, -0.12)} />
-        </LinearGradient>
-        <LinearGradient id={id + 'h'} x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.6" />
-          <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
-        </LinearGradient>
-      </Defs>
-      <Rect x={0} y={depth} width={size} height={size - depth} rx={r} fill={shade(color, -0.38)} />
-      <Rect x={0} y={0} width={size} height={size - depth} rx={r} fill={`url(#${id}b)`} />
-      <Rect x={size * 0.12} y={size * 0.05} width={size * 0.76} height={size * 0.38} rx={r * 0.75} fill={`url(#${id}h)`} />
-    </Svg>
-    <MaterialCommunityIcons name={name} size={size * 0.5} color="#FFFFFF" style={{ marginTop: -depth,
-      textShadowColor: 'rgba(0,0,0,0.28)', textShadowOffset: { width: 0, height: Math.max(1, size * 0.03) }, textShadowRadius: size * 0.05 }} />
+  const color = tint ?? (area ? areaTint[area] : colors.primary)
+  return <View style={[neu(colors).raised, { width: size, height: size, borderRadius: size * 0.3, alignItems: 'center', justifyContent: 'center' }]}>
+    <MaterialCommunityIcons name={icon ?? (area ? areaIcon[area] : 'checkbox-marked-circle-outline')} size={size * 0.5} color={color} />
   </View>
 }
 
@@ -279,10 +242,10 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
   </Modal>
 }
 
-export function Empty({ icon, title, body, action, mascot }: { icon: CommunityIconName; title: string; body: string; action?: ReactNode; mascot?: MascotMood }) {
+export function Empty({ icon, title, body, action, mascot }: { icon: CommunityIconName; title: string; body: string; action?: ReactNode; mascot?: 'sleep' | 'sassy' }) {
   const colors = useColors()
   return <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 28 }}>
-    {mascot ? <Mascots mood={mascot} size={96} /> : <IconTile icon={icon} size={64} />}
+    {mascot === 'sleep' ? <SleepingCat height={64} /> : mascot === 'sassy' ? <SassyCat size={96} /> : <IconTile icon={icon} size={64} />}
     <T v="title" style={{ textAlign: 'center' }}>{title}</T>
     <T v="bodySm" color={colors.muted} style={{ textAlign: 'center', maxWidth: 260 }}>{body}</T>
     {action}

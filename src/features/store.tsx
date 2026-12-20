@@ -13,7 +13,7 @@ import { PrimaryButton, setHaptics, T, tapFeedback } from '../ui/kit'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
 import { useAppLock } from './LockGate'
 import { useWorkspace } from './useWorkspace'
-import { Mascots } from '../ui/Mascot'
+import { ChaseAcross } from '../ui/Mascot'
 
 export type FocusResult = { taskId: string; title: string; seconds: number; minutes: number; done: number; total: number }
 type Change = (latest: Plan) => Plan
@@ -192,28 +192,6 @@ export function useStore() {
   return store
 }
 
-/** Mochi and Pip pop up and cheer for a moment whenever a task is marked done. */
-function Celebration() {
-  const insets = useSafeAreaInsets()
-  const show = useRef(new Animated.Value(0)).current
-  const [gone, setGone] = useState(false)
-  useEffect(() => {
-    const run = Animated.sequence([
-      Animated.spring(show, { toValue: 1, friction: 6, tension: 90, useNativeDriver: true }),
-      Animated.delay(1500),
-      Animated.timing(show, { toValue: 0, duration: 260, useNativeDriver: true }),
-    ])
-    run.start(({ finished }) => { if (finished) setGone(true) })
-    return () => run.stop()
-  }, [show])
-  if (gone) return null
-  return <Animated.View pointerEvents="none" style={[styles.cheer, { bottom: insets.bottom + 96, opacity: show,
-    transform: [{ translateY: show.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) },
-      { scale: show.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) }] }]}>
-    <Mascots mood="cheer" size={92} />
-  </Animated.View>
-}
-
 function Toast({ text, colors }: { text: string | null; colors: Palette }) {
   const insets = useSafeAreaInsets()
   const opacity = useRef(new Animated.Value(0)).current
@@ -238,12 +216,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           : <ActivityIndicator color={value.colors.primary} />}
       </View>}
     <Toast text={value.toastText} colors={value.colors} />
-    {value.cheers > 0 && <Celebration key={value.cheers} />}
+    {value.cheers > 0 && <ChaseAcross key={value.cheers} />}
   </ThemeContext.Provider>
 }
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  cheer: { position: 'absolute', alignSelf: 'center' },
   toast: { position: 'absolute', alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 999, maxWidth: '88%' },
 })

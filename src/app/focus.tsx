@@ -11,7 +11,7 @@ import { Card, Check, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar,
 import { neu, radius } from '../ui/theme'
 import { Odometer } from '../ui/Odometer'
 import { play } from '../platform/sounds'
-import { Mascots } from '../ui/Mascot'
+import { ChaseBar, RingChase } from '../ui/Mascot'
 
 const SIZE = 220
 const STROKE = 22
@@ -61,6 +61,7 @@ export default function Focus() {
           <Circle cx={SIZE / 2} cy={SIZE / 2} r={(SIZE - STROKE) / 2} stroke={colors.primary} strokeWidth={STROKE} fill="none"
             strokeLinecap="round" strokeDasharray={`${circumference} ${circumference}`} strokeDashoffset={circumference * (1 - fraction)} />
         </Svg>
+        <RingChase size={SIZE} stroke={STROKE} fraction={fraction} />
         <View style={{ position: 'absolute', alignItems: 'center', gap: 4 }}>
           <Inset style={{ borderRadius: radius.md, paddingHorizontal: 10, paddingVertical: 2 }}>
             <Odometer seconds={left} size={34} color={colors.ink} fade={colors.inset} />
@@ -68,7 +69,6 @@ export default function Focus() {
           <T v="labelSm" color={colors.primary}>{Math.round(fraction * 100)}% left</T>
         </View>
       </View>
-      <Mascots mood={finished ? 'cheer' : paused ? 'sleep' : 'focus'} size={72} style={{ marginBottom: 6 }} />
       {finished ? <View style={{ alignSelf: 'stretch', gap: 10 }}>
         <PrimaryButton label="Mark as done" icon="check" onPress={markDone} />
         <SecondaryButton label="Reschedule remaining work" icon="event-repeat" tone="primary" onPress={() => router.push('/replan')} />
@@ -83,7 +83,7 @@ export default function Focus() {
         <T v="titleSm">Checklist</T>
         <Chip label={p.summary!} tone="primary" />
       </View>
-      <ProgressBar value={p.percent} />
+      <ChaseBar value={p.percent} />
       {task.steps.map((step) => <Check key={step.id} checked={step.done} label={step.title} onPress={() => void toggleStep(task.id, step.id)} />)}
     </Card>}
 
