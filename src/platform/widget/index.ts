@@ -1,5 +1,5 @@
 import { Platform } from 'react-native'
-import { dayStart, repeatsBetween, timeline, type Plan, type Task } from '../../domain/planner'
+import { busyTimes, dayStart, repeatsBetween, timeline, type Plan, type Task } from '../../domain/planner'
 import { expoGo } from '../appLock'
 import type { NextUpProps } from './NextUpWidget'
 
@@ -60,7 +60,7 @@ export function syncNextUpWidget(plan: Plan) {
   for (const task of tasks) if (task.workAt !== null && !task.doneAt) {
     moments.add(task.workAt); moments.add(task.workAt + task.minutes * 60_000)
   }
-  for (const block of plan.blocks) { moments.add(block.start); moments.add(block.end) }
+  for (const block of busyTimes(projected)) { moments.add(block.start); moments.add(block.end) }
   const entries = [...moments].filter((at) => at >= now && at <= horizon).sort((a, b) => a - b).slice(0, 40)
     .map((at) => ({ date: new Date(at), props: entryAt(projected, at) }))
   const key = JSON.stringify(entries.map((entry) => [Math.round(entry.date.getTime() / 60_000), entry.props]))

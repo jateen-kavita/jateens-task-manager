@@ -29,7 +29,6 @@ function Navigator() {
       <Stack.Screen name="completed" options={{ animation: 'fade_from_bottom', gestureEnabled: false }} />
       <Stack.Screen name="replan" />
       <Stack.Screen name="note/[id]" />
-      <Stack.Screen name="block" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="notifications" />
     </Stack>
