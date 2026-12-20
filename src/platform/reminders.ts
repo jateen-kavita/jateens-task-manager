@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications'
-import { addDays, dayStart, minutesUntilLabel, reminderOffsets, type Plan } from '../domain/planner'
+import { addDays, dayStart, minutesUntilLabel, reminderOffsets, repeatsBetween, type Plan } from '../domain/planner'
 
 const prefix='daymark:'
 let queue: Promise<void> = Promise.resolve()
@@ -23,14 +23,18 @@ export function reconcileReminders(plan:Plan,scope:string) {
           wanted.set(scopedPrefix+task.id+':'+type+':'+at+':'+Number(plan.hideTitles!==false),{title,body,at,taskId:task.id})
         }
         // One alert per reminder: "Starts in 30 min", "Starts in 10 min", "Starting now".
-        if (task.workAt!==null) for (const offset of reminderOffsets(task)) {
-          add('work'+offset,task.workAt-offset*60_000,offset ? 'Starts in '+minutesUntilLabel(offset)+'.' : 'Starting now.')
+        // Repeating tasks also get their next week of occurrences, so reminders keep coming without opening the app.
+        if (task.workAt!==null) {
+          const starts=[task.workAt,...repeatsBetween(task,stamp,stamp+7*24*60*60_000)]
+          for (const start of starts) for (const offset of reminderOffsets(task)) {
+            add('work'+offset+'@'+start,start-offset*60_000,offset ? 'Starts in '+minutesUntilLabel(offset)+'.' : 'Starting now.')
+          }
         }
         if (plan.snoozes?.[task.id]) add('snooze',plan.snoozes[task.id])
       }
     }
     if (granted) for (const [key,entry] of agenda(plan,stamp)) wanted.set(scopedPrefix+key,entry)
-    const retained=new Map([...wanted].sort((a,b)=>a[1].at-b[1].at).slice(0,48))
+    const retained=new Map([...wanted].sort((a,b)=>a[1].at-b[1].at).slice(0,60))
     const scheduled=await Notifications.getAllScheduledNotificationsAsync()
     for (const notification of scheduled) {
       if (!notification.identifier.startsWith(prefix)) continue

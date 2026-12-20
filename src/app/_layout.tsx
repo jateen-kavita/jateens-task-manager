@@ -8,8 +8,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { LockGate } from '../features/LockGate'
 import { AuthGate } from '../features/AuthGate'
 import { StoreProvider, useStore } from '../features/store'
+import { registerBackgroundRefresh } from '../platform/background'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
+void registerBackgroundRefresh()
 
 function Navigator() {
   const { colors } = useStore()

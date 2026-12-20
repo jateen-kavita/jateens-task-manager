@@ -15,7 +15,7 @@ export function TaskRow({ task, now, onStart, meta, last }: { task: Task; now: n
   return <Press onPress={() => openTask(task)} label={task.title} haptic="select">
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12,
       borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.line }}>
-      <IconTile />
+      <IconTile title={task.title} />
       <View style={{ flex: 1, gap: 2 }}>
         <T v="titleSm" numberOfLines={2} color={task.doneAt ? colors.faint : colors.ink}
           style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>

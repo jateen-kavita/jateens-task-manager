@@ -11,6 +11,7 @@ import { Card, Check, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar,
 import { neu, radius } from '../ui/theme'
 import { Odometer } from '../ui/Odometer'
 import { play } from '../platform/sounds'
+import { Mascots } from '../ui/Mascot'
 
 const SIZE = 220
 const STROKE = 22
@@ -67,6 +68,7 @@ export default function Focus() {
           <T v="labelSm" color={colors.primary}>{Math.round(fraction * 100)}% left</T>
         </View>
       </View>
+      <Mascots mood={finished ? 'cheer' : paused ? 'sleep' : 'focus'} size={72} style={{ marginBottom: 6 }} />
       {finished ? <View style={{ alignSelf: 'stretch', gap: 10 }}>
         <PrimaryButton label="Mark as done" icon="check" onPress={markDone} />
         <SecondaryButton label="Reschedule remaining work" icon="event-repeat" tone="primary" onPress={() => router.push('/replan')} />

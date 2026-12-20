@@ -60,7 +60,7 @@ export default function Replan() {
 
     <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <IconTile size={48} />
+        <IconTile size={48} title={task.title} />
         <View style={{ flex: 1 }}>
           <T v="overline" color={colors.primary}>{minutesLabel(left)} left</T>
           <T v="title">{task.title}</T>

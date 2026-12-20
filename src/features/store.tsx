@@ -6,12 +6,14 @@ import { localScope } from '../data/local'
 import { completeTask, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, type Block, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity } from '../platform/liveActivity'
+import { syncNextUpWidget } from '../platform/widget'
 import { discard } from './attachments'
 import { play, preloadSounds, setSounds, type SoundName } from '../platform/sounds'
 import { PrimaryButton, setHaptics, T, tapFeedback } from '../ui/kit'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
 import { useAppLock } from './LockGate'
 import { useWorkspace } from './useWorkspace'
+import { Mascots } from '../ui/Mascot'
 
 export type FocusResult = { taskId: string; title: string; seconds: number; minutes: number; done: number; total: number }
 type Change = (latest: Plan) => Plan
@@ -24,6 +26,7 @@ function useStoreValue() {
   const colors: Palette = plan?.theme === 'dark' || (plan?.theme !== 'light' && system === 'dark') ? dark : light
   const [now, setNow] = useState(Date.now)
   const [toastText, setToastText] = useState<string | null>(null)
+  const [cheers, setCheers] = useState(0)
   const [result, setResult] = useState<FocusResult | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const protectedView = useAppLock()?.protectedView ?? false
@@ -58,6 +61,7 @@ function useStoreValue() {
 
   // The Dynamic Island / Lock Screen Live Activity mirrors the focus session (installed app only).
   useEffect(() => { if (plan) void syncFocusActivity(plan) }, [plan])
+  useEffect(() => { if (plan) syncNextUpWidget(plan) }, [plan])
 
   // Local notifications follow the plan.
   useEffect(() => { if (plan) void reconcileReminders(plan, scope).catch(() => undefined) }, [plan, scope])
@@ -76,6 +80,7 @@ function useStoreValue() {
   }, done ? 'done' : 'pause').then((ok) => {
     if (ok) {
       tapFeedback(done ? 'success' : 'light')
+      if (done) setCheers((count) => count + 1)
       toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done')
     }
     return ok
@@ -173,7 +178,7 @@ function useStoreValue() {
   const displayName = plan?.name?.trim() || (cloud.view?.session?.username
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
-  return { cloud, plan, scope, colors, now, setNow, toast, toastText, run, result, setResult, displayName,
+  return { cloud, plan, scope, colors, now, setNow, toast, toastText, cheers, run, result, setResult, displayName,
     setDone, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask,
     saveNote, deleteNote, saveBlock, deleteBlock }
 }
@@ -185,6 +190,28 @@ export function useStore() {
   const store = useContext(StoreContext)
   if (!store) throw new Error('useStore must be used inside StoreProvider')
   return store
+}
+
+/** Mochi and Pip pop up and cheer for a moment whenever a task is marked done. */
+function Celebration() {
+  const insets = useSafeAreaInsets()
+  const show = useRef(new Animated.Value(0)).current
+  const [gone, setGone] = useState(false)
+  useEffect(() => {
+    const run = Animated.sequence([
+      Animated.spring(show, { toValue: 1, friction: 6, tension: 90, useNativeDriver: true }),
+      Animated.delay(1500),
+      Animated.timing(show, { toValue: 0, duration: 260, useNativeDriver: true }),
+    ])
+    run.start(({ finished }) => { if (finished) setGone(true) })
+    return () => run.stop()
+  }, [show])
+  if (gone) return null
+  return <Animated.View pointerEvents="none" style={[styles.cheer, { bottom: insets.bottom + 96, opacity: show,
+    transform: [{ translateY: show.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) },
+      { scale: show.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) }] }]}>
+    <Mascots mood="cheer" size={92} />
+  </Animated.View>
 }
 
 function Toast({ text, colors }: { text: string | null; colors: Palette }) {
@@ -211,10 +238,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           : <ActivityIndicator color={value.colors.primary} />}
       </View>}
     <Toast text={value.toastText} colors={value.colors} />
+    {value.cheers > 0 && <Celebration key={value.cheers} />}
   </ThemeContext.Provider>
 }
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  cheer: { position: 'absolute', alignSelf: 'center' },
   toast: { position: 'absolute', alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 999, maxWidth: '88%' },
 })

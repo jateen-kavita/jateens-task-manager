@@ -30,7 +30,20 @@
         "expo-widgets",
         {
           "bundleIdentifier": "com.jateenpatil.daymark.ExpoWidgetsTarget",
-          "groupIdentifier": "group.com.jateenpatil.daymark"
+          "groupIdentifier": "group.com.jateenpatil.daymark",
+          "widgets": [
+            {
+              "name": "NextUp",
+              "displayName": "Next Up",
+              "description": "What's happening now, or what's next.",
+              "supportedFamilies": [
+                "systemSmall",
+                "systemMedium",
+                "accessoryRectangular",
+                "accessoryInline"
+              ]
+            }
+          ]
         }
       ],
       [
@@ -61,7 +74,8 @@
             "backgroundColor": "#1B1E28"
           }
         }
-      ]
+      ],
+      "expo-background-task"
     ],
     "icon": "./assets/images/icon.png"
   }

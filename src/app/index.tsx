@@ -42,7 +42,7 @@ export default function Welcome() {
     <Card style={{ paddingVertical: 4 }}>
       {ready.map((task) => <Press key={task.id} haptic="select" label={task.title} onPress={() => router.push({ pathname: '/task/[id]', params: { id: task.id } })}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line }}>
-          <IconTile />
+          <IconTile title={task.title} />
           <View style={{ flex: 1 }}>
             <T v="titleSm" numberOfLines={1}>{task.title}</T>
             <T v="bodySm" color={colors.muted} numberOfLines={1}>{[minutesLabel(remainingMinutes(task)),
