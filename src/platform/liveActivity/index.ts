@@ -1,6 +1,7 @@
 import { Platform } from 'react-native'
 import { remainingSeconds, type Plan } from '../../domain/planner'
 import { expoGo } from '../appLock'
+import { clock } from '../../ui/format'
 import type { FocusActivityProps } from './FocusActivity'
 
 type Instance = { update: (props: FocusActivityProps) => Promise<void>; end: (policy?: 'default' | 'immediate') => Promise<void> }
@@ -21,35 +22,6 @@ function load(): Factory | null {
   return factory
 }
 
-let art: { catImage: string; mouseImage: string } | undefined
-/**
- * The Live Activity runs in the widget extension, which can only read the shared app-group folder.
- * Copy the mascot images there once and hand their file URIs to the activity.
- */
-async function mascotArt() {
-  if (art) return art
-  try {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const { Asset } = require('expo-asset') as typeof import('expo-asset')
-    const { File } = require('expo-file-system') as typeof import('expo-file-system')
-    const { widgetsDirectory } = require('expo-widgets') as typeof import('expo-widgets')
-    const copy = async (name: string, module: number) => {
-      const target = new File(widgetsDirectory, name)
-      if (!target.exists) {
-        const [asset] = await Asset.loadAsync(module)
-        new File(asset.localUri!).copy(target)
-      }
-      return target.uri
-    }
-    art = { catImage: await copy('cat-run.png', require('../../../assets/mascots/cat-run.png')),
-      mouseImage: await copy('mouse-run.png', require('../../../assets/mascots/mouse-run.png')) }
-    /* eslint-enable @typescript-eslint/no-require-imports */
-  } catch {
-    art = { catImage: '', mouseImage: '' }
-  }
-  return art
-}
-
 let queue: Promise<void> = Promise.resolve()
 let current: Instance | null = null
 let lastKey = ''
@@ -63,15 +35,17 @@ function propsFor(plan: Plan, now: number): FocusActivityProps | null {
   const left = remainingSeconds(session, now)
   const done = task.steps.filter((step) => step.done).length
   const hide = plan.hideTitles !== false
+  const paused = session.deadline === null
+  const endsAt = session.deadline ?? now + left * 1000
   return {
     title: hide ? 'Focus session' : task.title,
-    startedAt: session.deadline === null ? now : session.deadline - session.plannedSeconds * 1000,
-    endsAt: session.deadline ?? now + left * 1000,
-    paused: session.deadline === null,
+    startedAt: paused ? now : session.deadline! - session.plannedSeconds * 1000,
+    endsAt,
+    paused,
     remainingLabel: pad(Math.floor(left / 60)) + ':' + pad(left % 60),
-    steps: 'Cat closing in' + (task.steps.length ? ' · ' + done + '/' + task.steps.length + ' checklist' : ''),
-    progress: session.plannedSeconds ? 1 - left / session.plannedSeconds : 0,
-    catImage: '', mouseImage: '',
+    endsLabel: paused ? 'paused' : 'ends ' + clock(endsAt),
+    stepsDone: done,
+    stepsTotal: task.steps.length,
   }
 }
 
@@ -81,7 +55,7 @@ export function syncFocusActivity(plan: Plan) {
   if (!live) return Promise.resolve()
   const props = propsFor(plan, Date.now())
   // Paused labels change every second; only the state that matters is compared.
-  const key = props ? JSON.stringify({ ...props, remainingLabel: props.paused ? props.remainingLabel : '', startedAt: props.paused ? 0 : props.startedAt, progress: 0 }) : ''
+  const key = props ? JSON.stringify({ ...props, remainingLabel: props.paused ? props.remainingLabel : '', startedAt: props.paused ? 0 : props.startedAt, endsAt: props.paused ? 0 : props.endsAt }) : ''
   if (key === lastKey) return queue
   lastKey = key
   queue = queue.then(async () => {
@@ -91,9 +65,8 @@ export function syncFocusActivity(plan: Plan) {
       current = null
       return
     }
-    const full = { ...props, ...await mascotArt() }
-    if (current) await current.update(full)
-    else current = live.start(full, 'daymark://focus')
+    if (current) await current.update(props)
+    else current = live.start(props, 'daymark://focus')
   }).catch(() => { current = null; lastKey = '' })
   return queue
 }

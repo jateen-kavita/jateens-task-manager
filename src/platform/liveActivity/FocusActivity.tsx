@@ -1,97 +1,132 @@
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets'
-import { Button, HStack, Image, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui'
-import { aspectRatio, buttonBorderShape, buttonStyle, controlSize, font, foregroundStyle, frame, lineLimit, monospacedDigit, padding, resizable, tint } from '@expo/ui/swift-ui/modifiers'
+import { Button, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack, ZStack } from '@expo/ui/swift-ui'
+import {
+  background, buttonStyle, clipShape, contentTransition, font, foregroundStyle, frame, labelsHidden, lineLimit, monospacedDigit,
+  offset, padding, resizable, shapes, tint,
+} from '@expo/ui/swift-ui/modifiers'
 
 export type FocusActivityProps = {
   title: string
-  /** Epoch ms when the session started (for the progress track). */
+  /** Epoch ms when the session started (for the time bar when there is no checklist). */
   startedAt: number
   /** Epoch ms when the countdown reaches zero; ignored while paused. */
   endsAt: number
   paused: boolean
   /** "12:30" shown while paused, when the system timer is frozen. */
   remainingLabel: string
-  /** "1/3 steps" or "" */
-  steps: string
-  /** 0…1 progress used while paused. */
-  progress: number
-  /** file:// URIs of the mascot art in the shared app-group folder, or '' before they're copied. */
-  catImage: string
-  mouseImage: string
+  /** "ends 2:51 PM", or "paused". It never goes stale, unlike a percentage. */
+  endsLabel: string
+  /** Checklist steps done and in total; the cat runs along the checklist bar. */
+  stepsDone: number
+  stepsTotal: number
 }
 
 /**
- * Dynamic Island and Lock Screen layout for a running focus session. The countdown and progress
- * use SwiftUI's own timers, so they keep ticking while Daymark is in the background.
+ * Dynamic Island and Lock Screen layout for a running focus session (the Stitch "Focus Running" card).
+ * The countdown uses SwiftUI's own timer, so it keeps ticking while Daymark is in the background. The
+ * logo and mascots ship inside the widget extension (environment.resourcesURL), not the app group.
  */
 const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvironment) => {
   'widget'
-  const indigo = '#8982F9'
+  const primary = '#8982F9'
   const ink = '#F4F3EE'
-  const muted = '#A8ACB8'
+  const variant = '#A8ACB8'
+  const track = '#161922'
+  const btnDark = '#1B1E28'
+  const res = (environment as { resourcesURL?: string }).resourcesURL ?? ''
   const range = { lower: new Date(props.startedAt), upper: new Date(props.endsAt) }
   const dimmed = environment.isLuminanceReduced
+  const total = props.stepsTotal
+  const pct = total ? Math.round(props.stepsDone / total * 100) : 0
 
-  const timer = (size: number) => props.paused
-    ? <Text modifiers={[font({ size, weight: 'semibold', design: 'monospaced' }), foregroundStyle(muted), monospacedDigit()]}>{props.remainingLabel}</Text>
-    : <Text timerInterval={range} countsDown
-      modifiers={[font({ size, weight: 'semibold', design: 'monospaced' }), foregroundStyle(ink), monospacedDigit()]} />
+  // Odometer-style countdown: digits roll as they change.
+  const timer = (size: number, color: string) => {
+    const mods = [font({ size, weight: 'bold', design: 'monospaced' }), foregroundStyle(props.paused ? variant : color), monospacedDigit(),
+      contentTransition('numericText', { countsDown: true })]
+    return props.paused ? <Text modifiers={mods}>{props.remainingLabel}</Text> : <Text timerInterval={range} countsDown modifiers={mods} />
+  }
+  const timerWindow = (size: number) => <HStack modifiers={[padding({ horizontal: 6, vertical: 2 }),
+    background(track, shapes.roundedRectangle({ cornerRadius: 8 }))]}>{timer(size, ink)}</HStack>
 
-  const bar = props.paused
-    ? <ProgressView value={props.progress} modifiers={[tint(muted)]} />
-    : <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(indigo)]} />
-  // The cat chases the mouse along the progress bar, as in the design.
-  const art = (uri: string, height: number, ratio: number) => uri
-    ? <Image uiImage={uri} modifiers={[resizable(), aspectRatio({ ratio, contentMode: 'fit' }), frame({ width: height * ratio, height })]} />
+  const logo = (size: number) => res
+    ? <Image uiImage={res + 'daymark-logo.png'} modifiers={[resizable(), frame({ width: size, height: size }), clipShape('roundedRectangle', size * 0.25)]} />
+    : <Image systemName="timer" color={primary} size={size * 0.7} />
+  // A picture drawn centred on a zero-width slot, so it sits exactly on a point of the bar.
+  const marker = (name: string, width: number, height: number, dx: number) => res
+    ? <HStack modifiers={[frame({ width: 0, height: 30 }), offset({ x: dx, y: -3 })]}>
+      <Image uiImage={res + name} modifiers={[resizable(), frame({ width, height })]} />
+    </HStack>
     : null
-  const track = <HStack spacing={6}>
-    {art(props.catImage, 22, 360 / 196)}
-    {bar}
-    {art(props.mouseImage, 16, 300 / 149)}
+
+  // The chase: the checklist bar fills in twentieths; the cat runs at the edge, the rat just ahead.
+  // Equal-width pieces stand in for a measured width, which a Live Activity cannot read.
+  const pieces = 20
+  const filled = Math.round(props.stepsDone / Math.max(1, total) * pieces)
+  const piece = (fill: string, key: string) => <Rectangle key={key} modifiers={[foregroundStyle(fill), frame({ maxWidth: 100000 })]} />
+  const gap = (key: string) => <Spacer key={key} minLength={0} />
+  const chase = total
+    ? <ZStack modifiers={[frame({ height: 30 })]}>
+      <HStack spacing={0} modifiers={[frame({ height: 10 }), clipShape('capsule'), background(track, shapes.capsule())]}>
+        {Array.from({ length: pieces }, (_, i) => piece(i < filled ? primary : track, 'p' + i))}
+      </HStack>
+      <HStack spacing={0}>
+        {Array.from({ length: filled }, (_, i) => gap('a' + i))}
+        {marker('cat-run.png', 46, 26, 0)}
+        {filled < pieces ? marker('mouse-run.png', 32, 18, 52) : null}
+        {Array.from({ length: pieces - filled }, (_, i) => gap('b' + i))}
+      </HStack>
+    </ZStack>
+    : <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(primary), labelsHidden()]} />
+
+  const pill = (target: 'pause' | 'done', label: string, symbol: string, dark: boolean, height: number) =>
+    <Button target={target} modifiers={[buttonStyle('plain')]}>
+      <HStack spacing={6} modifiers={[frame({ maxWidth: 100000, minHeight: height }),
+        background(dark ? btnDark : { type: 'linearGradient', colors: ['#6860D6', '#4E46B8'], startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 } },
+          shapes.capsule())]}>
+        <Image systemName={symbol as 'pause'} color={dark ? ink : '#FFFFFF'} size={14} />
+        <Text modifiers={[font({ size: 16, weight: 'semibold' }), foregroundStyle(dark ? ink : '#FFFFFF')]}>{label}</Text>
+      </HStack>
+    </Button>
+  const controls = (height: number) => <HStack spacing={12}>
+    {pill('pause', props.paused ? 'Resume' : 'Pause', props.paused ? 'play.fill' : 'pause', true, height)}
+    {pill('done', 'Mark done', 'checkmark', false, height)}
   </HStack>
-  // Pause / Mark done, as in the design. A tap runs in the app (LiveActivityIntent) and arrives as a
-  // user-interaction event with this target; the store handles it.
-  const controls = <HStack spacing={10}>
-    <Button target="pause" label={props.paused ? 'Resume' : 'Pause'} systemImage={props.paused ? 'play.fill' : 'pause.fill'}
-      modifiers={[buttonStyle('bordered'), buttonBorderShape('capsule'), controlSize('large'), tint(ink)]} />
-    <Button target="done" label="Mark done" systemImage="checkmark"
-      modifiers={[buttonStyle('borderedProminent'), buttonBorderShape('capsule'), controlSize('large'), tint(indigo)]} />
+
+  const heading = <HStack spacing={6}>
+    <Image systemName="circle.fill" color={props.paused ? variant : primary} size={7} />
+    <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(props.paused ? variant : primary)]}>{props.paused ? 'FOCUS PAUSED' : 'FOCUS RUNNING'}</Text>
   </HStack>
-  const face = (size: number) => props.catImage
-    ? <Image uiImage={props.catImage} modifiers={[resizable(), aspectRatio({ ratio: 360 / 196, contentMode: 'fit' }), frame({ width: size * 1.6, height: size })]} />
-    : <Image systemName={props.paused ? 'pause.fill' : 'timer'} color={indigo} size={size} />
+  const titleText = (size: number) => <Text modifiers={[font({ size, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>{props.title}</Text>
+  const ends = <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(primary)]}>{props.endsLabel}</Text>
 
   return {
-    banner: <VStack spacing={10} modifiers={[padding({ all: 16 })]}>
+    banner: <VStack spacing={12} modifiers={[padding({ all: 18 })]}>
       <HStack spacing={12}>
-        <Image systemName={props.paused ? 'pause.circle.fill' : 'timer'} color={indigo} size={28} />
-        <VStack alignment="leading" spacing={2}>
-          <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(indigo)]}>{props.paused ? 'FOCUS PAUSED' : 'FOCUS'}</Text>
-          <Text modifiers={[font({ size: 16, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>{props.title}</Text>
-          {props.steps ? <Text modifiers={[font({ size: 12 }), foregroundStyle(muted)]}>{props.steps}</Text> : null}
-        </VStack>
-        <Spacer />
-        {timer(30)}
+        {logo(44)}
+        <VStack alignment="leading" spacing={3}>{heading}{titleText(16)}</VStack>
+        <Spacer minLength={6} />
+        <VStack alignment="trailing" spacing={2}>{timerWindow(26)}{ends}</VStack>
       </HStack>
-      {dimmed ? null : track}
-      {dimmed ? null : controls}
+      {dimmed ? null : <HStack>
+        <Text modifiers={[font({ size: 13 }), foregroundStyle(variant)]}>{total ? 'Cat closing in · ' + props.stepsDone + '/' + total + ' checklist' : 'Cat closing in'}</Text>
+        <Spacer />
+        {total ? <Text modifiers={[font({ size: 12, weight: 'bold', design: 'monospaced' }), foregroundStyle(ink)]}>{pct + '%'}</Text> : null}
+      </HStack>}
+      {dimmed ? null : chase}
+      {dimmed ? null : controls(44)}
     </VStack>,
-    compactLeading: face(16),
-    compactTrailing: <HStack modifiers={[frame({ width: 52 })]}>{timer(14)}</HStack>,
-    minimal: face(14),
-    expandedLeading: <HStack spacing={6} modifiers={[padding({ leading: 4 })]}>
-      <Image systemName={props.paused ? 'pause.circle.fill' : 'timer'} color={indigo} size={22} />
-      <Text modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle(indigo)]}>{props.paused ? 'Paused' : 'Focus'}</Text>
-    </HStack>,
-    expandedTrailing: <HStack modifiers={[padding({ trailing: 4 })]}>{timer(24)}</HStack>,
-    expandedBottom: <VStack alignment="leading" spacing={8} modifiers={[padding({ horizontal: 8, bottom: 6 })]}>
-      <HStack>
-        <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>{props.title}</Text>
-        <Spacer />
-        {props.steps ? <Text modifiers={[font({ size: 12 }), foregroundStyle(muted)]}>{props.steps}</Text> : null}
+    compactLeading: logo(22),
+    compactTrailing: <HStack modifiers={[frame({ width: 56 })]}>{timer(14, primary)}</HStack>,
+    minimal: timer(10, primary),
+    expandedLeading: <HStack modifiers={[padding({ leading: 6, top: 4 })]}>{logo(44)}</HStack>,
+    expandedCenter: <VStack alignment="leading" spacing={3} modifiers={[padding({ top: 4 })]}>{heading}{titleText(15)}</VStack>,
+    expandedTrailing: <VStack alignment="trailing" spacing={2} modifiers={[padding({ trailing: 6, top: 4 })]}>{timerWindow(22)}{ends}</VStack>,
+    expandedBottom: <VStack spacing={8} modifiers={[padding({ horizontal: 6, bottom: 4 })]}>
+      <HStack spacing={8}>
+        {chase}
+        {total ? <Text modifiers={[font({ size: 12, weight: 'bold', design: 'monospaced' }), foregroundStyle(variant)]}>{props.stepsDone + '/' + total}</Text> : null}
       </HStack>
-      {track}
-      {controls}
+      {controls(38)}
     </VStack>,
   }
 }

@@ -28,6 +28,8 @@ test -d "$app/PlugIns/ExpoWidgetsTarget.appex"
 registry="$(find "$app/PlugIns/ExpoWidgetsTarget.appex" -name ExpoWidgetsLayoutRegistry.json -print -quit)"
 test -n "$registry"
 node -e 'const r=require(process.argv[1]); if (!r.liveActivities?.FocusActivity || !r.widgets?.NextUp) process.exit(1)' "$registry"
+# Logo and mascots the Live Activity draws ship next to the registry.
+for image in daymark-logo.png cat-run.png mouse-run.png; do test -s "$(dirname "$registry")/$image"; done
 ditto "$app" artifacts/Payload/Daymark.app
 (
   cd artifacts
