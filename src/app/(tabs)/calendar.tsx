@@ -10,8 +10,7 @@ import { Card, DayStrip, IconTile, Press, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
 
-type Cell = { key: string; label: string; tone: 'task' | 'done'; onPress: () => void }
-type Span = { key: string; title: string; range: string; day: number; from: number; to: number; onPress: () => void }
+type Span = { key: string; title: string; tone: 'task' | 'done' | 'block'; range: string; day: number; from: number; to: number; onPress: () => void }
 /** Height of one hour row; busy blocks stretch across as many rows as they last. */
 const ROW = 50
 const HOUR = 3_600_000
@@ -29,42 +28,59 @@ export default function Calendar() {
   const today = dayStart(now)
   const [start, setStart] = useState(today)
   const days = [0, 1, 2].map((i) => addDays(start, i))
-  const cells = new Map<string, Cell[]>()
-  const put = (at: number, cell: Cell) => {
-    const day = dayStart(at)
-    if (!days.includes(day)) return
-    const key = day + ':' + new Date(at).getHours()
-    cells.set(key, [...(cells.get(key) ?? []), cell])
+  // Everything on the calendar is a span from its start to its end, cut at midnight.
+  const spans: Span[] = []
+  const add = (item: Omit<Span, 'day' | 'from' | 'to' | 'range'>, start: number, end: number) => {
+    for (const day of days) {
+      const from = Math.max(start, day), to = Math.min(end, addDays(day, 1))
+      if (to > from || (start === end && dayStart(start) === day)) {
+        spans.push({ ...item, key: item.key + day, range: rangeLabel(start, end), day, from, to: Math.max(to, from + 1) })
+      }
+    }
   }
   for (const task of plan.tasks) {
-    if (task.workAt !== null) put(task.workAt, { key: 'w' + task.id, label: task.title, tone: task.doneAt ? 'done' : 'task', onPress: () => openTask(task) })
+    const length = Math.max(task.minutes, 1) * 60_000
+    const tone = task.busy ? 'block' : 'task'
+    if (task.workAt !== null) add({ key: 'w' + task.id, title: task.title, tone: task.doneAt ? 'done' : tone, onPress: () => openTask(task) },
+      task.workAt, task.workAt + length)
     for (const at of repeatsBetween(task, days[0], addDays(days[2], 1))) {
-      put(at, { key: 'r' + task.id + at, label: task.title, tone: 'task', onPress: () => openTask(task) })
+      add({ key: 'r' + task.id + at, title: task.title, tone, onPress: () => openTask(task) }, at, at + length)
     }
   }
-  // Busy blocks are drawn once per day they touch, from their start to their end.
-  const spans: Span[] = []
-  for (const block of plan.blocks) {
-    for (const day of days) {
-      const from = Math.max(block.start, day), to = Math.min(block.end, addDays(day, 1))
-      if (to <= from) continue
-      spans.push({ key: 'b' + block.id + day, title: block.title, range: rangeLabel(block.start, block.end), day, from, to,
-        onPress: () => router.push({ pathname: '/block', params: { id: block.id } }) })
-    }
-  }
-  const used = [...cells.keys()].map((key) => Number(key.split(':')[1]))
+  // Short items still get one full row, so they stay readable.
+  const shownEnd = (span: Span) => Math.max(span.to, span.from + HOUR)
+  const used: number[] = []
   for (const span of spans) {
-    for (let at = span.from; at < span.to; at += HOUR) used.push(new Date(at).getHours())
-    used.push(new Date(span.to - 1).getHours())
+    const end = Math.min(shownEnd(span), addDays(span.day, 1))
+    for (let at = span.from; at < end; at += HOUR) used.push(new Date(at).getHours())
+    used.push(new Date(end - 1).getHours())
+  }
+  // Overlapping items sit side by side: each takes a lane within its group.
+  const lanes = new Map<string, { lane: number; of: number }>()
+  for (const day of days) {
+    const list = spans.filter((span) => span.day === day).sort((x, z) => x.from - z.from || z.to - x.to)
+    let group: Span[] = [], ends: number[] = [], groupEnd = 0
+    const close = () => { for (const span of group) lanes.set(span.key, { lane: lanes.get(span.key)!.lane, of: ends.length }); group = []; ends = [] }
+    for (const span of list) {
+      if (span.from >= groupEnd) close()
+      let lane = ends.findIndex((end) => end <= span.from)
+      if (lane < 0) { lane = ends.length; ends.push(0) }
+      ends[lane] = shownEnd(span)
+      lanes.set(span.key, { lane, of: 1 })
+      group.push(span)
+      groupEnd = Math.max(groupEnd, shownEnd(span))
+    }
+    close()
   }
   const nowHour = new Date(now).getHours()
   const showNow = days.includes(today)
   // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
   const dayHours = Array.from({ length: 18 }, (_, i) => i + 6)
   const hours = [...new Set([...dayHours, ...used, ...(showNow ? [nowHour] : [])])].sort((a, b) => a - b)
-  const toneStyle = (tone: Cell['tone']) => ({
-    task: [{ backgroundColor: colors.primarySoft, borderRadius: radius.md }, colors.onPrimarySoft],
-    done: [{ backgroundColor: colors.successSoft, borderRadius: radius.md }, colors.onSuccessSoft],
+  const toneStyle = (tone: Span['tone']) => ({
+    task: [{ backgroundColor: colors.primarySoft, borderRadius: radius.md }, colors.onPrimarySoft, colors.onPrimarySoft],
+    done: [{ backgroundColor: colors.successSoft, borderRadius: radius.md }, colors.onSuccessSoft, colors.onSuccessSoft],
+    block: [{ ...neu(colors).inset, backgroundColor: colors.high, borderRadius: radius.md }, colors.ink, colors.muted],
   } as const)[tone]
   /** Vertical position of a moment inside its day column. */
   const y = (at: number) => {
@@ -81,10 +97,10 @@ export default function Calendar() {
         <T v="mono" color={colors.muted}>{monthLabel(start)}</T>
         <T v="display">Calendar</T>
       </View>
-      <Press label="Add busy block" onPress={() => router.push({ pathname: '/block', params: { day: String(start) } })}
+      <Press label="Add task or busy time" onPress={() => router.push({ pathname: '/task/new', params: { day: String(start) } })}
         style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 14, minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 4 }]}>
         <MaterialIcons name="add" size={18} color={colors.primary} />
-        <T v="label" color={colors.primary}>Block</T>
+        <T v="label" color={colors.primary}>Add</T>
       </Press>
       <Press label="Settings" onPress={() => router.push('/settings')} style={[neu(colors).raised, { borderRadius: radius.full, padding: 9 }]}>
         <MaterialIcons name="settings" size={18} color={colors.muted} />
@@ -109,54 +125,31 @@ export default function Calendar() {
         </View>
         {days.map((day) => {
           const daySpans = spans.filter((span) => span.day === day)
-          const covered = (hour: number) => {
-            const at = new Date(day).setHours(hour, 0, 0, 0)
-            return daySpans.some((span) => span.from < at + HOUR && span.to > at)
-          }
           return <View key={day} style={{ flex: 1, height: hours.length * ROW }}>
             {hours.map((hour, row) => {
-              const list = cells.get(day + ':' + hour) ?? []
               const at = new Date(day).setHours(hour, 0, 0, 0)
-              const busy = covered(hour)
-              const top = row * ROW
-              if (!list.length) {
-                if (busy) return null
-                return <Press key={hour} style={{ position: 'absolute', top, left: 0, right: 0 }} label={'Add task ' + new Date(at).toLocaleString()} haptic="select"
-                  onPress={() => router.push({ pathname: '/task/new', params: { at: String(at > now ? at : '') } })}>
-                  <View style={[neu(colors).inset, { height: ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
-                    <SleepingCat height={26} style={at + HOUR < now ? { opacity: 0.45 } : undefined} />
-                  </View>
-                </Press>
-              }
-              // Tasks inside a busy block sit beside it, in the right half.
-              const shown = list.length > 2 ? [list[0]] : list
-              const chip = (ROW - 6 - (list.length > 1 ? 3 : 0)) / (list.length > 1 ? 2 : 1)
-              return <View key={hour} style={{ position: 'absolute', top, right: 0, left: busy ? '52%' : 0, gap: 3 }}>
-                {shown.map((cell) => {
-                  const [box, color] = toneStyle(cell.tone)
-                  return <Press key={cell.key} label={cell.label} onPress={cell.onPress}>
-                    <View style={[box, { height: chip, justifyContent: 'center', paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', gap: 3 }]}>
-                      {cell.tone === 'done' && <MaterialIcons name="check" size={12} color={color} />}
-                      <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1 }}>{cell.label}</T>
-                    </View>
-                  </Press>
-                })}
-                {list.length > 2 && <View style={{ height: chip, justifyContent: 'center' }}>
-                  <T v="labelSm" color={colors.muted} numberOfLines={1}>+{list.length - 1} more</T>
-                </View>}
-              </View>
+              if (daySpans.some((span) => span.from < at + HOUR && shownEnd(span) > at)) return null
+              return <Press key={hour} style={{ position: 'absolute', top: row * ROW, left: 0, right: 0 }} label={'Add task ' + new Date(at).toLocaleString()} haptic="select"
+                onPress={() => router.push({ pathname: '/task/new', params: { at: String(at > now ? at : '') } })}>
+                <View style={[neu(colors).inset, { height: ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
+                  <SleepingCat height={26} style={at + HOUR < now ? { opacity: 0.45 } : undefined} />
+                </View>
+              </Press>
             })}
             {daySpans.map((span) => {
-              const top = y(span.from), height = Math.max(yEnd(span.to) - top - 6, 24)
-              const shared = hours.some((hour) => cells.has(day + ':' + hour) && span.from < new Date(day).setHours(hour + 1, 0, 0, 0) && span.to > new Date(day).setHours(hour, 0, 0, 0))
+              const top = y(span.from)
+              const height = Math.max(yEnd(span.to), Math.min(top + ROW, yEnd(addDays(day, 1)))) - top - 6
+              const { lane, of } = lanes.get(span.key) ?? { lane: 0, of: 1 }
+              const [box, color, sub] = toneStyle(span.tone)
               return <Press key={span.key} label={span.title + ', ' + span.range} onPress={span.onPress}
-                style={{ position: 'absolute', top, left: 0, right: shared ? '50%' : 0 }}>
-                <View style={[neu(colors).inset, { height, backgroundColor: colors.high, borderRadius: radius.md, paddingHorizontal: 8, paddingVertical: 6, gap: 2 }]}>
+                style={{ position: 'absolute', top, left: (lane / of * 100) + '%', width: (100 / of) + '%', paddingRight: lane < of - 1 ? 3 : 0 }}>
+                <View style={[box, { height, paddingHorizontal: 6, paddingVertical: 6, gap: 2, justifyContent: height > 50 ? 'flex-start' : 'center' }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                    <MaterialIcons name="lock-outline" size={12} color={colors.ink} />
-                    <T v="labelSm" color={colors.ink} numberOfLines={1} style={{ flex: 1 }}>{span.title}</T>
+                    {span.tone === 'block' && <MaterialIcons name="lock-outline" size={12} color={color} />}
+                    {span.tone === 'done' && <MaterialIcons name="check" size={12} color={color} />}
+                    <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1 }}>{span.title}</T>
                   </View>
-                  {height > 36 && <T v="labelSm" color={colors.muted} numberOfLines={1}>{span.range}</T>}
+                  {height > 50 && <T v="labelSm" color={sub} numberOfLines={1} style={{ opacity: 0.8 }}>{span.range}</T>}
                 </View>
               </Press>
             })}

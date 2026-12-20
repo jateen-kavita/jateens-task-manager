@@ -6,13 +6,13 @@ import { randomUUID } from 'expo-crypto'
 import { minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
-import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, Segmented, SlideAction, T } from '../ui/kit'
+import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, Segmented, SlideAction, T, Toggle } from '../ui/kit'
 import { neu, radius, type } from '../ui/theme'
 import { parseSmartCapture } from './capture'
 import { useStore } from './store'
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const durations = [5, 10, 15, 25, 30, 45, 60, 90]
+const durations = [5, 10, 15, 25, 30, 45, 60, 90, 120, 180, 240]
 // Pick any number of these (up to 6); each one is its own alert before the task starts.
 const reminderChoices = [0, 5, 10, 15, 30, 60, 120, 1440]
 
@@ -29,7 +29,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   const [draft, setDraft] = useState<Task>(() => original ?? blank(initialWorkAt))
   const [capture, setCapture] = useState('')
   const [touched, setTouched] = useState<Record<string, boolean>>({})
-  const [picker, setPicker] = useState<'work' | 'due' | null>(null)
+  const [picker, setPicker] = useState<'work' | 'end' | 'due' | null>(null)
   const [step, setStep] = useState('')
   const [saving, setSaving] = useState(false)
   const update = (patch: Partial<Task>, field?: string) => {
@@ -83,6 +83,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     if (!title) return toast('Give the task a title')
     if (reminderOffsets(draft).length && draft.workAt === null) return toast('Set a work time for the reminders')
     if (draft.repeat && draft.workAt === null) return toast('Set a work time for a repeating task')
+    if (draft.busy && draft.workAt === null) return toast('Pick when you\'re busy')
     setSaving(true)
     const { description, ...rest } = draft
     const task: Task = description?.trim() ? { ...rest, title, description: description.trim() } : { ...rest, title }
@@ -184,6 +185,20 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     </Card>}
 
     <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <MaterialIcons name="lock-outline" size={18} color={draft.busy ? colors.primary : colors.muted} />
+        <T v="titleSm" style={{ flex: 1 }}>Busy time</T>
+        <Toggle label="Busy time" value={!!draft.busy} onChange={(on) => setDraft((current) => {
+          const { busy: _old, ...rest } = current
+          return on ? { ...rest, busy: true, dueAt: null } : rest
+        })} />
+      </View>
+      <T v="bodySm" color={colors.muted} style={{ marginTop: -2 }}>{draft.busy
+        ? 'Holds this time on your calendar (a meeting, class, socialising). Now won\'t suggest tasks during it.'
+        : 'Turn on for a meeting, class or anything that holds a slot instead of being work to do.'}</T>
+    </Card>
+
+    <Card style={{ gap: 10 }}>
       <T v="titleSm">Schedule</T>
       <Segmented value={mode} onChange={setMode}
         options={[{ value: 'once', label: 'Once' }, { value: 'daily', label: 'Daily' }, { value: 'custom', label: 'Custom' }]} />
@@ -204,8 +219,9 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     </Card>
 
     <Card style={{ gap: 4, paddingVertical: 6 }}>
-      <Row icon="event" label="Work on" value={blockLabel} onPress={() => setPicker('work')} />
-      <Row icon="flag" iconColor={colors.warning} label="Due" value={draft.dueAt === null ? 'No deadline' : relativeDateTime(draft.dueAt, now)} onPress={() => setPicker('due')} />
+      <Row icon="event" label={draft.busy ? 'Starts' : 'Work on'} value={blockLabel} onPress={() => setPicker('work')} />
+      {draft.workAt !== null && <Row icon="stop-circle" label="Ends" value={clock(draft.workAt + draft.minutes * 60_000)} onPress={() => setPicker('end')} />}
+      {!draft.busy && <Row icon="flag" iconColor={colors.warning} label="Due" value={draft.dueAt === null ? 'No deadline' : relativeDateTime(draft.dueAt, now)} onPress={() => setPicker('due')} />}
       <View style={{ paddingVertical: 10, gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T v="titleSm">Duration</T>
@@ -245,7 +261,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
         </>}
     </Card>
 
-    <Card style={{ gap: 10 }}>
+    {!draft.busy && <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <T v="titleSm">Checklist</T>
         {p.total > 0 && <Chip label={p.summary!} tone="primary" />}
@@ -264,11 +280,11 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
           <T v="label" color={colors.primary}>+ Add</T>
         </Press>
       </View>
-    </Card>
+    </Card>}
 
-    {isNew ? <SlideAction label={saving ? 'Adding…' : 'Add Task to Schedule →'} onPress={() => void commit()} />
+    {isNew ? <SlideAction label={saving ? 'Adding…' : draft.busy ? 'Add Busy Time →' : 'Add Task to Schedule →'} onPress={() => void commit()} />
       : <>
-        {!draft.doneAt && <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
+        {!draft.doneAt && !draft.busy && <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
           onPress={() => dirty ? void commit((task) => { guard.leave(); void startFocus(task) }) : (guard.leave(), void startFocus(draft))} />}
       </>}
 
@@ -280,6 +296,9 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
           : { ...current, workAt })
         setTouched((current) => ({ ...current, work: true }))
       }} />
+    <DateTimeSheet visible={picker === 'end'} title="Ends" value={draft.workAt === null ? null : draft.workAt + draft.minutes * 60_000}
+      allowClear={false} minimum={draft.workAt ?? undefined} onClose={() => setPicker(null)}
+      onChange={(end) => { if (end && draft.workAt !== null) update({ minutes: Math.min(1440, Math.max(5, Math.round((end - draft.workAt) / 60_000))) }, 'minutes') }} />
     <DateTimeSheet visible={picker === 'due'} title="Due" value={draft.dueAt} onClose={() => setPicker(null)}
       onChange={(dueAt) => update({ dueAt }, 'due')} />
   </Screen>

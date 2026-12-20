@@ -76,7 +76,7 @@ function agenda(plan:Plan,stamp:number) {
   for (let offset=0;offset<7;offset++) {
     const day=dayStart(addDays(stamp,offset))
     const next=addDays(day,1)
-    const planned=plan.tasks.filter((task)=>task.workAt!==null && task.workAt>=day && task.workAt<next)
+    const planned=plan.tasks.filter((task)=>!task.busy && task.workAt!==null && task.workAt>=day && task.workAt<next)
     const open=planned.filter((task)=>!task.doneAt)
     if (plan.morningAt!=null) {
       const at=day+plan.morningAt*60_000

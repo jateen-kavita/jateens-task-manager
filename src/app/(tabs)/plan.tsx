@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, remainingMinutes, reminderOffsets, repeatsBetween, type Block, type Task } from '../../domain/planner'
+import { addDays, dayStart, remainingMinutes, reminderOffsets, repeatsBetween, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskRow, openTask } from '../../features/TaskBits'
 import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
@@ -12,7 +12,7 @@ import { SleepingCat } from '../../ui/Mascot'
 import { searchTasks } from '../../domain/search'
 import { SearchField } from '../../ui/SearchField'
 
-type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'block'; block: Block } | { at: number; kind: 'now' }
+type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'now' }
 
 export default function PlanScreen() {
   const { plan, now, colors, setDone } = useStore()
@@ -26,16 +26,15 @@ export default function PlanScreen() {
     ...plan.tasks.filter((task) => task.workAt !== null && task.workAt >= date && task.workAt < end).map((task) => ({ at: task.workAt!, kind: 'task' as const, task })),
     // Later occurrences of repeating tasks, so every day they repeat shows them.
     ...plan.tasks.flatMap((task) => repeatsBetween(task, date, end).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
-    ...plan.blocks.filter((block) => block.start < end && block.end > date).map((block) => ({ at: Math.max(block.start, date), kind: 'block' as const, block })),
   ].sort((a, b) => a.at - b.at)
   if (isToday) {
     const index = items.findIndex((item) => item.at > now)
     items.splice(index === -1 ? items.length : index, 0, { at: now, kind: 'now' })
   }
   const due = plan.tasks.filter((task) => task.dueAt !== null && task.dueAt >= date && task.dueAt < end && (task.workAt === null || dayStart(task.workAt) !== date))
-  const unscheduled = plan.tasks.filter((task) => task.workAt === null && !task.doneAt)
-  const overdue = isToday ? plan.tasks.filter((task) => !task.doneAt && task.workAt !== null && task.workAt < today) : []
-  const scheduled = items.filter((item) => item.kind === 'task').length
+  const unscheduled = plan.tasks.filter((task) => task.workAt === null && !task.doneAt && !task.busy)
+  const overdue = isToday ? plan.tasks.filter((task) => !task.doneAt && !task.busy && task.workAt !== null && task.workAt < today) : []
+  const scheduled = items.filter((item) => item.kind === 'task' && !item.task.busy).length
   const title = isToday ? 'Today\'s Tasks' : relativeDay(date, now) + '\'s Tasks'
 
   return <Screen tabbar>
@@ -74,19 +73,19 @@ export default function PlanScreen() {
           <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary }} />
           <View style={{ flex: 1, height: 2, backgroundColor: colors.primary, borderRadius: 1 }} />
         </View>
-        if (item.kind === 'block') return <View key={item.block.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <T v="mono" color={colors.muted} style={{ width: 70 }}>{clock(item.block.start)}</T>
-          <Press style={{ flex: 1 }} label={item.block.title} onPress={() => router.push({ pathname: '/block', params: { id: item.block.id } })}>
+        const task = item.task
+        if (task.busy) return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <T v="mono" color={colors.muted} style={{ width: 70 }}>{clock(task.workAt!)}</T>
+          <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
               <MaterialIcons name="lock-outline" size={18} color={colors.muted} />
               <View style={{ flex: 1 }}>
-                <T v="titleSm">{item.block.title}</T>
-                <T v="mono" color={colors.muted}>Busy · {clock(item.block.start)}–{clock(item.block.end)}</T>
+                <T v="titleSm">{task.title}</T>
+                <T v="mono" color={colors.muted}>Busy · {clock(task.workAt!)}–{clock(task.workAt! + task.minutes * 60_000)}</T>
               </View>
             </View>
           </Press>
         </View>
-        const task = item.task
         const upcoming = !!item.upcoming
         const p = progress(task)
         const past = task.workAt! + remainingMinutes(task) * 60_000 < now

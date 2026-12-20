@@ -3,7 +3,7 @@ import { ActivityIndicator, Animated, AppState, StyleSheet, useColorScheme, View
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { localScope } from '../data/local'
-import { completeTask, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, type Block, type Note, type Plan, type Task } from '../domain/planner'
+import { blockToTask, completeTask, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
@@ -179,16 +179,25 @@ function useStoreValue() {
     })
   }, [run, plan])
 
-  const saveBlock = useCallback((block: Block) => run((latest) => ({ ...latest,
-    blocks: [...latest.blocks.filter((item) => item.id !== block.id), block] }), 'saved'), [run])
-  const deleteBlock = useCallback((id: string) => run((latest) => ({ ...latest, blocks: latest.blocks.filter((item) => item.id !== id) }), 'deleted'), [run])
+  // Busy blocks are now busy tasks: convert any old ones (from the account or an older app) once, quietly.
+  const converting = useRef('')
+  const legacy = plan?.blocks.map((block) => block.id).join(',') ?? ''
+  useEffect(() => {
+    if (!legacy || converting.current === legacy) return
+    converting.current = legacy
+    void cloud.mutate((latest) => {
+      if (!latest.blocks.length) return latest
+      const ids = new Set(latest.tasks.map((task) => task.id))
+      return { ...latest, blocks: [], tasks: [...latest.tasks, ...latest.blocks.filter((block) => !ids.has(block.id)).map(blockToTask)] }
+    }).catch(() => { converting.current = '' })
+  }, [legacy, cloud.mutate])
 
   const displayName = plan?.name?.trim() || (cloud.view?.session?.username
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, cheers, run, result, setResult, displayName,
     setDone, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask,
-    saveNote, deleteNote, saveBlock, deleteBlock }
+    saveNote, deleteNote }
 }
 
 export type Store = ReturnType<typeof useStoreValue> & { plan: Plan }

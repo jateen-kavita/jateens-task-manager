@@ -82,3 +82,26 @@ test('splits the day into now, next, missed and anytime', async () => {
   assert.equal(focus.current?.id, 'later')
   assert.deepEqual(focus.upcoming.map((t) => t.id), ['next'])
 })
+
+test('busy tasks hold their time like blocks and are never suggested as work', async () => {
+  const { blockToTask, busyTimes, timeline } = await import('../src/domain/planner.ts')
+  const social: Task = { ...task, id:'social', title:'Socialize', minutes:180, workAt:now+10*60_000, busy:true }
+  const plan = { ...emptyPlan, tasks:[task, social] }
+  assert.equal(recommendations(plan, now).ranked.length, 0)
+  assert.equal(recommendations(plan, now+30*60_000).activeBlock?.id, 'social')
+  assert.equal(timeline(plan, now+30*60_000).block?.title, 'Socialize')
+  assert.deepEqual(timeline(plan, now).upcoming, [])
+  assert.deepEqual(busyTimes(plan).map((b) => [b.start, b.end]), [[now+10*60_000, now+190*60_000]])
+  const converted = blockToTask({ id:'call', title:'Call', start:now, end:now+4*3_600_000 })
+  assert.equal(converted.busy, true); assert.equal(converted.minutes, 240); assert.equal(converted.workAt, now)
+})
+
+test('the busy flag survives sync validation and must be a boolean', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const id = '49ca8975-d09c-43ed-bc4c-830c65eb37ba'
+  const value = { ...task, id, workAt:now, busy:true }
+  assert.deepEqual(readValue('task', id, value), value)
+  const { busy: _busy, ...plain } = value
+  assert.deepEqual(readValue('task', id, { ...value, busy:false }), plain)
+  assert.equal(readValue('task', id, { ...value, busy:'yes' }), undefined)
+})
