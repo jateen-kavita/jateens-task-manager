@@ -1,0 +1,204 @@
+diff --git a/node_modules/expo-widgets/bundle/layout-registry-stub.ts b/node_modules/expo-widgets/bundle/layout-registry-stub.ts
+index d157001..edfe4ac 100644
+--- a/node_modules/expo-widgets/bundle/layout-registry-stub.ts
++++ b/node_modules/expo-widgets/bundle/layout-registry-stub.ts
+@@ -4,6 +4,7 @@ type WidgetRegistryEntry = {
+ };
+ 
+ const widgets: Record<string, WidgetRegistryEntry> = {};
++const liveActivities: Record<string, string> = {};
+ const noopWidget = {
+   reload() {},
+   updateTimeline() {},
+@@ -29,7 +30,8 @@ export function createWidget(name: string, layout: string, initialProps?: Record
+   return noopWidget;
+ }
+ 
+-export function createLiveActivity() {
++export function createLiveActivity(name: string, layout: string) {
++  liveActivities[name] = layout;
+   return noopLiveActivityFactory;
+ }
+ 
+@@ -67,5 +69,6 @@ export function after(date: Date) {
+ export function __expoWidgetsGetLayoutRegistry() {
+   return {
+     widgets: { ...widgets },
++    liveActivities: { ...liveActivities },
+   };
+ }
+diff --git a/node_modules/expo-widgets/ios/Widgets/Utils.swift b/node_modules/expo-widgets/ios/Widgets/Utils.swift
+index 76b2199..52a6140 100644
+--- a/node_modules/expo-widgets/ios/Widgets/Utils.swift
++++ b/node_modules/expo-widgets/ios/Widgets/Utils.swift
+@@ -77,7 +77,9 @@ public func evaluateLayout(
+ }
+ 
+ func getLiveActivityNodes(forName name: String, props: String? = nil, environment: [String: Any]) -> [String: Any] {
+-  let layout = WidgetsStorage.getString(forKey: "__expo_widgets_live_activity_\(name)_layout") ?? ""
++  let layout = WidgetsLayoutRegistry.liveActivityLayout(for: name)
++    ?? WidgetsStorage.getString(forKey: "__expo_widgets_live_activity_\(name)_layout")
++    ?? ""
+   let propsDict = props.flatMap { props in
+     props.data(using: .utf8).flatMap {
+       try? JSONSerialization.jsonObject(with: $0, options: []) as? [String: Any]
+diff --git a/node_modules/expo-widgets/ios/Widgets/WidgetsLayoutRegistry.swift b/node_modules/expo-widgets/ios/Widgets/WidgetsLayoutRegistry.swift
+index f499bdc..6032f05 100644
+--- a/node_modules/expo-widgets/ios/Widgets/WidgetsLayoutRegistry.swift
++++ b/node_modules/expo-widgets/ios/Widgets/WidgetsLayoutRegistry.swift
+@@ -25,6 +25,34 @@ public enum WidgetsLayoutRegistry {
+     return embeddedWidgets[name]?.initialProps
+   }
+ 
++  /// Live Activity layout embedded in the extension at build time. Preferred over the copy the app
++  /// writes to the app group, which the extension cannot read when the app group is unavailable
++  /// (for example in sideloaded builds).
++  public static func liveActivityLayout(for name: String) -> String? {
++    if let layout = embeddedLiveActivities[name], !layout.isEmpty {
++      return layout
++    }
++    return nil
++  }
++
++  private static let embeddedLiveActivities: [String: String] = {
++    guard let registry = embeddedRegistry,
++          let activities = registry["liveActivities"] as? [String: String] else {
++      return [:]
++    }
++    return activities
++  }()
++
++  private static let embeddedRegistry: [String: Any]? = {
++    guard let bundleURL = Bundle.main.url(forResource: "ExpoWidgets", withExtension: "bundle"),
++          let bundle = Bundle(url: bundleURL),
++          let registryURL = bundle.url(forResource: "ExpoWidgetsLayoutRegistry", withExtension: "json"),
++          let data = try? Data(contentsOf: registryURL) else {
++      return nil
++    }
++    return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
++  }()
++
+   private static let embeddedWidgets: [String: EmbeddedWidget] = {
+     guard let bundleURL = Bundle.main.url(forResource: "ExpoWidgets", withExtension: "bundle"),
+           let bundle = Bundle(url: bundleURL),
+diff --git a/node_modules/expo-widgets/plugin/build/ios/withIosWidgets.js b/node_modules/expo-widgets/plugin/build/ios/withIosWidgets.js
+index 4f4fb4a..d4c4ab6 100644
+--- a/node_modules/expo-widgets/plugin/build/ios/withIosWidgets.js
++++ b/node_modules/expo-widgets/plugin/build/ios/withIosWidgets.js
+@@ -93,6 +93,7 @@ const withIosWidgets = (config, props)=>{
+             {
+                 targetName,
+                 widgets,
++                liveActivities: props.liveActivities ?? [],
+                 groupIdentifier,
+                 onFilesGenerated: setFiles
+             }
+diff --git a/node_modules/expo-widgets/plugin/build/ios/withWidgetSourceFiles.js b/node_modules/expo-widgets/plugin/build/ios/withWidgetSourceFiles.js
+index a43f48f..6db0c20 100644
+--- a/node_modules/expo-widgets/plugin/build/ios/withWidgetSourceFiles.js
++++ b/node_modules/expo-widgets/plugin/build/ios/withWidgetSourceFiles.js
+@@ -123,7 +123,7 @@ function validateWidget(widget) {
+         }
+     }
+ }
+-const withWidgetSourceFiles = (config, { widgets, targetName, onFilesGenerated, groupIdentifier })=>{
++const withWidgetSourceFiles = (config, { widgets, liveActivities = [], targetName, onFilesGenerated, groupIdentifier })=>{
+     for (const widget of widgets){
+         validateWidget(widget);
+     }
+@@ -151,7 +151,7 @@ const withWidgetSourceFiles = (config, { widgets, targetName, onFilesGenerated,
+             };
+             _fs().writeFileSync(entitlementsPath, _plist().default.build(entitlementsContent));
+             const infoPlistPath = createInfoPlist(groupIdentifier, targetDirectory, config.ios?.version ?? config.version ?? '1.0', config.ios?.buildNumber ?? '1', existingInfoPlist);
+-            const layoutRegistryConfigPath = createLayoutRegistryConfig(widgets, targetDirectory);
++            const layoutRegistryConfigPath = createLayoutRegistryConfig(widgets, targetDirectory, liveActivities);
+             const indexSwiftPath = createIndexSwift(widgets, targetDirectory);
+             const widgetSwiftPaths = widgets.map((widget)=>createWidgetSwift(widget, targetDirectory));
+             onFilesGenerated([
+@@ -192,12 +192,17 @@ const createWidgetSwift = (widget, targetPath)=>{
+     _fs().writeFileSync(widgetFilePath, widgetSwift(widget));
+     return widgetFilePath;
+ };
+-const createLayoutRegistryConfig = (widgets, targetPath)=>{
++const createLayoutRegistryConfig = (widgets, targetPath, liveActivities = [])=>{
+     const configPath = _path().join(targetPath, 'ExpoWidgetsLayoutRegistry.config.json');
+     const config = {
+         widgets: widgets.filter((widget)=>widget.ios?.initialLayout != null).map((widget)=>({
+                 name: widget.name,
+                 initialLayout: widget.ios?.initialLayout
++            })),
++        // Embedded so the extension can draw Live Activities without reading the app group.
++        liveActivities: liveActivities.filter((activity)=>activity?.layout != null).map((activity)=>({
++                name: activity.name,
++                layout: activity.layout
+             }))
+     };
+     _fs().writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+diff --git a/node_modules/expo-widgets/scripts/build-layout-registry.mjs b/node_modules/expo-widgets/scripts/build-layout-registry.mjs
+index d5fc1c8..f50a678 100644
+--- a/node_modules/expo-widgets/scripts/build-layout-registry.mjs
++++ b/node_modules/expo-widgets/scripts/build-layout-registry.mjs
+@@ -37,8 +37,9 @@ async function main() {
+   await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
+ 
+   const expectedWidgets = await readExpectedWidgets(projectRoot, resolvedConfigPath);
+-  if (expectedWidgets.length === 0) {
+-    await writeRegistry(outputPath, { widgets: {} });
++  const expectedLiveActivities = await readExpectedLiveActivities(projectRoot, resolvedConfigPath);
++  if (expectedWidgets.length === 0 && expectedLiveActivities.length === 0) {
++    await writeRegistry(outputPath, { widgets: {}, liveActivities: {} });
+     return;
+   }
+ 
+@@ -48,13 +49,29 @@ async function main() {
+   const importsPath = path.join(buildDir, 'ExpoWidgetsLayoutRegistry.imports.js');
+   const bundlePath = path.join(buildDir, 'ExpoWidgetsLayoutRegistry.bundle');
+ 
+-  await fs.promises.writeFile(importsPath, createImportsSource(expectedWidgets));
++  await fs.promises.writeFile(
++    importsPath,
++    createImportsSource([
++      ...expectedWidgets,
++      ...expectedLiveActivities.map((activity) => ({ initialLayoutFile: activity.layoutFile })),
++    ])
++  );
+   await fs.promises.rm(bundlePath, { force: true });
+ 
+   await bundleRegistryEntry({ projectRoot, platform, entryPath: registryEntryPath, bundlePath });
+ 
+   const capturedLayouts = await evaluateRegistryBundle(bundlePath);
+   const registry = createLayoutRegistry(expectedWidgets, capturedLayouts);
++  registry.liveActivities = {};
++  for (const activity of expectedLiveActivities) {
++    const layout = capturedLayouts?.liveActivities?.[activity.name];
++    if (typeof layout !== 'string' || layout.length === 0) {
++      throw new Error(
++        `Expected ${JSON.stringify(activity.layout)} to register ${JSON.stringify(activity.name)} with createLiveActivity.`
++      );
++    }
++    registry.liveActivities[activity.name] = layout;
++  }
+   await writeRegistry(outputPath, registry);
+ }
+ 
+@@ -74,6 +91,20 @@ async function readExpectedWidgets(projectRoot, configPath) {
+     }));
+ }
+ 
++async function readExpectedLiveActivities(projectRoot, configPath) {
++  if (!fs.existsSync(configPath)) {
++    return [];
++  }
++  const config = JSON.parse(await fs.promises.readFile(configPath, 'utf8'));
++  return (config.liveActivities ?? [])
++    .filter((activity) => activity?.layout != null)
++    .map((activity) => ({
++      name: activity.name,
++      layout: activity.layout,
++      layoutFile: path.resolve(projectRoot, activity.layout),
++    }));
++}
++
+ function createImportsSource(expectedWidgets) {
+   return `${expectedWidgets
+     .map((widget) => `import ${JSON.stringify(widget.initialLayoutFile)};`)
