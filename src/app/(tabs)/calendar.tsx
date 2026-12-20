@@ -41,13 +41,6 @@ export default function Calendar() {
   // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
   const dayHours = Array.from({ length: 18 }, (_, i) => i + 6)
   const hours = [...new Set([...dayHours, ...used, ...(showNow ? [nowHour] : [])])].sort((a, b) => a - b)
-  // Free time naps: night hours, and every other hour of a free daytime stretch.
-  const napping = (day: number, hour: number) => {
-    if (hour < 9 || hour >= 21) return true
-    let run = 0
-    for (let h = hour - 1; h >= 9 && !cells.has(day + ':' + h); h--) run++
-    return run % 2 === 1
-  }
   const toneStyle = (tone: Cell['tone']) => ({
     task: [{ backgroundColor: colors.primarySoft, borderRadius: radius.md }, colors.onPrimarySoft],
     done: [{ backgroundColor: colors.successSoft, borderRadius: radius.md }, colors.onSuccessSoft],
@@ -92,8 +85,7 @@ export default function Calendar() {
             if (!list.length) return <Press key={day} style={{ flex: 1 }} label={'Add task ' + new Date(at).toLocaleString()} haptic="select"
               onPress={() => router.push({ pathname: '/task/new', params: { at: String(at > now ? at : '') } })}>
               <View style={[neu(colors).inset, { minHeight: 40, justifyContent: 'center', paddingHorizontal: 8 }]}>
-                {at + 3_600_000 < now ? null : napping(day, hour) ? <SleepingCat height={26} />
-                  : <T v="labelSm" color={colors.faint}>Open</T>}
+                <SleepingCat height={26} style={at + 3_600_000 < now ? { opacity: 0.45 } : undefined} />
               </View>
             </Press>
             return <View key={day} style={{ flex: 1, gap: 4 }}>
