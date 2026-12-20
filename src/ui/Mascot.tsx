@@ -78,9 +78,12 @@ export function ChaseBar({ value: raw }: { value: number }) {
         width: fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }) }} />
     </View>
     <SleepingCat height={sleep} style={{ position: 'absolute', right: -sleepWidth * 0.25, bottom: 8 }} />
-    {width > 0 && running && <Animated.View pointerEvents="none"
-      style={[StyleSheet.absoluteFill, { opacity: shown, transform: [{ translateX: pulled }] }]}>
-      <Runner who="cat" height={cat} style={{ position: 'absolute', bottom: 6 }} />
+    {/* Fade (native driver) and position (follows the JS-driven fill) live on separate views:
+        mixing them on one view makes React Native try to move the width animation to native. */}
+    {width > 0 && running && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: shown }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: pulled }] }]}>
+        <Runner who="cat" height={cat} style={{ position: 'absolute', bottom: 6 }} />
+      </Animated.View>
     </Animated.View>}
   </View>
 }
