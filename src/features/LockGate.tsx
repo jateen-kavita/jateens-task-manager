@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Alert, AppState, Modal, Pressable, StyleSheet, View } from 'react-native'
-import { MaterialIcons } from '@expo/vector-icons'
+import { ActivityIndicator, Alert, AppState, Image, Modal, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { authenticateFaceId, expoGo, getLock, makeLock, storeLock, supportsFaceId, validPin, verifyPin, type LockConfig } from '../platform/appLock'
 import { play } from '../platform/sounds'
 import { PrimaryButton, SecondaryButton, T } from '../ui/kit'
-import { dark, neu, ThemeContext, useColors } from '../ui/theme'
+import { dark, ThemeContext, useColors } from '../ui/theme'
 import { PinPad } from './PinPad'
+
+const logo = require('../../assets/images/icon.png') as number
 
 type LockControls = {
   config: LockConfig | null
@@ -148,7 +149,7 @@ export function LockGate({ children }: { children: ReactNode }) {
       <ThemeContext.Provider value={dark}>
         <SafeAreaView style={styles.gate}>
           {!ready || !locked ? <View style={{ alignItems: 'center', gap: 16 }}>
-            <View style={[neu(dark).primary, styles.badge]}><MaterialIcons name="lock-outline" size={34} color={dark.onPrimary} /></View>
+            <Image source={logo} style={styles.logo} accessibilityLabel="Daymark logo" />
             <T v="display" accessibilityRole="header">Daymark</T>
             {!ready && (failed ? <PrimaryButton label="Retry" onPress={load} /> : <ActivityIndicator color={dark.primary} />)}
           </View> : <PinPad title="Enter PIN" subtitle="Unlock your Daymark" message={message}
@@ -259,5 +260,5 @@ export function LockSettings({ close }: { close: () => void }) {
 
 const styles = StyleSheet.create({
   gate: { flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center', gap: 16, backgroundColor: dark.canvas },
-  badge: { width: 72, height: 72, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 96, height: 96, borderRadius: 24 },
 })
