@@ -1,8 +1,8 @@
 import type { PoolClient } from '@neondatabase/serverless'
-import { isId, isKind, sequence, readChange, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../src/domain/sync'
-import type { Block, Note, Task } from '../src/domain/planner'
-import { database, transaction } from './database'
-import { hash } from './auth'
+import { isId, isKind, sequence, readChange, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../src/domain/sync.ts'
+import type { Block, Note, Task } from '../src/domain/planner.ts'
+import { database, transaction } from './database.ts'
+import { hash } from './auth.ts'
 
 type ChangeRow = { entity: Change['kind']; record_id: string; sequence: string; revision: string; value: Change['value'] }
 const pageSize = 40

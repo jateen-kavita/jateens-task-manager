@@ -6,7 +6,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "provision": "tsx server/provision.ts"
+    "provision": "tsx server/provision.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
