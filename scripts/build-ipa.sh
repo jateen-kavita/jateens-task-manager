@@ -33,6 +33,12 @@ test -n "$registry"
 node -e 'const r=require(process.argv[1]); if (!r.liveActivities?.FocusActivity || !r.widgets?.NextUp) process.exit(1)' "$registry"
 # Logo and mascots the Live Activity draws ship next to the registry.
 for image in daymark-logo.png cat-run.png mouse-run.png; do test -s "$(dirname "$registry")/$image"; done
+# So do the fonts that let iOS move the cat; the extension's Info.plist must point at each of them.
+widget="$app/PlugIns/ExpoWidgetsTarget.appex"
+for font in assets/widget/*.ttf; do
+  test -s "$widget/ExpoWidgets.bundle/$(basename "$font")"
+  /usr/libexec/PlistBuddy -c 'Print :UIAppFonts' "$widget/Info.plist" | grep -q "ExpoWidgets.bundle/$(basename "$font")"
+done
 ditto "$app" artifacts/Payload/Daymark.app
 (
   cd artifacts
