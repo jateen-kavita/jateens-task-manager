@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, isSleep, missedRepeats, remainingMinutes, reminderOffsets, repeatsBetween, type Task } from '../../domain/planner'
+import { addDays, dayStart, isSleep, missedRepeats, remainingMinutes, reminderOffsets, repeatsBetween, weekProgress, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
-import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
+import { clock, dayName, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
 import { Card, Chip, DayStrip, Press, PrimaryButton, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
@@ -14,6 +14,32 @@ import { searchTasks } from '../../domain/search'
 import { SearchField } from '../../ui/SearchField'
 
 type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean; missed?: boolean } | { at: number; kind: 'now' }
+
+const weekStart = (day: number) => addDays(dayStart(day), -((new Date(day).getDay() + 6) % 7))
+
+/** A repeating task's week: how many days are done, and a dot for each day. */
+function WeekRow({ week, today, last }: { week: ReturnType<typeof weekProgress>[number]; today: number; last: boolean }) {
+  const { colors } = useStore()
+  const tint = useTint(week.task)
+  return <Press label={week.task.title + ', ' + week.done + ' of ' + week.due + ' days done'} haptic="select" onPress={() => openTask(week.task)}
+    style={{ gap: 10, paddingVertical: 12, borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.line }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <T v="titleSm" numberOfLines={1} style={{ flex: 1 }}>{week.task.title}</T>
+      <T v="label" color={week.done === week.due ? colors.success : tint.solid}>{week.done} of {week.due} days</T>
+    </View>
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      {week.days.map(({ day, state }) => <View key={day} style={{ alignItems: 'center', gap: 4, opacity: state === 'off' ? 0.35 : 1 }}>
+        <T v="labelSm" color={day === today ? colors.primary : colors.muted}>{dayName(day)}</T>
+        <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: state === 'done' ? tint.solid : state === 'missed' ? colors.dangerSoft : 'transparent',
+          borderWidth: state === 'open' || state === 'off' ? 1.5 : 0, borderColor: day === today ? colors.primary : colors.faint }}>
+          {state === 'done' ? <MaterialIcons name="check" size={16} color={colors.scheme === 'light' ? '#FFFFFF' : '#1B1E28'} />
+            : state === 'missed' ? <MaterialIcons name="close" size={15} color={colors.danger} /> : null}
+        </View>
+      </View>)}
+    </View>
+  </Press>
+}
 
 /** Beside the task card: the start time above the end time, both in the task's colour. */
 function Times({ task }: { task: Task }) {
@@ -27,7 +53,7 @@ function Times({ task }: { task: Task }) {
 }
 
 export default function PlanScreen() {
-  const { plan, now, colors, setDone } = useStore()
+  const { plan, now, colors, setDone, doToday } = useStore()
   const [date, setDate] = useState(() => dayStart(Date.now()))
   const [query, setQuery] = useState('')
   const [showOld, setShowOld] = useState(false)
@@ -48,6 +74,7 @@ export default function PlanScreen() {
     const index = items.findIndex((item) => item.at > now)
     items.splice(index === -1 ? items.length : index, 0, { at: now, kind: 'now' })
   }
+  const weeks = useMemo(() => weekProgress(plan.tasks, date, today), [plan.tasks, date, today])
   const due = plan.tasks.filter((task) => task.dueAt !== null && task.dueAt >= date && task.dueAt < end && (task.workAt === null || dayStart(task.workAt) !== date))
   // Ticked tasks stay in their list, crossed out, below the open ones.
   const doneLast = (a: Task, b: Task) => Number(!!a.doneAt) - Number(!!b.doneAt) || (b.doneAt ?? 0) - (a.doneAt ?? 0)
@@ -84,7 +111,7 @@ export default function PlanScreen() {
         <MaterialIcons name="error-outline" size={18} color={colors.danger} />
         <T v="label" color={colors.danger}>Carried over from earlier</T>
       </View>
-      {overdue.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === overdue.length - 1} onToggle={() => void setDone(task, !task.doneAt)}
+      {overdue.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === overdue.length - 1} onToday={task.doneAt || task.repeat ? undefined : () => void doToday(task)} onToggle={() => void setDone(task, !task.doneAt)}
         meta={relativeDay(task.workAt!, now) + ', ' + clock(task.workAt!) + ' – ' + clock(task.workAt! + task.minutes * 60_000)} />)}
     </Card>}
 
@@ -165,6 +192,11 @@ export default function PlanScreen() {
       {showOld && oldDone.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === oldDone.length - 1}
         onToggle={() => void setDone(task, false)} meta={'Done · ' + relativeDay(task.doneAt!, now)} />)}
     </Card>}
+
+    {weeks.length > 0 && <>
+      <T v="label" color={colors.muted}>{date >= weekStart(today) && date < addDays(weekStart(today), 7) ? 'This week' : 'Week of ' + relativeDay(weekStart(date), now)}</T>
+      <Card style={{ paddingVertical: 4 }}>{weeks.map((week, i) => <WeekRow key={week.task.id} week={week} today={today} last={i === weeks.length - 1} />)}</Card>
+    </>}
     </>}
   </Screen>
 }

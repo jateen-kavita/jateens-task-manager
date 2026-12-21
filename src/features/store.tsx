@@ -1,19 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Animated, AppState, StyleSheet, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, AppState, StyleSheet, useColorScheme, View } from 'react-native'
 import { router } from 'expo-router'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { localScope } from '../data/local'
-import { blockToTask, completeInList, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, tickSleep, type Note, type Plan, type Task } from '../domain/planner'
+import { blockToTask, completeInList, finishSession, freeToday, remainingMinutes, remainingSeconds, reminderOffsets, tickSleep, undoTick, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
 import { discard } from './attachments'
 import { play, preloadSounds, setSounds, type SoundName } from '../platform/sounds'
-import { PrimaryButton, setHaptics, T, tapFeedback } from '../ui/kit'
+import { PrimaryButton, setHaptics, tapFeedback } from '../ui/kit'
+import { clock } from '../ui/format'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
 import { useAppLock } from './LockGate'
 import { useWorkspace } from './useWorkspace'
 import { ChaseAcross } from '../ui/Mascot'
+import { Toast } from '../ui/Toast'
 
 export type FocusResult = { taskId: string; title: string; seconds: number; minutes: number; done: number; total: number }
 type Change = (latest: Plan) => Plan
@@ -26,15 +27,18 @@ function useStoreValue() {
   const colors: Palette = plan?.theme === 'dark' || (plan?.theme !== 'light' && system === 'dark') ? dark : light
   const [now, setNow] = useState(Date.now)
   const [toastText, setToastText] = useState<string | null>(null)
+  const [toastUndo, setToastUndo] = useState<{ run: () => void } | null>(null)
   const [cheers, setCheers] = useState(0)
   const [result, setResult] = useState<FocusResult | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const protectedView = useAppLock()?.protectedView ?? false
 
-  const toast = useCallback((message: string) => {
+  /** A short message at the top; with `undo` it stays a little longer and offers an Undo button. */
+  const toast = useCallback((message: string, undo?: () => void) => {
     setToastText(message)
+    setToastUndo(undo ? { run: undo } : null)
     if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToastText(null), 2600)
+    toastTimer.current = setTimeout(() => setToastText(null), undo ? 5000 : 2600)
   }, [])
 
   /** Applies a change; plays `sound` when it lands and a soft error tone when it doesn't. */
@@ -75,23 +79,46 @@ function useStoreValue() {
   const [pendingAction, setPendingAction] = useState<{ action: string; taskId: string; scope: string } | null>(null)
   useEffect(() => watchReminderActions((action, taskId, from) => setPendingAction({ action, taskId, scope: from })), [])
 
-  const setDone = useCallback((task: Task, done: boolean) => run((latest) => {
-    const stamp = Date.now()
-    // Ticking another day of a repeating task leaves its running focus session alone.
-    const open = latest.tasks.some((item) => item.id === task.id && (!item.repeat || item.workAt === task.workAt))
-    const ended = done && open && latest.session?.taskId === task.id ? finishSession(latest, stamp, true) : latest
-    const snoozes = { ...ended.snoozes }
-    if (open) delete snoozes[task.id]
-    if (!done) return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? { ...item, doneAt: null } : item) }
-    return { ...ended, snoozes, tasks: ended !== latest ? ended.tasks : completeInList(ended.tasks, task.id, stamp, task.workAt ?? undefined) }
-  }, done ? 'done' : 'pause').then((ok) => {
-    if (ok) {
-      tapFeedback(done ? 'success' : 'light')
-      if (done) setCheers((count) => count + 1)
-      toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done')
-    }
-    return ok
-  }), [run, toast])
+  const setDone = useCallback((task: Task, done: boolean) => {
+    let before: Task | undefined
+    return run((latest) => {
+      const stamp = Date.now()
+      before = latest.tasks.find((item) => item.id === task.id)
+      // Ticking another day of a repeating task leaves its running focus session alone.
+      const open = latest.tasks.some((item) => item.id === task.id && (!item.repeat || item.workAt === task.workAt))
+      const ended = done && open && latest.session?.taskId === task.id ? finishSession(latest, stamp, true) : latest
+      const snoozes = { ...ended.snoozes }
+      if (open) delete snoozes[task.id]
+      if (!done) return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? { ...item, doneAt: null } : item) }
+      return { ...ended, snoozes, tasks: ended !== latest ? ended.tasks : completeInList(ended.tasks, task.id, stamp, task.workAt ?? undefined) }
+    }, done ? 'done' : 'pause').then((ok) => {
+      if (ok) {
+        tapFeedback(done ? 'success' : 'light')
+        if (done) setCheers((count) => count + 1)
+        toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done',
+          done && before && !before.doneAt ? () => void run((latest) => ({ ...latest, tasks: undoTick(latest.tasks, before!, task.workAt) }), 'pause')
+            .then((undone) => { if (undone) toast('Tick undone') }) : undefined)
+      }
+      return ok
+    })
+  }, [run, toast])
+
+  /** Moves a task into the next free time today. */
+  const doToday = useCallback((task: Task) => {
+    let at: number | null = null, previous: number | null = null
+    return run((latest) => {
+      const saved = latest.tasks.find((item) => item.id === task.id)
+      at = saved ? freeToday(latest, saved, Date.now()) : null
+      if (at === null) throw new Error('This task needs more free time than is left today.')
+      previous = saved!.workAt
+      return { ...latest, tasks: latest.tasks.map((item) => item.id === task.id ? { ...item, workAt: at } : item) }
+    }, 'saved').then((ok) => {
+      if (ok) toast('Moved to ' + clock(at!) + ' today', () => void run((latest) => ({ ...latest,
+        tasks: latest.tasks.map((item) => item.id === task.id && item.workAt === at ? { ...item, workAt: previous } : item) }), 'pause')
+        .then((undone) => { if (undone) toast('Moved back') }))
+      return ok
+    })
+  }, [run, toast])
 
   useEffect(() => {
     if (!plan || protectedView || !pendingAction) return
@@ -202,8 +229,8 @@ function useStoreValue() {
   const displayName = plan?.name?.trim() || (cloud.view?.session?.username
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
-  return { cloud, plan, scope, colors, now, setNow, toast, toastText, cheers, run, result, setResult, displayName,
-    setDone, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask,
+  return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, run, result, setResult, displayName,
+    setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask,
     saveNote, deleteNote }
 }
 
@@ -216,20 +243,6 @@ export function useStore() {
   return store
 }
 
-function Toast({ text, colors }: { text: string | null; colors: Palette }) {
-  const insets = useSafeAreaInsets()
-  const opacity = useRef(new Animated.Value(0)).current
-  const [shown, setShown] = useState(text)
-  useEffect(() => {
-    if (text) setShown(text)
-    Animated.timing(opacity, { toValue: text ? 1 : 0, duration: text ? 180 : 260, useNativeDriver: true }).start()
-  }, [text, opacity])
-  return <Animated.View pointerEvents="none" style={[styles.toast, { top: insets.top + 8, opacity,
-    backgroundColor: colors.scheme === 'light' ? '#17181C' : '#F4F3EE' }]}>
-    <T v="label" accessibilityLiveRegion="polite" color={colors.scheme === 'light' ? '#F4F3EE' : '#17181C'}>{shown}</T>
-  </Animated.View>
-}
-
 export function StoreProvider({ children }: { children: ReactNode }) {
   const value = useStoreValue()
   const content = useMemo(() => value.plan ? children : null, [value.plan, children])
@@ -239,12 +252,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         {value.cloud.loadError ? <PrimaryButton label="Retry opening Daymark" onPress={value.cloud.load} />
           : <ActivityIndicator color={value.colors.primary} />}
       </View>}
-    <Toast text={value.toastText} colors={value.colors} />
+    <Toast text={value.toastText} undo={value.toastUndo?.run ?? null} colors={value.colors} />
     {value.cheers > 0 && <ChaseAcross key={value.cheers} />}
   </ThemeContext.Provider>
 }
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  toast: { position: 'absolute', alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 11, borderRadius: 999, maxWidth: '88%' },
 })
