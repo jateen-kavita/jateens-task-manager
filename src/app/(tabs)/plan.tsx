@@ -14,6 +14,9 @@ import { SearchField } from '../../ui/SearchField'
 
 type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'now' }
 
+/** The sleeping cat appears only on a task called "Sleep". */
+const isSleep = (task: Task) => /^\W*sleep(ing)?\b/i.test(task.title)
+
 /** Beside the task card: the start time level with its top, the end time level with its bottom. */
 function Times({ task, color }: { task: Task; color: string }) {
   const { colors } = useStore()
@@ -37,10 +40,6 @@ export default function PlanScreen() {
     ...plan.tasks.flatMap((task) => repeatsBetween(task, date, end).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
   ].sort((a, b) => a.at - b.at)
   const scheduled = items.filter((item) => item.kind === 'task' && !item.task.busy).length
-  // The rest row follows the last task: free from when it ends, or from now when that has passed. An empty day keeps 11 PM.
-  const lastEnd = Math.max(0, ...items.map((item) => item.kind === 'task' ? item.at + item.task.minutes * 60_000 : 0))
-  const restAt = lastEnd || new Date(date).setHours(23, 0, 0, 0)
-  const restNow = isToday && lastEnd > 0 && lastEnd <= now
   if (isToday) {
     const index = items.findIndex((item) => item.at > now)
     items.splice(index === -1 ? items.length : index, 0, { at: now, kind: 'now' })
@@ -94,7 +93,7 @@ export default function PlanScreen() {
           <Times task={task} color={colors.ink} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
-              <TaskTile task={task} size={34} />
+              {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={34} />}
               <View style={{ flex: 1 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <T v="mono" color={colors.muted}>{task.doneAt ? 'Done' : 'Busy'} · {minutesLabel(task.minutes)}</T>
@@ -109,7 +108,7 @@ export default function PlanScreen() {
           <Times task={task} color={task.doneAt ? colors.muted : !past && isToday ? colors.primary : colors.ink} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <Card style={{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt ? 0.7 : 1 }}>
-              <TaskTile task={task} size={40} />
+              {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={40} />}
               <View style={{ flex: 1, gap: 6 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -136,16 +135,6 @@ export default function PlanScreen() {
         <T v="titleSm">No work blocks {isToday ? 'today' : 'on this day'}</T>
         <PrimaryButton compact label="Add Task" icon="add" onPress={() => router.push({ pathname: '/task/new', params: { day: String(date) } })} />
       </Card>}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <T v="mono" color={colors.muted} style={{ width: 70 }}>{restNow ? '' : clock(restAt)}</T>
-        <View style={[neu(colors).inset, { flex: 1, borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
-          <SleepingCat height={44} />
-          <View style={{ flex: 1 }}>
-            <T v="titleSm">Free & Sleep <T v="labelSm" color={colors.primary}>zZ</T></T>
-            <T v="bodySm" color={colors.muted}>Rest window · Snoring away</T>
-          </View>
-        </View>
-      </View>
     </View>
 
     {due.length > 0 && <>
