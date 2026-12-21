@@ -42,14 +42,16 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
   // iOS gives a ticking timer all the width it can find, so each one is sized to the digits it shows: 9:59, 59:59 or 1:59:59.
   const seconds = (props.endsAt - props.startedAt) / 1000
   const digits = props.paused ? props.remainingLabel.length : seconds > 36000 ? 8 : seconds > 3600 ? 7 : seconds >= 600 ? 5 : 4
-  // Odometer-style: iOS is asked to roll each digit as it changes.
+  // Odometer-style: iOS is asked to roll each digit as it changes. The countdown uses the plain timer style, the one iOS is known
+  // to roll; it would count up again after the end, so it rests at 0:00 once the activity is out of date.
   const timer = (countsDown: boolean, size: number, color: string, alignment: 'center' | 'leading' | 'trailing') => {
     const mods = [font({ size, weight: countsDown ? 'bold' : 'medium', design: 'monospaced' }), monospacedDigit(), foregroundStyle(color),
       multilineTextAlignment(alignment), lineLimit(1), minimumScaleFactor(0.6),
       contentTransition('numericText', { countsDown }), animation(Animation.smooth({ duration: 0.4 }), props.endsAt),
       frame({ width: Math.ceil(digits * size * 0.63) + 2, alignment })]
     return props.paused ? <Text modifiers={mods}>{countsDown ? props.remainingLabel : props.elapsedLabel}</Text>
-      : <Text timerInterval={range} countsDown={countsDown} modifiers={mods} />
+      : countsDown ? environment.isStale ? <Text modifiers={mods}>0:00</Text> : <Text date={range.upper} dateStyle="timer" modifiers={mods} />
+      : <Text timerInterval={range} countsDown={false} modifiers={mods} />
   }
   // The window is shaded like a drum: dark at the top and bottom edges, lighter across the middle.
   const odometer = (size: number) => <HStack modifiers={[padding({ horizontal: 8, vertical: 2 }),
