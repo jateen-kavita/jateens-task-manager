@@ -40,3 +40,19 @@ test('a hidden task shares the tile at its own time, not one elsewhere', () => {
   const shared = tiles.find((tile) => tile.keys.includes('b'))!
   assert.deepEqual([shared.keys, shared.from, shared.to], [['a', 'b'], at(16), at(17)])
 })
+
+test('free time fills the gaps between tasks up to the rest window', async () => {
+  const { freeGaps } = await import('../src/domain/calendar.ts')
+  const at = (h: number, m = 0) => new Date(2026, 11, 21, h, m).getTime()
+  const gap = (from: number, to: number) => ({ from, to })
+  const history = gap(at(10, 15), at(12))
+  assert.deepEqual(freeGaps([history], at(23)), [gap(at(12), at(23))])
+  assert.deepEqual(freeGaps([history], at(23), at(17, 7)), [gap(at(17, 7), at(23))])
+  // Today, the time before the first task counts from now.
+  assert.deepEqual(freeGaps([gap(at(18), at(19))], at(23), at(17, 7)), [gap(at(17, 7), at(18)), gap(at(19), at(23))])
+  // Overlaps count once; a gap under 15 minutes is skipped.
+  assert.deepEqual(freeGaps([gap(at(9), at(13)), history, gap(at(13, 10), at(14))], at(23)), [gap(at(14), at(23))])
+  // A task that runs past 11 PM leaves nothing free after it.
+  assert.deepEqual(freeGaps([gap(at(22, 15), at(24))], at(24)), [])
+  assert.deepEqual(freeGaps([], at(23)), [])
+})

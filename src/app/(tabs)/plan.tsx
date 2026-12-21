@@ -3,6 +3,7 @@ import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { addDays, dayStart, remainingMinutes, reminderOffsets, repeatsBetween, type Task } from '../../domain/planner'
+import { freeGaps } from '../../domain/calendar'
 import { useStore } from '../../features/store'
 import { TaskRow, TaskTile, openTask } from '../../features/TaskBits'
 import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
@@ -12,7 +13,7 @@ import { SleepingCat } from '../../ui/Mascot'
 import { searchTasks } from '../../domain/search'
 import { SearchField } from '../../ui/SearchField'
 
-type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'now' }
+type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'now' } | { at: number; kind: 'free'; to: number }
 
 export default function PlanScreen() {
   const { plan, now, colors, setDone } = useStore()
@@ -27,17 +28,23 @@ export default function PlanScreen() {
     // Later occurrences of repeating tasks, so every day they repeat shows them.
     ...plan.tasks.flatMap((task) => repeatsBetween(task, date, end).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
   ].sort((a, b) => a.at - b.at)
+  const scheduled = items.filter((item) => item.kind === 'task' && !item.task.busy).length
+  const spans = items.flatMap((item) => item.kind === 'task' ? [{ from: item.at, to: item.at + item.task.minutes * 60_000 }] : [])
+  // Rest starts at 11 PM, or when the last task ends if that is later.
+  const sleepAt = Math.max(new Date(date).setHours(23, 0, 0, 0), ...spans.map((span) => span.to))
   if (isToday) {
     const index = items.findIndex((item) => item.at > now)
     items.splice(index === -1 ? items.length : index, 0, { at: now, kind: 'now' })
   }
+  // Free time between tasks is shown, so the list never jumps from noon to night.
+  if (scheduled) items.push(...freeGaps(spans, sleepAt, isToday ? now : undefined).map((gap) => ({ at: gap.from, to: gap.to, kind: 'free' as const })))
+  items.sort((a, b) => a.at - b.at)
   const due = plan.tasks.filter((task) => task.dueAt !== null && task.dueAt >= date && task.dueAt < end && (task.workAt === null || dayStart(task.workAt) !== date))
   // Ticked tasks stay in their list, crossed out, below the open ones.
   const doneLast = (a: Task, b: Task) => Number(!!a.doneAt) - Number(!!b.doneAt) || (b.doneAt ?? 0) - (a.doneAt ?? 0)
   const unscheduled = plan.tasks.filter((task) => task.workAt === null && !task.busy).sort(doneLast)
   const openCount = unscheduled.filter((task) => !task.doneAt).length
   const overdue = isToday ? plan.tasks.filter((task) => (!task.doneAt || task.doneAt >= today) && !task.busy && task.workAt !== null && task.workAt < today).sort(doneLast) : []
-  const scheduled = items.filter((item) => item.kind === 'task' && !item.task.busy).length
   const title = isToday ? 'Today\'s Tasks' : relativeDay(date, now) + '\'s Tasks'
 
   return <Screen tabbar>
@@ -75,6 +82,16 @@ export default function PlanScreen() {
           <T v="mono" color={colors.primary} style={{ width: 70 }}>{clock(now)}</T>
           <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary }} />
           <View style={{ flex: 1, height: 2, backgroundColor: colors.primary, borderRadius: 1 }} />
+        </View>
+        if (item.kind === 'free') return <View key={'free' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <T v="mono" color={colors.muted} style={{ width: 70 }}>{item.at === now ? '' : clock(item.at)}</T>
+          <Press style={{ flex: 1 }} label={'Free until ' + clock(item.to) + ', add a task'} haptic="select"
+            onPress={() => router.push({ pathname: '/task/new', params: { at: String(item.at) } })}>
+            <View style={[neu(colors).inset, { borderRadius: radius.lg, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+              <T v="bodySm" color={colors.muted} style={{ flex: 1 }}>Free until {clock(item.to)} · {minutesLabel(Math.round((item.to - item.at) / 60_000))}</T>
+              <MaterialIcons name="add" size={18} color={colors.faint} />
+            </View>
+          </Press>
         </View>
         const task = item.task
         if (task.busy) return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -124,7 +141,7 @@ export default function PlanScreen() {
         <PrimaryButton compact label="Add Task" icon="add" onPress={() => router.push({ pathname: '/task/new', params: { day: String(date) } })} />
       </Card>}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <T v="mono" color={colors.muted} style={{ width: 70 }}>11:00 PM</T>
+        <T v="mono" color={colors.muted} style={{ width: 70 }}>{clock(sleepAt)}</T>
         <View style={[neu(colors).inset, { flex: 1, borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
           <SleepingCat height={44} />
           <View style={{ flex: 1 }}>

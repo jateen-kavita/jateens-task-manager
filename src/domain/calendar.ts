@@ -76,3 +76,16 @@ export function taskTimes(spans: DaySpan[], gap = 14): number[] {
   }
   return shown.sort((a, b) => a - b)
 }
+
+/** Free stretches of 15 minutes or more from `start` (now, or the first item when omitted) up to `until`. */
+export function freeGaps(spans: { from: number; to: number }[], until: number, start?: number) {
+  const gaps: { from: number; to: number }[] = []
+  const sorted = [...spans].sort((a, b) => a.from - b.from)
+  let busyUntil = start ?? sorted[0]?.from ?? until
+  for (const next of [...sorted, { from: until, to: until }]) {
+    const from = busyUntil, to = Math.min(next.from, until)
+    if (to - from >= 15 * 60_000) gaps.push({ from, to })
+    busyUntil = Math.max(busyUntil, next.to)
+  }
+  return gaps
+}
