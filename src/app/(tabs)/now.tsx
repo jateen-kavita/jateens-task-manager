@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
-import { TaskChips, TaskRow, openTask } from '../../features/TaskBits'
+import { TaskChips, TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, minutesLabel, relativeDateTime, salutation } from '../../ui/format'
 import { Card, Empty, Press, PrimaryButton, ProgressBar, Screen, SecondaryButton, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
@@ -65,7 +65,7 @@ export default function Now() {
       : next ? <Card style={{ gap: 12 }}>
         <T v="overline" color={colors.success}>You're free right now</T>
         <Press label={next.title} onPress={() => openTask(next)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={[neu(colors).inset, styles.badge]}><MaterialCommunityIcons name="calendar-clock" size={30} color={colors.primary} /></View>
+          <TaskTile task={next} size={60} />
           <View style={{ flex: 1, gap: 2 }}>
             <T v="labelSm" color={colors.muted}>UP NEXT</T>
             <T v="headline" numberOfLines={2}>{next.title}</T>
@@ -119,6 +119,7 @@ export default function Now() {
 /** The task happening now: its slot, time left in it, and the actions. */
 function CurrentCard({ task, now, focused, onStart, onDone }: { task: Task; now: number; focused: boolean; onStart: () => void; onDone: () => void }) {
   const { colors } = useStore()
+  const tint = useTint(task)
   const slot = task.workAt !== null && task.workAt <= now
   const end = slot ? task.workAt! + task.minutes * 60_000 : null
   const left = end ? Math.max(1, Math.round((end - now) / 60_000)) : remainingMinutes(task)
@@ -129,8 +130,8 @@ function CurrentCard({ task, now, focused, onStart, onDone }: { task: Task; now:
         <T v="headline">{task.title}</T>
         <T v="mono" color={colors.muted}>{slot ? clock(task.workAt!) + ' – ' + clock(end!) + ' · ' : ''}{minutesLabel(left)} left</T>
       </Press>
-      <View style={[neu(colors).raised, styles.badge]}>
-        <MaterialCommunityIcons name={focused ? 'timer-sand' : 'timer-outline'} size={32} color={colors.primary} />
+      <View style={[neu(colors).raised, styles.badge, { backgroundColor: tint.soft }]}>
+        <MaterialCommunityIcons name={focused ? 'timer-sand' : 'timer-outline'} size={32} color={tint.solid} />
       </View>
     </View>
     {slot && <ProgressBar value={Math.min(1, (now - task.workAt!) / (task.minutes * 60_000))} />}

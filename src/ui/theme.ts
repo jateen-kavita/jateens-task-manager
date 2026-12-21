@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { TextStyle, ViewStyle } from 'react-native'
-import type { Area } from '../domain/planner'
+import type { Area, TaskColor } from '../domain/planner'
 
 export const light = {
   scheme: 'light' as 'light' | 'dark',
@@ -57,6 +57,24 @@ export const type: Record<string, TextStyle> = {
   labelSm: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16, letterSpacing: 0.2 },
   overline: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16, letterSpacing: 0.6, textTransform: 'uppercase' },
   mono: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+}
+
+/** Task colours: `solid` for icons and edges, `soft` for fills, `on` for text over the fill. */
+type Tint = { solid: string; soft: string; on: string }
+const tint = (solid: string, soft: string, on: string): Tint => ({ solid, soft, on })
+export const taskTints: Record<Palette['scheme'], Record<TaskColor, Tint>> = {
+  light: {
+    violet: tint('#5B53C7', '#DAD6FA', '#241E78'), blue: tint('#2563EB', '#CFE0FD', '#123A7A'), teal: tint('#0B7F75', '#BFEBE4', '#0B4A45'),
+    green: tint('#2B7F47', '#CDEBC6', '#14502A'), yellow: tint('#947000', '#F8E7A0', '#5A4300'), orange: tint('#B8590A', '#FCD9B6', '#6E3406'),
+    red: tint('#C93434', '#FBCFCB', '#7E1717'), pink: tint('#C2327F', '#F9CDE4', '#7A1650'), brown: tint('#7D5034', '#E3CDBB', '#4F2F1B'),
+    slate: tint('#555E6C', '#D0D6DF', '#2A323D'),
+  },
+  dark: {
+    violet: tint('#8982F9', '#342F70', '#E5E2FF'), blue: tint('#6FA3FF', '#1E3A6B', '#D6E5FF'), teal: tint('#3CC9BA', '#144A46', '#C9F7F0'),
+    green: tint('#5EE099', '#1B4A30', '#C8F7DC'), yellow: tint('#F0CB4B', '#4D3F0E', '#FFF0B8'), orange: tint('#F9A45C', '#57320F', '#FFE0C2'),
+    red: tint('#FF8980', '#5A2226', '#FFD6D3'), pink: tint('#F58AC2', '#56203F', '#FFD6EB'), brown: tint('#D0A183', '#46301F', '#F3DECF'),
+    slate: tint('#A8B3C2', '#343D4B', '#E3E9F1'),
+  },
 }
 
 export const radius = { xs: 6, sm: 8, md: 12, lg: 16, xl: 24, full: 999 }

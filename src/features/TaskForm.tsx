@@ -3,13 +3,14 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, withReminders, type Repeat, type Task } from '../domain/planner'
+import { minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, Segmented, SlideAction, T, Toggle } from '../ui/kit'
-import { neu, radius, type } from '../ui/theme'
+import { neu, radius, taskTints, type } from '../ui/theme'
 import { parseSmartCapture } from './capture'
 import { useStore } from './store'
+import { TaskTile } from './TaskBits'
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const durations = [5, 10, 15, 25, 30, 45, 60, 90, 120, 180, 240]
@@ -114,6 +115,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     setStep('')
   }
 
+  const tints = taskTints[colors.scheme]
   const p = progress(draft)
   const offsets = reminderOffsets(draft)
   const alertTimes = reminderTimes(draft)
@@ -170,7 +172,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
       </View>}
     </Card> : <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-        <IconTile size={48} />
+        <TaskTile task={draft} size={48} />
         <TextInput value={draft.title} onChangeText={(title) => update({ title })} multiline maxLength={160} accessibilityLabel="Task title"
           style={[type.headline, { color: draft.doneAt ? colors.faint : colors.ink, flex: 1, paddingTop: 0 }]} />
       </View>
@@ -183,6 +185,27 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
         {draft.dueAt !== null && !draft.doneAt && draft.dueAt < now && <Chip label="Overdue" tone="danger" />}
       </View>
     </Card>}
+
+    <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <MaterialIcons name="palette" size={18} color={tints[taskColor(draft)].solid} />
+        <T v="titleSm" style={{ flex: 1 }}>Colour</T>
+        <Chip label="Auto" tone="raised" selected={!draft.color} onPress={() => setDraft(({ color: _old, ...rest }) => rest)} />
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 }}>
+        {taskColors.map((color) => {
+          const on = taskColor(draft) === color
+          return <View key={color} style={{ width: '20%', alignItems: 'center' }}>
+            <Press label={color + ' colour'} haptic="select" selected={on} onPress={() => update({ color })}
+              style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: on ? tints[color].solid : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: tints[color].soft, borderWidth: 2, borderColor: tints[color].solid, alignItems: 'center', justifyContent: 'center' }}>
+                {on && <MaterialIcons name="check" size={18} color={tints[color].on} />}
+              </View>
+            </Press>
+          </View>
+        })}
+      </View>
+    </Card>
 
     <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

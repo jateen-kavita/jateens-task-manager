@@ -91,10 +91,10 @@ export function Chip({ label, icon, tone = 'inset', mono, onPress, selected }: {
   return onPress ? <Press onPress={onPress} haptic="select" selected={selected} label={label}>{body}</Press> : body
 }
 
-export function IconTile({ area, icon, size = 44, tint }: { area?: Area; icon?: CommunityIconName; size?: number; tint?: string }) {
+export function IconTile({ area, icon, size = 44, tint, fill }: { area?: Area; icon?: CommunityIconName; size?: number; tint?: string; fill?: string }) {
   const colors = useColors()
   const color = tint ?? (area ? areaTint[area] : colors.primary)
-  return <View style={[neu(colors).raised, { width: size, height: size, borderRadius: size * 0.3, alignItems: 'center', justifyContent: 'center' }]}>
+  return <View style={[neu(colors).raised, { width: size, height: size, borderRadius: size * 0.3, alignItems: 'center', justifyContent: 'center' }, fill ? { backgroundColor: fill } : undefined]}>
     <MaterialCommunityIcons name={icon ?? (area ? areaIcon[area] : 'checkbox-marked-circle-outline')} size={size * 0.5} color={color} />
   </View>
 }

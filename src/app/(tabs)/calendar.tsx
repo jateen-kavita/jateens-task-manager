@@ -3,15 +3,15 @@ import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { freeSlots, layoutLanes, shownEnd, taskTimes } from '../../domain/calendar'
-import { addDays, dayStart, repeatsBetween } from '../../domain/planner'
+import { addDays, dayStart, repeatsBetween, taskColor, type TaskColor } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { openTask } from '../../features/TaskBits'
 import { clock, dayName, monthLabel, weekStrip } from '../../ui/format'
 import { Card, DayStrip, IconTile, Press, Screen, T } from '../../ui/kit'
-import { neu, radius } from '../../ui/theme'
+import { neu, radius, taskTints } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
 
-type Span = { key: string; title: string; tone: 'task' | 'done' | 'block'; range: string; day: number; from: number; to: number; onPress: () => void }
+type Span = { key: string; title: string; tone: 'task' | 'done' | 'block'; color: TaskColor; range: string; day: number; from: number; to: number; onPress: () => void }
 /** Height of one hour. Everything is drawn to scale, so half an hour is half a row. */
 const ROW = 72
 /** Room above the first line for its time label. */
@@ -50,10 +50,10 @@ export default function Calendar() {
   for (const task of plan.tasks) {
     const length = Math.max(task.minutes, 1) * 60_000
     const tone = task.busy ? 'block' : 'task'
-    if (task.workAt !== null) add({ key: 'w' + task.id, title: task.title, tone: task.doneAt ? 'done' : tone, onPress: () => openTask(task) },
+    if (task.workAt !== null) add({ key: 'w' + task.id, title: task.title, color: taskColor(task), tone: task.doneAt ? 'done' : tone, onPress: () => openTask(task) },
       task.workAt, task.workAt + length)
     for (const at of repeatsBetween(task, days[0], addDays(days[2], 1))) {
-      add({ key: 'r' + task.id + at, title: task.title, tone, onPress: () => openTask(task) }, at, at + length)
+      add({ key: 'r' + task.id + at, title: task.title, color: taskColor(task), tone, onPress: () => openTask(task) }, at, at + length)
     }
   }
   const used: number[] = []
@@ -68,11 +68,7 @@ export default function Calendar() {
   // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
   const dayHours = Array.from({ length: 18 }, (_, i) => i + 6)
   const hours = [...new Set([...dayHours, ...used, ...(showNow ? [nowHour] : [])])].sort((a, b) => a - b)
-  const toneStyle = (tone: Span['tone']) => ({
-    task: [{ backgroundColor: colors.primarySoft, borderRadius: radius.md }, colors.onPrimarySoft, colors.onPrimarySoft],
-    done: [{ backgroundColor: colors.successSoft, borderRadius: radius.md }, colors.onSuccessSoft, colors.onSuccessSoft],
-    block: [{ ...neu(colors).inset, backgroundColor: colors.high, borderRadius: radius.md }, colors.ink, colors.muted],
-  } as const)[tone]
+  const tints = taskTints[colors.scheme]
   /** Vertical position of a moment inside its day column. */
   const y = (at: number) => {
     const hour = new Date(at).getHours()
@@ -136,16 +132,16 @@ export default function Calendar() {
               const height = Math.max(yEnd(span.to) - top - 2, MIN_HEIGHT)
               const showRange = height >= 32
               const { lane, of } = lanes.get(span.key) ?? { lane: 0, of: 1 }
-              const [box, color, sub] = toneStyle(span.tone)
+              const { solid, soft, on: color } = tints[span.color]
               return <Press key={span.key} label={span.title + ', ' + span.range} onPress={span.onPress}
                 style={{ position: 'absolute', top, left: (lane / of * 100) + '%', width: (100 / of) + '%', paddingRight: lane < of - 1 ? 3 : 0 }}>
-                <View style={[box, { height, paddingHorizontal: 6, paddingVertical: height > 50 ? 6 : 0, borderRadius: height > 50 ? radius.md : radius.xs, overflow: 'hidden', justifyContent: height > 50 ? 'flex-start' : 'center' }]}>
+                <View style={[{ backgroundColor: soft, borderLeftWidth: 3, borderLeftColor: solid, opacity: span.tone === 'done' ? 0.6 : 1 }, { height, paddingHorizontal: 6, paddingVertical: height > 50 ? 6 : 0, borderRadius: height > 50 ? radius.md : radius.xs, overflow: 'hidden', justifyContent: height > 50 ? 'flex-start' : 'center' }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                     {span.tone === 'block' && <MaterialIcons name="lock-outline" size={12} color={color} />}
                     {span.tone === 'done' && <MaterialIcons name="check" size={12} color={color} />}
-                    <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1 }}>{span.title}</T>
+                    <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1, textDecorationLine: span.tone === 'done' ? 'line-through' : 'none' }}>{span.title}</T>
                   </View>
-                  {showRange && <T v="labelSm" color={sub} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.range}</T>}
+                  {showRange && <T v="labelSm" color={color} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.range}</T>}
                 </View>
               </Press>
             })}
@@ -158,9 +154,9 @@ export default function Calendar() {
       </View>
     </Card>
     <View style={{ flexDirection: 'row', gap: 14, flexWrap: 'wrap', justifyContent: 'center' }}>
-      {([['Task', colors.primarySoft], ['Done', colors.successSoft], ['Busy', colors.high]] as const).map(([label, color]) =>
+      {([['Done', 'check'], ['Busy', 'lock-outline']] as const).map(([label, icon]) =>
         <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-          <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: color }} />
+          <MaterialIcons name={icon} size={13} color={colors.muted} />
           <T v="labelSm" color={colors.muted}>{label}</T>
         </View>)}
     </View>

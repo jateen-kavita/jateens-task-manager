@@ -101,3 +101,23 @@ test('tasks carry several reminders, and an old single reminder becomes a list',
   assert.equal('remindBefore' in task, false)
   assert.deepEqual(reminderTimes(task), [base.workAt - 30 * 60_000, base.workAt])
 })
+
+test('task colours sync, and an API that drops them cannot cause endless resends', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const { taskColor, taskColors } = await import('../src/domain/planner.ts')
+  const plain = { id, title: 'Gym', area: 'Personal' as const, minutes: 30, priority: 1, workAt: null, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }
+  const task = { ...plain, color: 'teal' as const }
+  assert.deepEqual(readValue('task', id, task), task)
+  assert.equal(readValue('task', id, { ...plain, color: 'neon' }), undefined)
+  assert.equal(taskColor(task), 'teal')
+  assert.equal(taskColor(plain), taskColor({ title: ' gym ' }))
+  assert.ok(taskColors.includes(taskColor(plain)))
+
+  let stored = newWorkspace()
+  stored = queuePlan(stored, { ...stored.plan, tasks: [task] }, true)
+  const sent = nextMutation(stored, () => op)
+  assert.ok(sent.mutation)
+  stored = acceptMutation(sent.workspace, sent.mutation, { ...result(sent.mutation), value: plain }, false)
+  assert.equal(nextMutation(stored, () => secondOp).mutation, null)
+  assert.deepEqual(stored.plan.tasks, [task])
+})

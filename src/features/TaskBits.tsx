@@ -1,11 +1,18 @@
 import { View } from 'react-native'
 import { router } from 'expo-router'
-import { remainingMinutes, type Task } from '../domain/planner'
+import { remainingMinutes, taskColor, type Task } from '../domain/planner'
 import { dueLabel, minutesLabel, progress } from '../ui/format'
 import { Chip, IconTile, Press, PrimaryButton, T } from '../ui/kit'
-import { useColors } from '../ui/theme'
+import { taskTints, useColors } from '../ui/theme'
 
 export const openTask = (task: Task) => router.push({ pathname: '/task/[id]', params: { id: task.id } })
+
+/** The colours a task is drawn in, for the current theme. */
+export const useTint = (task: Pick<Task, 'title' | 'color'>) => taskTints[useColors().scheme][taskColor(task)]
+export function TaskTile({ task, size }: { task: Task; size?: number }) {
+  const tint = useTint(task)
+  return <IconTile size={size} tint={tint.solid} fill={tint.soft} icon={task.busy ? 'lock-outline' : undefined} />
+}
 
 /** Compact list row: icon tile, title, one-line meta and an optional Start button. */
 export function TaskRow({ task, now, onStart, meta, last }: { task: Task; now: number; onStart?: () => void; meta?: string; last?: boolean }) {
@@ -15,7 +22,7 @@ export function TaskRow({ task, now, onStart, meta, last }: { task: Task; now: n
   return <Press onPress={() => openTask(task)} label={task.title} haptic="select">
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12,
       borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.line }}>
-      <IconTile />
+      <TaskTile task={task} />
       <View style={{ flex: 1, gap: 2 }}>
         <T v="titleSm" numberOfLines={2} color={task.doneAt ? colors.faint : colors.ink}
           style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
