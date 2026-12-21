@@ -1,4 +1,6 @@
 export type Area = 'Work' | 'Study' | 'Personal'
+export const taskColors = ['violet', 'blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'brown', 'slate'] as const
+export type TaskColor = typeof taskColors[number]
 export type Task = {
   id: string
   title: string
@@ -20,6 +22,8 @@ export type Task = {
   repeat?: Repeat
   /** Busy time (a meeting, commute, socialising): holds its slot instead of being work to do. Omitted when false. */
   busy?: true
+  /** Chosen colour; omitted when automatic (see taskColor). */
+  color?: TaskColor
 }
 /** `days` are weekdays (0 = Sunday … 6 = Saturday). */
 export type Repeat = { every: 'day' } | { every: 'week'; days: number[] }
@@ -81,6 +85,13 @@ export const minutesUntilLabel = (minutes: number) => minutes % 1440 === 0 ? (mi
   : minutes % 60 === 0 ? (minutes / 60) + (minutes === 60 ? ' hour' : ' hours') : minutes + ' min'
 /** When each reminder fires, earliest first. */
 export const reminderTimes = (task: Task) => task.workAt === null ? [] : reminderOffsets(task).map((offset) => task.workAt! - offset * 60_000)
+/** A task's colour: the chosen one, or one picked from its title, so the same task always looks the same. Grey is never automatic. */
+export function taskColor(task: Pick<Task, 'title' | 'color'>): TaskColor {
+  if (task.color) return task.color
+  let hash = 0
+  for (const char of task.title.trim().toLowerCase()) hash = (Math.imul(hash, 31) + char.codePointAt(0)!) >>> 0
+  return taskColors[hash % (taskColors.length - 1)]
+}
 export const emptyPlan: Plan = {
   tasks: [], notes: [], blocks: [], session: null, window: 30, theme: 'system', welcomed: false,
 }

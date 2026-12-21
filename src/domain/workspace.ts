@@ -93,7 +93,11 @@ export function acceptMutation(workspace: Workspace, sent: Mutation, change: Cha
   const entry=workspace.sync.pending[key]
   if (!entry || entry.flight?.operationId!==sent.operationId) return workspace
   const current=workspace.sync.known[key]
-  const latest=current && current.revision>change.revision ? current : change
+  const newer=current && current.revision>change.revision
+  // An older API may not know a new field and leave it out of its answer. The write still landed, so keep what
+  // was sent instead of sending it again and again.
+  const settled=!conflict && !newer && sameValue(entry.value,sent.value)
+  const latest=newer ? current : settled ? {...change,value:sent.value} : change
   const known={...workspace.sync.known,[key]:latest}
   const same=sameValue(entry.value,latest.value)
   const pending=same ? remove(workspace.sync.pending,key)

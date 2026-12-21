@@ -4,9 +4,9 @@ import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { addDays, dayStart, remainingMinutes, reminderOffsets, repeatsBetween, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
-import { TaskRow, openTask } from '../../features/TaskBits'
+import { TaskRow, TaskTile, openTask } from '../../features/TaskBits'
 import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
-import { Card, Chip, DayStrip, IconTile, Press, PrimaryButton, Screen, T } from '../../ui/kit'
+import { Card, Chip, DayStrip, Press, PrimaryButton, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
 import { searchTasks } from '../../domain/search'
@@ -78,7 +78,7 @@ export default function PlanScreen() {
           <T v="mono" color={colors.muted} style={{ width: 70 }}>{clock(task.workAt!)}</T>
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
-              <MaterialIcons name="lock-outline" size={18} color={colors.muted} />
+              <TaskTile task={task} size={34} />
               <View style={{ flex: 1 }}>
                 <T v="titleSm">{task.title}</T>
                 <T v="mono" color={colors.muted}>Busy · {clock(task.workAt!)}–{clock(task.workAt! + task.minutes * 60_000)}</T>
@@ -93,7 +93,7 @@ export default function PlanScreen() {
           <T v="mono" color={!past && isToday && !task.doneAt ? colors.primary : colors.muted} style={{ width: 70 }}>{clock(task.workAt!)}</T>
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <Card style={{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt ? 0.7 : 1 }}>
-              <IconTile size={40} />
+              <TaskTile task={task} size={40} />
               <View style={{ flex: 1, gap: 6 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

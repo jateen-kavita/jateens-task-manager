@@ -4,8 +4,8 @@ import { expoGo } from '../appLock'
 import { clock } from '../../ui/format'
 import type { FocusActivityProps } from './FocusActivity'
 
-type Instance = { update: (props: FocusActivityProps) => Promise<void>; end: (policy?: 'default' | 'immediate') => Promise<void> }
-type Factory = { start: (props: FocusActivityProps, url?: string) => Instance; getInstances: () => Instance[] }
+type Instance = { update: (props: FocusActivityProps, staleDate?: Date) => Promise<void>; end: (policy?: 'default' | 'immediate') => Promise<void> }
+type Factory = { start: (props: FocusActivityProps, url?: string, staleDate?: Date) => Instance; getInstances: () => Instance[] }
 
 let factory: Factory | null | undefined
 /** Live Activities need the installed app (not Expo Go) on iOS 16.2 or later. */
@@ -27,6 +27,11 @@ let current: Instance | null = null
 let lastKey = ''
 
 const pad = (n: number) => String(n).padStart(2, '0')
+/** 9:39 or 1:05:00, the way iOS writes its own timers. */
+const timerLabel = (seconds: number) => {
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60
+  return (hours ? hours + ':' + pad(minutes) : minutes) + ':' + pad(seconds % 60)
+}
 
 function propsFor(plan: Plan, now: number): FocusActivityProps | null {
   const session = plan.session
@@ -42,8 +47,10 @@ function propsFor(plan: Plan, now: number): FocusActivityProps | null {
     startedAt: paused ? now : session.deadline! - session.plannedSeconds * 1000,
     endsAt,
     paused,
-    remainingLabel: pad(Math.floor(left / 60)) + ':' + pad(left % 60),
-    endsLabel: paused ? 'paused' : 'ends ' + clock(endsAt),
+    remainingLabel: timerLabel(left),
+    elapsedLabel: paused ? timerLabel(session.plannedSeconds - left) : '',
+    elapsedShare: paused ? 1 - left / Math.max(1, session.plannedSeconds) : 0,
+    endsLabel: paused ? '' : clock(endsAt),
     stepsDone: done,
     stepsTotal: task.steps.length,
   }
@@ -65,8 +72,10 @@ export function syncFocusActivity(plan: Plan) {
       current = null
       return
     }
-    if (current) await current.update(props)
-    else current = live.start(props, 'daymark://focus')
+    // Marked out of date when the time is up, so the countdown rests at 0:00 even while Daymark is suspended.
+    const staleDate = props.paused ? undefined : new Date(props.endsAt)
+    if (current) await current.update(props, staleDate)
+    else current = live.start(props, 'daymark://focus', staleDate)
   }).catch(() => { current = null; lastKey = '' })
   return queue
 }
