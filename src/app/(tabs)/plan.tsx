@@ -41,19 +41,21 @@ function WeekRow({ week, today, last }: { week: ReturnType<typeof weekProgress>[
   </Press>
 }
 
-/** Room above the first and below the last time label, up to their middles: the now line moves between those two points. */
-const EDGE = 23
+/**
+ * The now line moves between these distances from a running row's top and bottom. The start and end times sit just outside them,
+ * so the real time can stay exactly level with its line without touching either.
+ */
+const EDGE = 25
 
 /** Beside the task card: the start time above the end time, both in the task's colour, and the real time between them while it's going on. */
 function Times({ task, share }: { task: Task; share: number | null }) {
   const { colors, now } = useStore()
   const tint = useTint(task).solid
   const color = isSleep(task) ? colors.muted : tint
-  return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: share !== null ? EDGE - 8 : task.busy ? 10 : 15 }}>
+  return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: share !== null ? 0 : task.busy ? 10 : 15 }}>
     <T v="mono" color={color} style={{ opacity: task.doneAt ? 0.6 : 1 }}>{clock(task.workAt!)}</T>
     <T v="mono" color={color} style={{ opacity: task.doneAt ? 0.6 : 1 }}>{clock(task.workAt! + task.minutes * 60_000)}</T>
-    {/* Kept clear of the start and end labels, so it may sit a little off the line near either end. */}
-    {share !== null && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: EDGE + 17, bottom: EDGE + 17 }}>
+    {share !== null && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: EDGE, bottom: EDGE }}>
       <View style={{ position: 'absolute', left: 0, right: 0, top: `${share * 100}%` }}>
         <T v="mono" color={colors.primary} style={{ marginTop: -8, fontWeight: '700' }}>{clock(now)}</T>
       </View>
@@ -150,7 +152,7 @@ export default function PlanScreen() {
         const task = item.task
         const share = item === runningItem ? going!.share : null
         const row = { ref: share === null ? undefined : openAt.line, collapsable: false,
-          style: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8, minHeight: share === null ? undefined : 96 } }
+          style: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8, minHeight: share === null ? undefined : 100 } }
         if (task.busy) return <View key={task.id + ':' + item.at} {...row}>
           <Times task={task} share={share} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
