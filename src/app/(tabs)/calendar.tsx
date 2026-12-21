@@ -17,6 +17,8 @@ const ROW = 72
 /** Room above the first line for its time label. */
 const TOP = 8
 const MIN_HEIGHT = 20
+/** Fits "10:30 AM" at full size. */
+const TIME_WIDTH = 60
 const HOUR = 3_600_000
 /** "1 – 4 PM", or "11 AM – 1 PM" when the halves differ. */
 const rangeLabel = (from: number, to: number) => {
@@ -24,8 +26,8 @@ const rangeLabel = (from: number, to: number) => {
   const [[aTime, aHalf], [bTime, bHalf]] = [part(from), part(to)]
   return (aHalf === bHalf ? aTime : aTime + '\u00A0' + aHalf) + ' – ' + bTime + '\u00A0' + bHalf
 }
-// A non-breaking space keeps "11 PM" on one line.
-const hourLabel = (hour: number) => (hour % 12 || 12) + '\u00A0' + (hour < 12 ? 'AM' : 'PM')
+/** "9 AM" or "9:30 AM"; a non-breaking space keeps it on one line. */
+const timeLabel = (hour: number, minute: number) => (hour % 12 || 12) + (minute ? ':' + minute : '') + '\u00A0' + (hour < 12 ? 'AM' : 'PM')
 
 export default function Calendar() {
   const { plan, now, colors } = useStore()
@@ -59,6 +61,7 @@ export default function Calendar() {
   }
   const lanes = new Map(days.flatMap((day) => [...layoutLanes(spans.filter((span) => span.day === day))]))
   const nowHour = new Date(now).getHours()
+  const nowHalf = new Date(now).getMinutes() < 30 ? 0 : 30
   const showNow = days.includes(today)
   // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
   const dayHours = Array.from({ length: 18 }, (_, i) => i + 6)
@@ -100,18 +103,16 @@ export default function Calendar() {
         <T v="labelSm" color={colors.primary}>{dayName(days[0])} {new Date(days[0]).getDate()} – {dayName(days[2])} {new Date(days[2]).getDate()}</T>
       </View>
       <View style={{ flexDirection: 'row', gap: 6, borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 6 }}>
-        <T v="labelSm" color={colors.muted} style={{ width: 46 }}>Time</T>
+        <T v="labelSm" color={colors.muted} style={{ width: TIME_WIDTH }}>Time</T>
         {days.map((day) => <T key={day} v="labelSm" color={day === today ? colors.primary : colors.ink} style={{ flex: 1, textAlign: 'center' }}>
           {dayName(day)} {new Date(day).getDate()}</T>)}
       </View>
       <View style={{ flexDirection: 'row', gap: 6, paddingTop: TOP }}>
-        <View style={{ width: 46, height: hours.length * ROW }}>
-          {/* Each label is centred on its line: the hour, and a fainter half hour. */}
-          {hours.map((hour, row) => <View key={hour} style={{ position: 'absolute', top: row * ROW - 8, left: 0, right: 0 }}>
-            <T v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-              color={showNow && hour === nowHour ? colors.primary : colors.muted}>{hourLabel(hour)}</T>
-            <T v="mono" numberOfLines={1} color={colors.faint} style={{ position: 'absolute', top: ROW / 2, fontSize: 10 }}>{(hour % 12 || 12) + ':30'}</T>
-          </View>)}
+        <View style={{ width: TIME_WIDTH, height: hours.length * ROW }}>
+          {/* Each label is centred on its line; hours and half hours look the same. */}
+          {hours.flatMap((hour, row) => [0, 30].map((minute) => <T key={hour + ':' + minute} v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+            color={showNow && hour === nowHour && minute === nowHalf ? colors.primary : colors.muted}
+            style={{ position: 'absolute', top: (row + minute / 60) * ROW - 8, left: 0, right: 0 }}>{timeLabel(hour, minute)}</T>))}
         </View>
         {days.map((day) => {
           const daySpans = spans.filter((span) => span.day === day)
