@@ -61,14 +61,13 @@ function Times({ task, share }: { task: Task; share: number | null }) {
   </View>
 }
 
-/** The now line across a running task's card, as far down as the task is through. It lies on top and hides what is behind it. */
-function NowMark({ share, fill }: { share: number; fill: string }) {
+/** The now line across a running task's card, as far down as the task is through. It floats over the card; everything behind it stays visible. */
+function NowMark({ share }: { share: number }) {
   const { colors } = useStore()
   return <View pointerEvents="none" style={{ position: 'absolute', left: -5, right: 0, top: EDGE, bottom: EDGE }}>
     <View style={{ position: 'absolute', left: 0, right: 0, top: `${share * 100}%`, marginTop: -5, height: 10, flexDirection: 'row', alignItems: 'center' }}>
-      <View style={{ position: 'absolute', left: 8, right: 3, top: 1, bottom: 1, backgroundColor: fill }} />
       <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary }} />
-      <View style={{ flex: 1, height: 2, backgroundColor: colors.primary }} />
+      <View style={{ flex: 1, height: 2, backgroundColor: colors.primary, boxShadow: '0px 2px 4px rgba(40,34,110,0.35)' }} />
     </View>
   </View>
 }
@@ -162,7 +161,7 @@ export default function PlanScreen() {
                 <T v="mono" color={colors.muted}>{task.doneAt ? 'Done' : 'Busy'} · {minutesLabel(task.minutes)}</T>
               </View>
             </View>
-            {share !== null && <NowMark share={share} fill={colors.inset} />}
+            {share !== null && <NowMark share={share} />}
           </Press>
         </View>
         const upcoming = !!item.upcoming
@@ -191,7 +190,7 @@ export default function PlanScreen() {
                 <MaterialIcons name={task.doneAt ? 'check-circle' : 'radio-button-unchecked'} size={26} color={task.doneAt ? colors.success : colors.faint} />
               </Press>}
             </Card>
-            {share !== null && <NowMark share={share} fill={isSleep(task) ? colors.inset : colors.raised} />}
+            {share !== null && <NowMark share={share} />}
           </Press>
         </View>
       })}
