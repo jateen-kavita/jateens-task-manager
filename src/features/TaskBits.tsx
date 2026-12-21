@@ -19,7 +19,7 @@ export function TaskTile({ task, size }: { task: Task; size?: number }) {
 }
 
 /** Compact list row: icon tile, title, one-line meta and an optional Start button. */
-export function TaskRow({ task, now, onStart, onToggle, meta, last }: { task: Task; now: number; onStart?: () => void; onToggle?: () => void; meta?: string; last?: boolean }) {
+export function TaskRow({ task, now, onStart, onToggle, onToday, meta, last }: { task: Task; now: number; onStart?: () => void; onToggle?: () => void; onToday?: () => void; meta?: string; last?: boolean }) {
   const colors = useColors()
   const p = progress(task)
   const line = meta ?? [minutesLabel(remainingMinutes(task)), p.total && p.summary, !p.total && dueLabel(task, now)].filter(Boolean).join(' · ')
@@ -31,6 +31,7 @@ export function TaskRow({ task, now, onStart, onToggle, meta, last }: { task: Ta
         <T v="titleSm" numberOfLines={2} color={task.doneAt ? colors.faint : colors.ink}
           style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
         <T v="bodySm" color={colors.muted} numberOfLines={1}>{line}</T>
+        {onToday && <View style={{ alignSelf: 'flex-start', marginTop: 4 }}><Chip icon="today" label="Do today" tone="primary" onPress={onToday} /></View>}
       </View>
       {onToggle ? <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={onToggle} style={{ padding: 6, marginRight: -6 }}>
         <MaterialIcons name={task.doneAt ? 'check-circle' : 'radio-button-unchecked'} size={26} color={task.doneAt ? colors.success : colors.faint} />

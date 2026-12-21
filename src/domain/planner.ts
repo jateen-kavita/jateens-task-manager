@@ -219,6 +219,49 @@ function occurrenceId(id: string, at: number) {
   }
   return [out.slice(0, 8), out.slice(8, 12), '4' + out.slice(13, 16), '8' + out.slice(17, 20), out.slice(20)].join('-')
 }
+/** Days on which a repeating task has a record: its open day, and every ticked day (true when done). */
+function recordedDays(tasks: Task[], task: Task) {
+  const days = new Map<number, boolean>([[dayStart(task.workAt!), false]])
+  for (const item of tasks) if (!item.repeat && item.workAt !== null && (item.id === occurrenceId(task.id, item.workAt) || item.title === task.title)) {
+    const day = dayStart(item.workAt)
+    days.set(day, days.get(day) || item.doneAt !== null)
+  }
+  return days
+}
+const isDueOn = (repeat: Repeat, day: number) => repeat.every === 'day' || repeat.days.includes(new Date(day).getDay())
+export type WeekDay = { day: number; state: 'done' | 'missed' | 'open' | 'off' }
+/** How each repeating task went in the week (Monday to Sunday) containing `date`. Busy time and sleep are left out. */
+export function weekProgress(tasks: Task[], date: number, now: number): { task: Task; days: WeekDay[]; done: number; due: number }[] {
+  const monday = addDays(dayStart(date), -((new Date(date).getDay() + 6) % 7))
+  const today = dayStart(now)
+  return tasks.filter((task) => task.repeat && task.workAt !== null && !task.busy && !isSleep(task)).map((task) => {
+    const recorded = recordedDays(tasks, task)
+    const first = Math.min(...recorded.keys())
+    const days = Array.from({ length: 7 }, (_, i): WeekDay => {
+      const day = addDays(monday, i)
+      if (recorded.get(day)) return { day, state: 'done' }
+      if (day < first || !isDueOn(task.repeat!, day)) return { day, state: 'off' }
+      return { day, state: day < today ? 'missed' : 'open' }
+    })
+    return { task, days, done: days.filter((item) => item.state === 'done').length, due: days.filter((item) => item.state !== 'off').length }
+  }).filter((week) => week.due > 0)
+}
+/** The next free stretch today that fits `task`, from now until sleep (11 PM without one); null when there is none. */
+export function freeToday(plan: Plan, task: Task, now: number): number | null {
+  const midnight = addDays(dayStart(now), 1)
+  const length = task.minutes * 60_000
+  const taken = [...plan.blocks.map((block) => ({ from: block.start, to: block.end })),
+    ...plan.tasks.filter((item) => item.id !== task.id && !item.doneAt && item.workAt !== null)
+      .flatMap((item) => [item.workAt!, ...repeatsBetween(item, now, midnight, plan.tasks)].map((from) => ({ from, to: from + item.minutes * 60_000 })))]
+    .filter((span) => span.to > now && span.from < midnight).sort((a, b) => a.from - b.from)
+  const sleeps = plan.tasks.filter((item) => isSleep(item) && item.workAt !== null)
+    .flatMap((item) => [item.workAt!, ...repeatsBetween(item, now, midnight, plan.tasks)]).filter((at) => at > now && at < midnight)
+  const end = sleeps.length ? Math.min(...sleeps) : new Date(now).setHours(23, 0, 0, 0)
+  const step = 5 * 60_000
+  let at = Math.ceil(now / step) * step
+  for (const span of taken) if (span.from < at + length && span.to > at) at = Math.ceil(span.to / step) * step
+  return at + length <= end ? at : null
+}
 /**
  * Days in [from, to) when a repeating task was due but never ticked. Only days that are over count, starting from its first
  * known occurrence. Worked out from the schedule and the done copies, so nothing extra is stored.
@@ -230,11 +273,10 @@ export function missedRepeats(tasks: Task[], from: number, to: number, now: numb
   for (const task of tasks) {
     const { repeat, workAt } = task
     if (!repeat || workAt === null || task.busy) continue
-    const own = tasks.filter((item) => !item.repeat && item.workAt !== null && (item.id === occurrenceId(task.id, item.workAt) || item.title === task.title))
-    const days = new Set([workAt, ...own.map((item) => item.workAt!)].map(dayStart))
+    const days = recordedDays(tasks, task)
     const time = new Date(workAt)
-    for (let day = Math.max(dayStart(from), Math.min(...days)); day < end; day = addDays(day, 1)) {
-      if (days.has(day) || (repeat.every === 'week' && !repeat.days.includes(new Date(day).getDay()))) continue
+    for (let day = Math.max(dayStart(from), Math.min(...days.keys())); day < end; day = addDays(day, 1)) {
+      if (days.has(day) || !isDueOn(repeat, day)) continue
       missed.push({ task, at: new Date(day).setHours(time.getHours(), time.getMinutes(), 0, 0) })
     }
   }
@@ -266,6 +308,15 @@ export function completeInList(tasks: Task[], id: string, now: number, at?: numb
     next = { ...next, workAt, dueAt: next.dueAt === null ? null : next.dueAt + (workAt - next.workAt!) }
   }
   return [...others.map((item) => item.id === id ? next : item), finished]
+}
+/** Takes back a tick made a moment ago. `before` is the task as it was; the ticked day of a repeating task opens again. */
+export function undoTick(tasks: Task[], before: Task, at: number | null): Task[] {
+  if (!before.repeat || before.workAt === null || at === null) return tasks.map((item) => item.id === before.id ? { ...item, doneAt: null } : item)
+  const finishedId = occurrenceId(before.id, at)
+  const finished = tasks.find((item) => item.id === finishedId)
+  if (!finished) return tasks
+  return tasks.filter((item) => item.id !== finishedId)
+    .map((item) => item.id !== before.id || at !== before.workAt ? item : { ...before, focusedSeconds: finished.focusedSeconds })
 }
 /** Ticks every sleep whose end has passed, at the time it ended. Returns the same plan when there is nothing to tick. */
 export function tickSleep(plan: Plan, now: number): Plan {

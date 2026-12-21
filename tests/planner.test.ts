@@ -191,3 +191,45 @@ test('sleep ticks itself when it ends, every night', async () => {
   assert.deepEqual(nights.filter((item) => item.doneAt).map((item) => item.doneAt), [at(19, 6), at(20, 6), at(21, 6)])
   assert.deepEqual(['Sleep', 'sleep early', 'Sleep 😴', 'Sleep study notes', 'Buy sleeping bag'].map((title) => isSleep({ title })), [true, true, true, false, false])
 })
+
+test('undo takes back a tick, including on a repeating task', async () => {
+  const { completeInList, undoTick } = await import('../src/domain/planner.ts')
+  const at = (day: number) => new Date(2026, 11, day, 9, 0).getTime()
+  const id = '00000000-0000-4000-8000-000000000001'
+  const once: Task = { ...task, id, workAt: at(21) }
+  assert.deepEqual(undoTick(completeInList([once], id, at(21)), once, at(21)), [once])
+  const daily: Task = { ...once, repeat: { every: 'day' }, focusedSeconds: 60, steps: [{ id: 's', title: 'Mock', done: true }] }
+  assert.deepEqual(undoTick(completeInList([daily], id, at(21)), daily, at(21)), [daily])
+  // A missed day ticked late: only that day opens again.
+  assert.deepEqual(undoTick(completeInList([daily], id, at(21), at(20)), daily, at(20)), [daily])
+})
+
+test('do today finds the next free time before sleep', async () => {
+  const { freeToday } = await import('../src/domain/planner.ts')
+  const at = (h: number, m = 0) => new Date(2026, 11, 21, h, m).getTime()
+  const make = (id: string, workAt: number, minutes: number, extra = {}): Task => ({ ...task, id, title: id, workAt, minutes, ...extra })
+  const old = make('old', at(-6), 45)
+  const free = (tasks: Task[], now: number) => freeToday({ ...emptyPlan, tasks: [old, ...tasks] }, old, now)
+  assert.equal(free([], at(17, 7)), at(17, 10))
+  // Too short a gap before the gym, so it goes after it; done tasks don't take up time.
+  assert.equal(free([make('gym', at(17, 30), 60), make('done', at(18, 30), 60, { doneAt: 1 })], at(17, 7)), at(18, 30))
+  // A daily task started on an earlier day still holds its slot today.
+  assert.equal(free([make('csat', at(-7), 120, { repeat: { every: 'day' } })], at(16, 50)), at(19))
+  assert.equal(free([make('Sleep', at(18), 420)], at(17, 30)), null)
+  assert.equal(free([], at(22, 30)), null)
+})
+
+test('weekly progress counts done, missed and coming days', async () => {
+  const { completeInList, weekProgress } = await import('../src/domain/planner.ts')
+  const at = (day: number, h = 9) => new Date(2026, 11, day, h, 0).getTime()
+  const id = '00000000-0000-4000-8000-000000000001'
+  let list: Task[] = [{ ...task, id, workAt: at(15), repeat: { every: 'day' } }, { ...task, id: 'z', title: 'Sleep', workAt: at(15), repeat: { every: 'day' } }]
+  for (const day of [15, 16, 18]) list = completeInList(list, id, at(day, 10), at(day))
+  const [week, ...rest] = weekProgress(list, at(18), at(18, 12))
+  assert.equal(rest.length, 0) // sleep is not something to track
+  assert.deepEqual(week.days.map((day) => day.state), ['off', 'done', 'done', 'missed', 'done', 'open', 'open'])
+  assert.deepEqual([week.done, week.due], [3, 6])
+  assert.equal(weekProgress(list, at(8), at(18, 12)).length, 0) // before it started
+  const gym = weekProgress([{ ...list[0], workAt: at(14), repeat: { every: 'week', days: [1, 3, 5] } }], at(14), at(14))[0]
+  assert.deepEqual([gym.done, gym.due], [0, 3])
+})
