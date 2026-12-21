@@ -23,6 +23,9 @@ lipo -verify_arch arm64 "$app/$exe"
 xcrun vtool -show-build "$app/$exe" | grep -E 'platform +IOS$'
 test -s "$app/main.jsbundle"
 test "$(read_plist NSSupportsLiveActivities)" = 'true'
+# The app and its widget must carry the same build number, and the Home Screen icon must be in the bundle.
+test "$(read_plist CFBundleVersion)" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/PlugIns/ExpoWidgetsTarget.appex/Info.plist")"
+test -s "$app/AppIcon60x60@2x.png"
 test -d "$app/PlugIns/ExpoWidgetsTarget.appex"
 # The extension must carry the Live Activity layout itself: sideloaded builds have no shared app group.
 registry="$(find "$app/PlugIns/ExpoWidgetsTarget.appex" -name ExpoWidgetsLayoutRegistry.json -print -quit)"
@@ -39,6 +42,9 @@ ditto "$app" artifacts/Payload/Daymark.app
   shasum -a 256 Daymark.ipa > Daymark.ipa.sha256
   {
     printf 'Commit: %s\nEnvironment: %s\nVersion: %s\nMinimum iOS: %s\n' "${GITHUB_SHA:-local}" "$DAYMARK_ENVIRONMENT" "$(read_plist CFBundleShortVersionString)" "$(read_plist MinimumOSVersion)"
+    printf 'Build: %s\n' "$(read_plist CFBundleVersion)"
     xcodebuild -version
+    # Every icon size packed in the app, for checking notification icons.
+    xcrun assetutil --info "$app/Assets.car" | grep -E '"RenditionName" : "icon-' | sort -u || true
   } > build-info.txt
 )
