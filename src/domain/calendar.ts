@@ -24,6 +24,14 @@ export function layoutLanes(spans: DaySpan[]) {
   return lanes
 }
 
+/** The free part of an hour: all of it, or whichever halves have nothing in them. */
+export function freeSlots(spans: DaySpan[], hourStart: number): { at: number; minutes: 60 | 30 }[] {
+  const half = 30 * 60_000
+  const free = (from: number, to: number) => !spans.some((span) => span.from < to && shownEnd(span) > from)
+  if (free(hourStart, hourStart + 2 * half)) return [{ at: hourStart, minutes: 60 }]
+  return [hourStart, hourStart + half].filter((at) => free(at, at + half)).map((at) => ({ at, minutes: 30 }))
+}
+
 /**
  * Times to label between the hour lines, in minutes after midnight: only when an item really starts or
  * ends then. A label that would touch another is left out, starts winning over ends.
