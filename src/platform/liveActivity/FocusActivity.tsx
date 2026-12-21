@@ -99,7 +99,7 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     {props.paused
       ? <HStack spacing={0} modifiers={[frame({ height: 4 }), clipShape('capsule'), offset({ y: 7 })]}>{barPiece(variant, props.elapsedShare)}{barPiece(track, 1 - props.elapsedShare)}</HStack>
       : <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(primary), labelsHidden(), offset({ y: 7 })]} />}
-    {!res ? null : props.paused || !step ? still(props.elapsedShare)
+    {!res ? null : environment.isStale ? still(1) : props.paused || !step ? still(props.elapsedShare)
       : <HStack spacing={0}>{Array.from({ length: stops }, (_, i) => runner(i))}</HStack>}
   </ZStack>
   const progress = <HStack spacing={7} modifiers={[frame({ height: 20 })]}>
