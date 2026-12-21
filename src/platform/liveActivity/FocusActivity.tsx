@@ -1,7 +1,7 @@
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets'
 import { Button, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack } from '@expo/ui/swift-ui'
 import {
-  Animation, accessibilityLabel, animation, background, buttonStyle, clipShape, contentShape, contentTransition, font, foregroundStyle, frame, labelsHidden, lineLimit,
+  Animation, animation, background, buttonStyle, clipShape, contentTransition, font, foregroundStyle, frame, labelsHidden, lineLimit,
   minimumScaleFactor, monospacedDigit, multilineTextAlignment, padding, resizable, shapes, tint,
 } from '@expo/ui/swift-ui/modifiers'
 
@@ -87,24 +87,25 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     <Text modifiers={[font({ size: 12, weight: 'medium' }), foregroundStyle(variant), lineLimit(1)]}>{props.endsLabel || 'Paused'}</Text>
   </HStack>
 
-  // Pause in the middle and done on the right, like a player. Each fills a third of the row, so it is easy to hit.
-  const control = (target: 'pause' | 'done', label: string, symbol: string, color: string, size: number, height: number) =>
-    <Button target={target} modifiers={[buttonStyle('plain'), accessibilityLabel(label)]}>
-      <HStack modifiers={[frame({ height }), frame({ maxWidth: 100000 }), contentShape(shapes.rectangle())]}>
-        <Image systemName={symbol as 'pause'} color={color} size={size} />
+  const pill = (target: 'pause' | 'done', label: string, symbol: string, dark: boolean, height: number) =>
+    <Button target={target} modifiers={[buttonStyle('plain')]}>
+      <HStack spacing={6} modifiers={[frame({ height }), frame({ maxWidth: 100000 }),
+        background(dark ? '#23262F' : { type: 'linearGradient', colors: ['#6860D6', '#4E46B8'], startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 } },
+          shapes.capsule())]}>
+        <Image systemName={symbol as 'pause'} color="#FFFFFF" size={13} />
+        <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle('#FFFFFF'), lineLimit(1)]}>{label}</Text>
       </HStack>
     </Button>
-  const controls = (height: number) => <HStack spacing={0}>
-    <HStack modifiers={[frame({ height }), frame({ maxWidth: 100000 })]}><Spacer /></HStack>
-    {control('pause', props.paused ? 'Resume' : 'Pause', props.paused ? 'play.fill' : 'pause.fill', '#FFFFFF', height - 4, height)}
-    {control('done', 'Mark done', 'checkmark.circle.fill', primary, height - 6, height)}
+  const controls = (height: number) => <HStack spacing={10}>
+    {pill('pause', props.paused ? 'Resume' : 'Pause', props.paused ? 'play.fill' : 'pause.fill', true, height)}
+    {pill('done', 'Mark done', 'checkmark', false, height)}
   </HStack>
 
   return {
     banner: <VStack spacing={10} modifiers={[padding({ horizontal: 16, vertical: 14 })]}>
       {heading(44, 24)}
       {dimmed ? null : progress}
-      {dimmed ? null : controls(34)}
+      {dimmed ? null : controls(36)}
     </VStack>,
     compactLeading: logo(22),
     compactTrailing: timer(true, 14, props.paused ? variant : primary, 'trailing'),
