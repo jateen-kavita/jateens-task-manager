@@ -17,7 +17,7 @@ function Navigator() {
   const { colors } = useStore()
   return <>
     <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas },
+    <Stack screenOptions={{ headerShown: false, statusBarStyle: colors.scheme === 'light' ? 'dark' : 'light', contentStyle: { backgroundColor: colors.canvas },
       // Swipe right from anywhere on a screen (not just the edge) to go back, with the native iOS slide.
       animation: 'slide_from_right', gestureEnabled: true, fullScreenGestureEnabled: true, animationMatchesGesture: true }}>
       <Stack.Screen name="index" />

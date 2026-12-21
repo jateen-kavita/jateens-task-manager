@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, isSleep, missedRepeats, remainingMinutes, reminderOffsets, repeatsBetween, weekProgress, type Task } from '../../domain/planner'
+import { addDays, dayStart, isSleep, missedRepeats, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, weekProgress, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, dayName, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
@@ -41,14 +41,36 @@ function WeekRow({ week, today, last }: { week: ReturnType<typeof weekProgress>[
   </Press>
 }
 
-/** Beside the task card: the start time above the end time, both in the task's colour. */
-function Times({ task }: { task: Task }) {
-  const { colors } = useStore()
+/**
+ * The now line moves between these distances from a running row's top and bottom. The start and end times sit just outside them,
+ * so the real time can stay exactly level with its line without touching either.
+ */
+const EDGE = 25
+
+/** Beside the task card: the start time above the end time, both in the task's colour, and the real time between them while it's going on. */
+function Times({ task, share }: { task: Task; share: number | null }) {
+  const { colors, now } = useStore()
   const tint = useTint(task).solid
   const color = isSleep(task) ? colors.muted : tint
-  return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: task.busy ? 10 : 15, opacity: task.doneAt ? 0.6 : 1 }}>
-    <T v="mono" color={color}>{clock(task.workAt!)}</T>
-    <T v="mono" color={color}>{clock(task.workAt! + task.minutes * 60_000)}</T>
+  return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: share !== null ? 0 : task.busy ? 10 : 15 }}>
+    <T v="mono" color={color} style={{ opacity: task.doneAt ? 0.6 : 1 }}>{clock(task.workAt!)}</T>
+    <T v="mono" color={color} style={{ opacity: task.doneAt ? 0.6 : 1 }}>{clock(task.workAt! + task.minutes * 60_000)}</T>
+    {share !== null && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: EDGE, bottom: EDGE }}>
+      <View style={{ position: 'absolute', left: 0, right: 0, top: `${share * 100}%` }}>
+        <T v="mono" color={colors.primary} style={{ marginTop: -8, fontWeight: '700' }}>{clock(now)}</T>
+      </View>
+    </View>}
+  </View>
+}
+
+/** The now line across a running task's card, as far down as the task is through. It floats over the card; everything behind it stays visible. */
+function NowMark({ share }: { share: number }) {
+  const { colors } = useStore()
+  return <View pointerEvents="none" style={{ position: 'absolute', left: -5, right: 0, top: EDGE, bottom: EDGE }}>
+    <View style={{ position: 'absolute', left: 0, right: 0, top: `${share * 100}%`, marginTop: -5, height: 10, flexDirection: 'row', alignItems: 'center' }}>
+      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary }} />
+      <View style={{ flex: 1, height: 2, backgroundColor: colors.primary, boxShadow: '0px 2px 4px rgba(40,34,110,0.35)' }} />
+    </View>
   </View>
 }
 
@@ -71,7 +93,10 @@ export default function PlanScreen() {
     ...missed.map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, missed: true })),
   ].sort((a, b) => a.at - b.at)
   const scheduled = items.filter((item) => item.kind === 'task' && !item.task.busy).length
-  if (isToday) {
+  // While a task is going on, the now line crosses its card; otherwise it sits between tasks.
+  const going = isToday ? runningAt(items.map((item) => ({ from: item.at, to: item.kind === 'task' ? item.at + item.task.minutes * 60_000 : item.at })), now) : null
+  const runningItem = going && items[going.index]
+  if (isToday && !going) {
     const index = items.findIndex((item) => item.at > now)
     items.splice(index === -1 ? items.length : index, 0, { at: now, kind: 'now' })
   }
@@ -125,24 +150,28 @@ export default function PlanScreen() {
           <View style={{ flex: 1, height: 2, backgroundColor: colors.primary, borderRadius: 1 }} />
         </View>
         const task = item.task
-        if (task.busy) return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Times task={task} />
+        const share = item === runningItem ? going!.share : null
+        const row = { ref: share === null ? undefined : openAt.line, collapsable: false,
+          style: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8, minHeight: share === null ? undefined : 100 } }
+        if (task.busy) return <View key={task.id + ':' + item.at} {...row}>
+          <Times task={task} share={share} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
-            <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+            <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: row.style.minHeight }]}>
               {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={34} />}
               <View style={{ flex: 1 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <T v="mono" color={colors.muted}>{task.doneAt ? 'Done' : 'Busy'} · {minutesLabel(task.minutes)}</T>
               </View>
             </View>
+            {share !== null && <NowMark share={share} />}
           </Press>
         </View>
         const upcoming = !!item.upcoming
         const p = progress(task)
-        return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Times task={task} />
+        return <View key={task.id + ':' + item.at} {...row}>
+          <Times task={task} share={share} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
-            <Card style={[{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt || item.missed ? 0.7 : 1 }, isSleep(task) && [neu(colors).inset, { borderRadius: radius.xl, borderColor: 'transparent' }]]}>
+            <Card style={[{ flexDirection: 'row', gap: 12, padding: 14, minHeight: row.style.minHeight, opacity: task.doneAt || item.missed ? 0.7 : 1 }, isSleep(task) && [neu(colors).inset, { borderRadius: radius.xl, borderColor: 'transparent' }]]}>
               {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={40} />}
               <View style={{ flex: 1, gap: 6 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
@@ -163,6 +192,7 @@ export default function PlanScreen() {
                 <MaterialIcons name={task.doneAt ? 'check-circle' : 'radio-button-unchecked'} size={26} color={task.doneAt ? colors.success : colors.faint} />
               </Press>}
             </Card>
+            {share !== null && <NowMark share={share} />}
           </Press>
         </View>
       })}
