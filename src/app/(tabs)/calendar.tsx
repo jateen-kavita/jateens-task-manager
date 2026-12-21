@@ -165,7 +165,7 @@ export default function Calendar() {
                         <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1, textDecorationLine: span.tone === 'done' ? 'line-through' : 'none' }}>{span.title}</T>
                       </View>}
                       {tile.titled && each >= 32 && clear.has(key) && <T v="labelSm" color={color} numberOfLines={each >= 56 ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.tone === 'missed' ? 'Missed' : span.range}</T>}
-                      {tile.titled && each >= 68 && isSleep(span) && <SleepingCat height={24} style={{ marginTop: 3 }} />}
+                      {tile.titled && each >= 68 && isSleep(span) && <SleepingCat height={24} tint={solid} style={{ marginTop: 3 }} />}
                     </View>
                   </Press>
                 })}
