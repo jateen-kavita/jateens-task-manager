@@ -173,3 +173,21 @@ test('days of a repeating task can be ticked late and in any order', async () =>
   // A repeated tap on the 18th must not finish the 22nd.
   assert.equal(completeInList(list, id, at(21, 13), at(18)), list)
 })
+
+test('sleep ticks itself when it ends, every night', async () => {
+  const { isSleep, tickSleep } = await import('../src/domain/planner.ts')
+  const at = (day: number, h: number) => new Date(2026, 11, day, h, 0).getTime()
+  const id = '00000000-0000-4000-8000-000000000001'
+  const sleep: Task = { ...task, id, title: 'Sleep', workAt: at(18, 23), minutes: 420 }
+  const plan = { ...emptyPlan, tasks: [sleep, { ...task, workAt: at(18, 9) }] }
+  assert.equal(tickSleep(plan, at(19, 5)), plan) // still asleep
+  const woke = tickSleep(plan, at(19, 9))
+  assert.equal(woke.tasks[0].doneAt, at(19, 6))
+  assert.equal(woke.tasks[1].doneAt, null) // other tasks are never ticked for you
+  assert.equal(tickSleep(woke, at(19, 10)), woke)
+  // Daily: three nights done, tonight's still open.
+  const nights = tickSleep({ ...emptyPlan, tasks: [{ ...sleep, repeat: { every: 'day' } }] }, at(21, 17)).tasks
+  assert.equal(nights.find((item) => item.id === id)!.workAt, at(21, 23))
+  assert.deepEqual(nights.filter((item) => item.doneAt).map((item) => item.doneAt), [at(19, 6), at(20, 6), at(21, 6)])
+  assert.deepEqual(['Sleep', 'sleep early', 'Sleep 😴', 'Sleep study notes', 'Buy sleeping bag'].map((title) => isSleep({ title })), [true, true, true, false, false])
+})

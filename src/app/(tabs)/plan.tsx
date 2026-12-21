@@ -54,7 +54,7 @@ export default function PlanScreen() {
   const unscheduled = anytime.filter((task) => !task.doneAt || task.doneAt >= today)
   const oldDone = anytime.filter((task) => task.doneAt && task.doneAt < today)
   const openCount = unscheduled.filter((task) => !task.doneAt).length
-  const overdue = isToday ? plan.tasks.filter((task) => (!task.doneAt || task.doneAt >= today) && !task.busy && task.workAt !== null && task.workAt < today).sort(doneLast) : []
+  const overdue = isToday ? plan.tasks.filter((task) => (!task.doneAt || task.doneAt >= today) && !isSleep(task) && task.workAt! + task.minutes * 60_000 <= now && !task.busy && task.workAt !== null && task.workAt < today).sort(doneLast) : []
   const title = isToday ? 'Today\'s Tasks' : relativeDay(date, now) + '\'s Tasks'
 
   return <Screen tabbar>

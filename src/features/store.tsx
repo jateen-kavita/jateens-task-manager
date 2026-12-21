@@ -3,7 +3,7 @@ import { ActivityIndicator, Animated, AppState, StyleSheet, useColorScheme, View
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { localScope } from '../data/local'
-import { blockToTask, completeInList, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, type Note, type Plan, type Task } from '../domain/planner'
+import { blockToTask, completeInList, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, tickSleep, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
@@ -62,6 +62,11 @@ function useStoreValue() {
   // The Dynamic Island / Lock Screen Live Activity mirrors the focus session (installed app only).
   useEffect(() => { if (plan) void syncFocusActivity(plan) }, [plan])
   useEffect(() => { if (plan) syncNextUpWidget(plan) }, [plan])
+
+  // Sleep ticks itself once it's over, quietly; if saving fails, the next clock tick tries again.
+  useEffect(() => {
+    if (plan && tickSleep(plan, now) !== plan) void cloud.mutate((latest) => tickSleep(latest, now)).catch(() => undefined)
+  }, [plan, now, cloud.mutate])
 
   // Local notifications follow the plan.
   useEffect(() => { if (plan) void reconcileReminders(plan, scope).catch(() => undefined) }, [plan, scope])
