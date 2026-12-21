@@ -233,3 +233,13 @@ test('weekly progress counts done, missed and coming days', async () => {
   const gym = weekProgress([{ ...list[0], workAt: at(14), repeat: { every: 'week', days: [1, 3, 5] } }], at(14), at(14))[0]
   assert.deepEqual([gym.done, gym.due], [0, 3])
 })
+
+test('the now line belongs to the task going on', async () => {
+  const { runningAt } = await import('../src/domain/planner.ts')
+  const at = (h: number, m = 0) => new Date(2026, 11, 21, h, m).getTime()
+  const day = [{ from: at(18, 15), to: at(18, 30) }, { from: at(18, 30), to: at(18, 45) }, { from: at(19, 5), to: at(20, 35) }, { from: at(20, 30), to: at(21, 15) }]
+  assert.deepEqual(runningAt(day, at(18, 39)), { index: 1, share: 0.6 })
+  assert.deepEqual(runningAt(day, at(18, 30)), { index: 1, share: 0 }) // back to back: the new one
+  assert.equal(runningAt(day, at(18, 50)), null) // between tasks
+  assert.equal(runningAt(day, at(20, 32))!.index, 3) // overlapping: the later one
+})

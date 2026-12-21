@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, AppState, StyleSheet, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Appearance, AppState, StyleSheet, useColorScheme, View } from 'react-native'
 import { router } from 'expo-router'
 import { localScope } from '../data/local'
 import { blockToTask, completeInList, finishSession, freeToday, remainingMinutes, remainingSeconds, reminderOffsets, tickSleep, undoTick, type Note, type Plan, type Task } from '../domain/planner'
@@ -25,6 +25,9 @@ function useStoreValue() {
   const scope = cloud.view?.session?.scope ?? localScope
   const system = useColorScheme()
   const colors: Palette = plan?.theme === 'dark' || (plan?.theme !== 'light' && system === 'dark') ? dark : light
+  // iOS draws its own parts (clock, keyboard, glass, alerts) in the phone's theme unless told that the app uses another one.
+  const theme = plan?.theme ?? 'system'
+  useEffect(() => { Appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme) }, [theme])
   const [now, setNow] = useState(Date.now)
   const [toastText, setToastText] = useState<string | null>(null)
   const [toastUndo, setToastUndo] = useState<{ run: () => void } | null>(null)

@@ -219,6 +219,12 @@ function occurrenceId(id: string, at: number) {
   }
   return [out.slice(0, 8), out.slice(8, 12), '4' + out.slice(13, 16), '8' + out.slice(17, 20), out.slice(20)].join('-')
 }
+/** Which item is going on at `now`, and how far through it is (0 to 1). Of several at once, the one that started last. */
+export function runningAt(items: { from: number; to: number }[], now: number): { index: number; share: number } | null {
+  let index = -1
+  items.forEach((item, i) => { if (item.from <= now && now < item.to && (index < 0 || item.from >= items[index].from)) index = i })
+  return index < 0 ? null : { index, share: (now - items[index].from) / (items[index].to - items[index].from) }
+}
 /** Days on which a repeating task has a record: its open day, and every ticked day (true when done). */
 function recordedDays(tasks: Task[], task: Task) {
   const days = new Map<number, boolean>([[dayStart(task.workAt!), false]])
