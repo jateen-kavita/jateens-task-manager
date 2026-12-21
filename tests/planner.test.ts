@@ -131,3 +131,22 @@ test('a ticked repeating task stays done on its day and the next one is still op
   for (let i = 0; i < 365; i++) list = completeInList(list, id, list.find((item) => item.id === id)!.workAt!)
   assert.equal(new Set(list.map((item) => item.id)).size, 366)
 })
+
+test('missed days of a repeating task are found, and only those', async () => {
+  const { completeInList, missedRepeats } = await import('../src/domain/planner.ts')
+  const at = (day: number, h = 9) => new Date(2026, 11, day, h, 0).getTime()
+  const daily: Task = { ...task, id: '00000000-0000-4000-8000-000000000001', workAt: at(17), repeat: { every: 'day' } }
+  const days = (tasks: Task[], now: number) => missedRepeats(tasks, at(10, 0), at(28, 0), now).map((item) => new Date(item.at).getDate())
+  // Nothing before it started, nothing today, and the open one itself is still open rather than missed.
+  assert.deepEqual(days([daily], at(21, 17)), [18, 19, 20])
+  // Ticking the old one late keeps the days in between as missed.
+  const late = completeInList([daily], daily.id, at(21, 17))
+  assert.deepEqual(days(late, at(21, 18)), [18, 19, 20])
+  // Ticked every day: nothing missed.
+  let list = [daily]
+  for (let d = 17; d <= 21; d++) list = completeInList(list, daily.id, at(d, 10))
+  assert.deepEqual(days(list, at(22, 1)), [])
+  // Only its own weekdays count, and busy time is never missed.
+  assert.deepEqual(days([{ ...daily, workAt: at(14), repeat: { every: 'week', days: [1, 3, 5] } }], at(21, 17)), [16, 18])
+  assert.deepEqual(days([{ ...daily, busy: true }], at(21, 17)), [])
+})

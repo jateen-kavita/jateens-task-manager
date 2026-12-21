@@ -217,6 +217,29 @@ function occurrenceId(id: string, at: number) {
   }
   return [out.slice(0, 8), out.slice(8, 12), '4' + out.slice(13, 16), '8' + out.slice(17, 20), out.slice(20)].join('-')
 }
+/**
+ * Days in [from, to) when a repeating task was due but never ticked. Only days that are over count, starting from its first
+ * known occurrence. Worked out from the schedule and the done copies, so nothing extra is stored.
+ */
+export function missedRepeats(tasks: Task[], from: number, to: number, now: number): { task: Task; at: number }[] {
+  const missed: { task: Task; at: number }[] = []
+  const end = Math.min(to, dayStart(now))
+  if (from >= end) return missed
+  for (const task of tasks) {
+    const { repeat, workAt } = task
+    if (!repeat || workAt === null || task.busy) continue
+    const own = tasks.filter((item) => !item.repeat && item.workAt !== null && (item.id === occurrenceId(task.id, item.workAt) || item.title === task.title))
+    const days = new Set([workAt, ...own.map((item) => item.workAt!)].map(dayStart))
+    const time = new Date(workAt)
+    for (let day = Math.max(dayStart(from), Math.min(...days)); day < end; day = addDays(day, 1)) {
+      if (days.has(day) || (repeat.every === 'week' && !repeat.days.includes(new Date(day).getDay()))) continue
+      missed.push({ task, at: new Date(day).setHours(time.getHours(), time.getMinutes(), 0, 0) })
+    }
+  }
+  return missed
+}
+/** The sleeping cat appears only on a task called "Sleep". */
+export const isSleep = (task: Pick<Task, 'title'>) => /^\W*sleep(ing)?\b/i.test(task.title)
 /** Completes a task in the list. A finished occurrence of a repeating task stays behind on its day as a done task of its own. */
 export function completeInList(tasks: Task[], id: string, now: number): Task[] {
   const task = tasks.find((item) => item.id === id)

@@ -16,7 +16,7 @@ export function TaskTile({ task, size }: { task: Task; size?: number }) {
 }
 
 /** Compact list row: icon tile, title, one-line meta and an optional Start button. */
-export function TaskRow({ task, now, onStart, meta, last }: { task: Task; now: number; onStart?: () => void; meta?: string; last?: boolean }) {
+export function TaskRow({ task, now, onStart, onToggle, meta, last }: { task: Task; now: number; onStart?: () => void; onToggle?: () => void; meta?: string; last?: boolean }) {
   const colors = useColors()
   const p = progress(task)
   const line = meta ?? [minutesLabel(remainingMinutes(task)), p.total && p.summary, !p.total && dueLabel(task, now)].filter(Boolean).join(' · ')
@@ -29,7 +29,9 @@ export function TaskRow({ task, now, onStart, meta, last }: { task: Task; now: n
           style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
         <T v="bodySm" color={colors.muted} numberOfLines={1}>{line}</T>
       </View>
-      {task.doneAt !== null && <MaterialIcons name="check-circle" size={22} color={colors.success} accessibilityLabel="Done" />}
+      {onToggle ? <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={onToggle} style={{ padding: 6, marginRight: -6 }}>
+        <MaterialIcons name={task.doneAt ? 'check-circle' : 'radio-button-unchecked'} size={26} color={task.doneAt ? colors.success : colors.faint} />
+      </Press> : task.doneAt !== null && <MaterialIcons name="check-circle" size={22} color={colors.success} accessibilityLabel="Done" />}
       {onStart && <PrimaryButton label="Start" compact onPress={onStart} />}
     </View>
   </Press>
