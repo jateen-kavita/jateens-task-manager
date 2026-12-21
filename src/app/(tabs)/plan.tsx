@@ -36,7 +36,7 @@ export default function PlanScreen() {
   const items: Item[] = [
     ...plan.tasks.filter((task) => task.workAt !== null && task.workAt >= date && task.workAt < end).map((task) => ({ at: task.workAt!, kind: 'task' as const, task })),
     // Later occurrences of repeating tasks, so every day they repeat shows them.
-    ...plan.tasks.flatMap((task) => repeatsBetween(task, task.busy ? date : Math.max(date, today), end).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
+    ...plan.tasks.flatMap((task) => repeatsBetween(task, task.busy ? date : Math.max(date, today), end, plan.tasks).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
     ...missed.map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, missed: true })),
   ].sort((a, b) => a.at - b.at)
   const scheduled = items.filter((item) => item.kind === 'task' && !item.task.busy).length
@@ -123,7 +123,7 @@ export default function PlanScreen() {
                   {reminderOffsets(task).length > 0 && <Chip icon="notifications-none" label={reminderOffsets(task).length > 1 ? String(reminderOffsets(task).length) : reminderOffsets(task)[0] ? reminderOffsets(task)[0] + 'm' : 'At start'} />}
                 </View>
               </View>
-              {item.missed ? null : upcoming ? <View accessibilityLabel="Repeats on this day" style={{ alignSelf: 'center', padding: 4 }}>
+              {upcoming && !isToday ? <View accessibilityLabel="Repeats on this day" style={{ alignSelf: 'center', padding: 4 }}>
                 <MaterialIcons name="event-repeat" size={24} color={colors.faint} />
               </View> : <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={() => void setDone(task, !task.doneAt)}
                 style={{ alignSelf: 'center', padding: 4 }}>

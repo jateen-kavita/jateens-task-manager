@@ -188,8 +188,8 @@ export function timeline(plan: Plan, now: number) {
   }
 }
 
-/** Later dates of a repeating task that fall in [from, to), after its current occurrence. */
-export function repeatsBetween(task: Task, from: number, to: number): number[] {
+/** Later dates of a repeating task that fall in [from, to), after its current occurrence, without the days already ticked in `tasks`. */
+export function repeatsBetween(task: Task, from: number, to: number, tasks: Task[] = []): number[] {
   if (!task.repeat || task.workAt === null || task.doneAt) return []
   const dates: number[] = []
   let at = task.workAt
@@ -197,7 +197,9 @@ export function repeatsBetween(task: Task, from: number, to: number): number[] {
     at = nextOccurrence(task.repeat, at, at)
     if (at >= from && at < to) dates.push(at)
   }
-  return dates
+  if (!dates.length || !tasks.length) return dates
+  const ids = new Set(tasks.map((item) => item.id))
+  return dates.filter((date) => !ids.has(occurrenceId(task.id, date)))
 }
 /** Completes a task. A repeating task moves to its next occurrence, today's at the earliest, with a fresh checklist instead of closing. */
 export function completeTask(task: Task, now: number): Task {
@@ -240,15 +242,30 @@ export function missedRepeats(tasks: Task[], from: number, to: number, now: numb
 }
 /** The sleeping cat appears only on a task called "Sleep". */
 export const isSleep = (task: Pick<Task, 'title'>) => /^\W*sleep(ing)?\b/i.test(task.title)
-/** Completes a task in the list. A finished occurrence of a repeating task stays behind on its day as a done task of its own. */
-export function completeInList(tasks: Task[], id: string, now: number): Task[] {
+/**
+ * Completes a task in the list. A finished day of a repeating task stays behind as a done task of its own. `at` picks which
+ * day was ticked (the open one when omitted): days can be ticked late and in any order, and a second tap changes nothing.
+ */
+export function completeInList(tasks: Task[], id: string, now: number, at?: number): Task[] {
   const task = tasks.find((item) => item.id === id)
   if (!task || task.doneAt !== null) return tasks
-  const next = completeTask(task, now)
-  if (next.doneAt !== null) return tasks.map((item) => item.id === id ? next : item)
-  const { repeat: _, reminders: __, remindBefore: ___, ...rest } = task
-  const finished: Task = { ...rest, id: occurrenceId(id, task.workAt!), doneAt: now }
-  return [...tasks.filter((item) => item.id !== finished.id).map((item) => item.id === id ? next : item), finished]
+  if (!task.repeat || task.workAt === null) return tasks.map((item) => item.id === id ? completeTask(task, now) : item)
+  const day = at ?? task.workAt
+  const finishedId = occurrenceId(id, day)
+  if (day !== task.workAt && tasks.some((item) => item.id === finishedId && item.doneAt !== null)) return tasks
+  const { repeat, reminders: _, remindBefore: __, ...rest } = task
+  // Work recorded so far belongs to the open day; another day starts clean.
+  const finished: Task = { ...rest, id: finishedId, workAt: day, doneAt: now, dueAt: task.dueAt === null ? null : task.dueAt + (day - task.workAt),
+    ...(day === task.workAt ? {} : { focusedSeconds: 0, steps: task.steps.map((step) => ({ ...step, done: false })) }) }
+  const others = tasks.filter((item) => item.id !== finishedId)
+  if (day !== task.workAt) return [...others, finished]
+  let next = completeTask(task, now)
+  // Skip days that were already ticked ahead of this one.
+  while (others.some((item) => item.id === occurrenceId(id, next.workAt!))) {
+    const workAt = nextOccurrence(repeat, next.workAt!, next.workAt!)
+    next = { ...next, workAt, dueAt: next.dueAt === null ? null : next.dueAt + (workAt - next.workAt!) }
+  }
+  return [...others.map((item) => item.id === id ? next : item), finished]
 }
 export function finishSession(plan: Plan, now: number, complete: boolean): Plan {
   const session = plan.session

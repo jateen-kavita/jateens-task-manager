@@ -150,3 +150,26 @@ test('missed days of a repeating task are found, and only those', async () => {
   assert.deepEqual(days([{ ...daily, workAt: at(14), repeat: { every: 'week', days: [1, 3, 5] } }], at(21, 17)), [16, 18])
   assert.deepEqual(days([{ ...daily, busy: true }], at(21, 17)), [])
 })
+
+test('days of a repeating task can be ticked late and in any order', async () => {
+  const { completeInList, missedRepeats, repeatsBetween } = await import('../src/domain/planner.ts')
+  const at = (day: number, h = 9) => new Date(2026, 11, day, h, 0).getTime()
+  const id = '00000000-0000-4000-8000-000000000001'
+  const daily: Task = { ...task, id, workAt: at(18), repeat: { every: 'day' } }
+  const open = (tasks: Task[]) => tasks.find((item) => item.id === id)!.workAt
+  const done = (tasks: Task[]) => tasks.filter((item) => item.doneAt).map((item) => new Date(item.workAt!).getDate()).sort()
+  // Today first, while the 18th is still open: the 18th stays, today is no longer offered.
+  let list = completeInList([daily], id, at(21, 10), at(21))
+  assert.equal(open(list), at(18))
+  assert.deepEqual(repeatsBetween(list[0], at(21, 0), at(23, 0), list), [at(22)])
+  // A second tap changes nothing.
+  assert.equal(completeInList(list, id, at(21, 11), at(21)), list)
+  // A missed day in between, then the open one: the next open day skips today, which is done.
+  list = completeInList(list, id, at(21, 12), at(19))
+  assert.deepEqual(missedRepeats(list, at(18, 0), at(23, 0), at(21, 12)).map((item) => item.at), [at(20)])
+  list = completeInList(list, id, at(21, 13), at(18))
+  assert.equal(open(list), at(22))
+  assert.deepEqual(done(list), [18, 19, 21])
+  // A repeated tap on the 18th must not finish the 22nd.
+  assert.equal(completeInList(list, id, at(21, 13), at(18)), list)
+})

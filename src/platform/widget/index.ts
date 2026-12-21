@@ -54,7 +54,7 @@ export function syncNextUpWidget(plan: Plan) {
   const now = Date.now()
   const horizon = now + 24 * 60 * 60_000
   // Repeats are projected as extra tasks so tomorrow's occurrence shows up too.
-  const tasks = plan.tasks.flatMap((task) => [task, ...repeatsBetween(task, now, horizon).map((workAt) => ({ ...task, workAt }))])
+  const tasks = plan.tasks.flatMap((task) => [task, ...repeatsBetween(task, now, horizon, plan.tasks).map((workAt) => ({ ...task, workAt }))])
   const projected = { ...plan, tasks }
   const moments = new Set<number>([now, dayStart(horizon)])
   for (const task of tasks) if (task.workAt !== null && !task.doneAt) {

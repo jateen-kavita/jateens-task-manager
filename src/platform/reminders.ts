@@ -33,7 +33,7 @@ export function reconcileReminders(plan:Plan,scope:string) {
         // One alert per reminder: "Starts in 30 min", "Starts in 10 min", "Starting now".
         // Repeating tasks also get their next week of occurrences, so reminders keep coming without opening the app.
         if (task.workAt!==null) {
-          const starts=[task.workAt,...repeatsBetween(task,stamp,stamp+7*24*60*60_000)]
+          const starts=[task.workAt,...repeatsBetween(task,stamp,stamp+7*24*60*60_000,plan.tasks)]
           for (const start of starts) for (const offset of reminderOffsets(task)) {
             add('work'+offset+'@'+start,start-offset*60_000,offset ? 'Starts in '+minutesUntilLabel(offset)+'.' : 'Starting now.')
           }

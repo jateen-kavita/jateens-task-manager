@@ -57,7 +57,7 @@ export default function Calendar() {
     const tone = task.busy ? 'block' : 'task'
     if (task.workAt !== null) add({ key: 'w' + task.id, title: task.title, color: taskColor(task), tone: task.doneAt ? 'done' : tone, onPress: () => openTask(task) },
       task.workAt, task.workAt + length)
-    for (const at of repeatsBetween(task, task.busy ? days[0] : Math.max(days[0], today), addDays(days[2], 1))) {
+    for (const at of repeatsBetween(task, task.busy ? days[0] : Math.max(days[0], today), addDays(days[2], 1), plan.tasks)) {
       add({ key: 'r' + task.id + at, title: task.title, color: taskColor(task), tone, onPress: () => openTask(task) }, at, at + length)
     }
   }

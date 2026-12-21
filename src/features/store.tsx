@@ -72,13 +72,13 @@ function useStoreValue() {
 
   const setDone = useCallback((task: Task, done: boolean) => run((latest) => {
     const stamp = Date.now()
-    const ended = done && latest.session?.taskId === task.id ? finishSession(latest, stamp, true) : latest
+    // Ticking another day of a repeating task leaves its running focus session alone.
+    const open = latest.tasks.some((item) => item.id === task.id && (!item.repeat || item.workAt === task.workAt))
+    const ended = done && open && latest.session?.taskId === task.id ? finishSession(latest, stamp, true) : latest
     const snoozes = { ...ended.snoozes }
-    delete snoozes[task.id]
+    if (open) delete snoozes[task.id]
     if (!done) return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? { ...item, doneAt: null } : item) }
-    // A quick second tap on a repeating task must not finish its next occurrence too.
-    const moved = ended !== latest || latest.tasks.some((item) => item.id === task.id && !!item.repeat && item.workAt !== task.workAt)
-    return { ...ended, snoozes, tasks: moved ? ended.tasks : completeInList(ended.tasks, task.id, stamp) }
+    return { ...ended, snoozes, tasks: ended !== latest ? ended.tasks : completeInList(ended.tasks, task.id, stamp, task.workAt ?? undefined) }
   }, done ? 'done' : 'pause').then((ok) => {
     if (ok) {
       tapFeedback(done ? 'success' : 'light')
