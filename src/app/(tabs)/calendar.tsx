@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { freeSlots, layoutTiles, shownEnd, taskTimes } from '../../domain/calendar'
-import { addDays, dayStart, repeatsBetween, taskColor, type TaskColor } from '../../domain/planner'
+import { addDays, dayStart, isSleep, missedRepeats, repeatsBetween, taskColor, type TaskColor } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { openTask } from '../../features/TaskBits'
 import { clock, dayName, monthLabel, weekStrip } from '../../ui/format'
@@ -11,7 +11,7 @@ import { Card, DayStrip, IconTile, Press, Screen, Sheet, T } from '../../ui/kit'
 import { neu, radius, taskTints } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
 
-type Span = { key: string; title: string; tone: 'task' | 'done' | 'block'; color: TaskColor; range: string; day: number; from: number; to: number; onPress: () => void }
+type Span = { key: string; title: string; tone: 'task' | 'done' | 'block' | 'missed'; color: TaskColor; range: string; day: number; from: number; to: number; onPress: () => void }
 /** Height of one hour. Everything is drawn to scale, so half an hour is half a row. */
 const ROW = 72
 /** Room above the first line for its time label. */
@@ -20,6 +20,8 @@ const MIN_HEIGHT = 14
 /** Fits "10:30 AM" at full size. */
 const TIME_WIDTH = 60
 const HOUR = 3_600_000
+/** Free hours: flat and quiet, so tasks and the beige Sleep tile stand out. */
+const emptySlot = { light: '#F9F8F4', dark: '#232734' }
 /** "1 – 4 PM", or "11 AM – 1 PM" when the halves differ. */
 const rangeLabel = (from: number, to: number) => {
   const part = (at: number) => clock(at).replace(':00', '').split(/\s/)
@@ -49,12 +51,15 @@ export default function Calendar() {
       }
     }
   }
+  const missed = useMemo(() => missedRepeats(plan.tasks, start, addDays(start, 3), today), [plan.tasks, start, today])
+  for (const { task, at } of missed) add({ key: 'm' + task.id + at, title: task.title, color: taskColor(task), tone: 'missed', onPress: () => openTask(task) },
+    at, at + Math.max(task.minutes, 1) * 60_000)
   for (const task of plan.tasks) {
     const length = Math.max(task.minutes, 1) * 60_000
     const tone = task.busy ? 'block' : 'task'
     if (task.workAt !== null) add({ key: 'w' + task.id, title: task.title, color: taskColor(task), tone: task.doneAt ? 'done' : tone, onPress: () => openTask(task) },
       task.workAt, task.workAt + length)
-    for (const at of repeatsBetween(task, days[0], addDays(days[2], 1))) {
+    for (const at of repeatsBetween(task, task.busy ? days[0] : Math.max(days[0], today), addDays(days[2], 1), plan.tasks)) {
       add({ key: 'r' + task.id + at, title: task.title, color: taskColor(task), tone, onPress: () => openTask(task) }, at, at + length)
     }
   }
@@ -77,6 +82,14 @@ export default function Calendar() {
   const labels = [...hours.map((hour) => hour * 60), ...taskTimes(spans.filter((span) => clear.has(span.key)))].filter((at) => nowMinute === null || Math.abs(at - nowMinute) >= 14)
   if (nowMinute !== null) labels.push(nowMinute)
   const tints = taskTints[colors.scheme]
+  // A time where a task starts or ends on the selected day (the first column) takes that task's colour; a start wins over an end.
+  // An end at midnight belongs to the bottom of the day, not to the 12 AM label at the top.
+  const timeColor = new Map<number, string>()
+  const minuteOf = (at: number) => new Date(at).getHours() * 60 + new Date(at).getMinutes()
+  for (const edge of ['from', 'to'] as const) for (const span of spans) {
+    const at = minuteOf(span[edge])
+    if (span.day === days[0] && clear.has(span.key) && span[edge] < addDays(span.day, 1) && !timeColor.has(at)) timeColor.set(at, isSleep(span) ? colors.muted : tints[span.color].solid)
+  }
   /** Vertical position of a moment inside its day column. */
   const y = (at: number) => {
     const hour = new Date(at).getHours()
@@ -117,7 +130,7 @@ export default function Calendar() {
         <View style={{ width: TIME_WIDTH, height: hours.length * ROW }}>
           {/* Every hour, the exact times tasks start or end, and the real time beside the now line; each label is centred on its moment. */}
           {labels.map((at) => <T key={at} v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-            color={at === nowMinute ? colors.primary : colors.muted}
+            color={at === nowMinute ? colors.primary : timeColor.get(at) ?? colors.muted}
             style={{ position: 'absolute', top: (hours.indexOf(Math.floor(at / 60)) + at % 60 / 60) * ROW - 8, left: 0, right: 0 }}>{timeLabel(at)}</T>)}
         </View>
         {days.map((day) => {
@@ -129,9 +142,8 @@ export default function Calendar() {
               return <Press key={at} style={{ position: 'absolute', top: (row + new Date(at).getMinutes() / 60) * ROW + 3, left: 0, right: 0 }}
                 label={'Add task ' + new Date(at).toLocaleString()} haptic="select"
                 onPress={() => router.push({ pathname: '/task/new', params: { at: String(at > now ? at : '') } })}>
-                <View style={[neu(colors).inset, { height: minutes / 60 * ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
-                  {minutes === 60 ? <SleepingCat height={26} style={past ? { opacity: 0.45 } : undefined} />
-                    : <MaterialIcons name="add" size={16} color={colors.faint} style={past ? { opacity: 0.45 } : undefined} />}
+                <View style={[{ backgroundColor: emptySlot[colors.scheme], borderRadius: radius.md, height: minutes / 60 * ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
+                  <MaterialIcons name="add" size={14} color={colors.faint} style={{ opacity: past ? 0.25 : 0.6 }} />
                 </View>
               </Press>
             }))}
@@ -144,16 +156,19 @@ export default function Calendar() {
               return <View key={tile.keys[0] + tile.from} style={{ position: 'absolute', top, left: 0, right: 0, gap: 1 }}>
                 {tile.keys.map((key) => {
                   const span = byKey.get(key)!
-                  const { solid, soft, on: color } = tints[span.color]
+                  const sleep = isSleep(span)
+                  const { solid, soft, on: color } = sleep ? { solid: colors.faint, soft: colors.inset, on: colors.ink } : tints[span.color]
                   return <Press key={key} label={span.title + ', ' + span.range} onPress={span.onPress}>
-                    <View style={{ height: each, backgroundColor: soft, borderLeftWidth: 3, borderLeftColor: solid, opacity: span.tone === 'done' ? 0.6 : 1, paddingHorizontal: 6,
-                      paddingVertical: each > 50 ? 6 : 0, borderRadius: each > 50 ? radius.md : radius.xs, overflow: 'hidden', justifyContent: each > 50 ? 'flex-start' : 'center' }}>
+                    <View style={{ height: each, backgroundColor: soft, borderLeftWidth: 3, borderLeftColor: solid, opacity: span.tone === 'done' || span.tone === 'missed' ? 0.6 : 1, borderStyle: span.tone === 'missed' ? 'dashed' : 'solid', paddingHorizontal: 6,
+                      paddingVertical: each > 50 ? 6 : 0, borderRadius: each > 50 ? radius.md : radius.xs, overflow: 'hidden', ...(sleep && { boxShadow: colors.shadow.inset, borderLeftWidth: 0, paddingLeft: 9 }), justifyContent: each > 50 ? 'flex-start' : 'center' }}>
                       {tile.titled && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                         {span.tone === 'block' && <MaterialIcons name="lock-outline" size={12} color={color} />}
+                        {span.tone === 'missed' && <MaterialIcons name="close" size={12} color={colors.danger} />}
                         {span.tone === 'done' && <MaterialIcons name="check" size={12} color={color} />}
                         <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1, textDecorationLine: span.tone === 'done' ? 'line-through' : 'none' }}>{span.title}</T>
                       </View>}
-                      {tile.titled && each >= 32 && clear.has(key) && <T v="labelSm" color={color} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.range}</T>}
+                      {tile.titled && each >= 32 && clear.has(key) && <T v="labelSm" color={color} numberOfLines={each >= 56 ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.tone === 'missed' ? 'Missed' : span.range}</T>}
+                      {tile.titled && each >= 68 && sleep && <SleepingCat height={24} style={{ marginTop: 3 }} />}
                     </View>
                   </Press>
                 })}
@@ -173,7 +188,7 @@ export default function Calendar() {
       </View>
     </Card>
     <View style={{ flexDirection: 'row', gap: 14, flexWrap: 'wrap', justifyContent: 'center' }}>
-      {([['Done', 'check'], ['Busy', 'lock-outline']] as const).map(([label, icon]) =>
+      {([['Done', 'check'], ['Missed', 'close'], ['Busy', 'lock-outline']] as const).map(([label, icon]) =>
         <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <MaterialIcons name={icon} size={13} color={colors.muted} />
           <T v="labelSm" color={colors.muted}>{label}</T>
