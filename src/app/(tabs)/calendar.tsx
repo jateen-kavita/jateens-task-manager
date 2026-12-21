@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { freeSlots, layoutLanes, shownEnd } from '../../domain/calendar'
+import { freeSlots, layoutLanes, shownEnd, taskTimes } from '../../domain/calendar'
 import { addDays, dayStart, repeatsBetween } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { openTask } from '../../features/TaskBits'
@@ -27,7 +27,10 @@ const rangeLabel = (from: number, to: number) => {
   return (aHalf === bHalf ? aTime : aTime + '\u00A0' + aHalf) + ' – ' + bTime + '\u00A0' + bHalf
 }
 /** "9 AM" or "9:30 AM"; a non-breaking space keeps it on one line. */
-const timeLabel = (hour: number, minute: number) => (hour % 12 || 12) + (minute ? ':' + minute : '') + '\u00A0' + (hour < 12 ? 'AM' : 'PM')
+const timeLabel = (at: number) => {
+  const hour = Math.floor(at / 60), minute = at % 60
+  return (hour % 12 || 12) + (minute ? ':' + String(minute).padStart(2, '0') : '') + '\u00A0' + (hour < 12 ? 'AM' : 'PM')
+}
 
 export default function Calendar() {
   const { plan, now, colors } = useStore()
@@ -61,7 +64,6 @@ export default function Calendar() {
   }
   const lanes = new Map(days.flatMap((day) => [...layoutLanes(spans.filter((span) => span.day === day))]))
   const nowHour = new Date(now).getHours()
-  const nowHalf = new Date(now).getMinutes() < 30 ? 0 : 30
   const showNow = days.includes(today)
   // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
   const dayHours = Array.from({ length: 18 }, (_, i) => i + 6)
@@ -109,16 +111,15 @@ export default function Calendar() {
       </View>
       <View style={{ flexDirection: 'row', gap: 6, paddingTop: TOP }}>
         <View style={{ width: TIME_WIDTH, height: hours.length * ROW }}>
-          {/* Each label is centred on its line; hours and half hours look the same. */}
-          {hours.flatMap((hour, row) => [0, 30].map((minute) => <T key={hour + ':' + minute} v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-            color={showNow && hour === nowHour && minute === nowHalf ? colors.primary : colors.muted}
-            style={{ position: 'absolute', top: (row + minute / 60) * ROW - 8, left: 0, right: 0 }}>{timeLabel(hour, minute)}</T>))}
+          {/* Every hour, plus the exact times tasks start or end; each label is centred on its moment. */}
+          {[...hours.map((hour) => hour * 60), ...taskTimes(spans)].map((at) => <T key={at} v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+            color={showNow && at === nowHour * 60 ? colors.primary : colors.muted}
+            style={{ position: 'absolute', top: (hours.indexOf(Math.floor(at / 60)) + at % 60 / 60) * ROW - 8, left: 0, right: 0 }}>{timeLabel(at)}</T>)}
         </View>
         {days.map((day) => {
           const daySpans = spans.filter((span) => span.day === day)
           return <View key={day} style={{ flex: 1, height: hours.length * ROW }}>
-            {hours.map((hour, row) => <View key={'l' + hour} pointerEvents="none" style={{ position: 'absolute', top: row * ROW, left: 0, right: 0, height: ROW / 2,
-              borderTopWidth: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line }} />)}
+            {hours.map((hour, row) => <View key={'l' + hour} pointerEvents="none" style={{ position: 'absolute', top: row * ROW, left: 0, right: 0, height: 1, backgroundColor: colors.line }} />)}
             {hours.flatMap((hour, row) => freeSlots(daySpans, new Date(day).setHours(hour, 0, 0, 0)).map(({ at, minutes }) => {
               const past = at + minutes * 60_000 < now
               return <Press key={at} style={{ position: 'absolute', top: (row + new Date(at).getMinutes() / 60) * ROW + 3, left: 0, right: 0 }}

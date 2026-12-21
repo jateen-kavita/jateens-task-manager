@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { freeSlots, layoutLanes, shownEnd } from '../src/domain/calendar.ts'
+import { freeSlots, layoutLanes, shownEnd, taskTimes } from '../src/domain/calendar.ts'
 
 const at = (hour: number, minute = 0) => new Date(2026, 11, 21, hour, minute).getTime()
 const span = (key: string, from: number, to: number) => ({ key, from, to })
@@ -21,4 +21,9 @@ test('the other half of a partly used hour stays free', () => {
   assert.deepEqual(freeSlots(spans, at(9)), [{ at: at(9, 30), minutes: 30 }])
   assert.deepEqual(freeSlots(spans, at(10)), [{ at: at(10), minutes: 60 }])
   assert.deepEqual(freeSlots(spans, at(11)), [])
+})
+test('only times a task starts or ends at are labelled between the hours', () => {
+  assert.deepEqual(taskTimes([]), [])
+  assert.deepEqual(taskTimes([span('a', at(9), at(9, 30)), span('b', at(11, 15), at(12))]), [9 * 60 + 30, 11 * 60 + 15])
+  assert.deepEqual(taskTimes([span('a', at(9, 30), at(10)), span('b', at(8), at(9, 25)), span('c', at(13, 5), at(14))]), [9 * 60 + 30])
 })

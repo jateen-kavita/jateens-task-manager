@@ -31,3 +31,19 @@ export function freeSlots(spans: DaySpan[], hourStart: number): { at: number; mi
   if (free(hourStart, hourStart + 2 * half)) return [{ at: hourStart, minutes: 60 }]
   return [hourStart, hourStart + half].filter((at) => free(at, at + half)).map((at) => ({ at, minutes: 30 }))
 }
+
+/**
+ * Times to label between the hour lines, in minutes after midnight: only when an item really starts or
+ * ends then. A label that would touch another is left out, starts winning over ends.
+ */
+export function taskTimes(spans: DaySpan[], gap = 14): number[] {
+  const minute = (at: number) => new Date(at).getHours() * 60 + new Date(at).getMinutes()
+  const shown: number[] = []
+  const starts = spans.map((span) => minute(span.from)).sort((a, b) => a - b)
+  const ends = spans.map((span) => minute(span.to)).sort((a, b) => a - b)
+  for (const at of [...starts, ...ends]) {
+    const past = at % 60
+    if (past >= gap && past <= 60 - gap && shown.every((other) => Math.abs(other - at) >= gap)) shown.push(at)
+  }
+  return shown.sort((a, b) => a - b)
+}
