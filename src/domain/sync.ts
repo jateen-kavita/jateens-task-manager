@@ -1,4 +1,4 @@
-import { attachmentLimit, attachmentTypes, reminderLimit, type Attachment, type Block, type Note, type Task } from './planner.ts'
+import { attachmentLimit, attachmentTypes, reminderLimit, taskColors, type Attachment, type Block, type Note, type Task } from './planner.ts'
 
 export type SyncKind = 'task' | 'note' | 'block'
 export type SyncValue = Task | Note | Block
@@ -46,7 +46,9 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   const description = input.description ?? ''
   const repeat = input.repeat ?? null
   const busy = input.busy ?? false
+  const color = input.color ?? null
   if (typeof busy !== 'boolean') return
+  if (color !== null && !taskColors.includes(color as (typeof taskColors)[number])) return
   if (!short(description,2000) || (repeat !== null && (!readRepeat(repeat) || workAt === null))) return
   if (!short(title,160) || !title.trim() || typeof area !== 'string' || !areas.includes(area)
     || !integer(minutes,1,1440) || !integer(priority,0,3) || !optionalTime(workAt) || !optionalTime(dueAt)
@@ -69,6 +71,7 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (details) task.description = details
   if (repeat !== null) task.repeat = readRepeat(repeat)!
   if (busy) task.busy = true
+  if (color !== null) task.color = color as Task['color']
   return task
 }
 
