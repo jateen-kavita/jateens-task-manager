@@ -1,8 +1,8 @@
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets'
-import { Button, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack, ZStack } from '@expo/ui/swift-ui'
+import { Button, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack } from '@expo/ui/swift-ui'
 import {
   Animation, animation, background, buttonStyle, clipShape, contentTransition, font, foregroundStyle, frame, labelsHidden, lineLimit,
-  minimumScaleFactor, monospacedDigit, multilineTextAlignment, offset, padding, resizable, shapes, tint,
+  minimumScaleFactor, monospacedDigit, multilineTextAlignment, padding, resizable, shapes, tint,
 } from '@expo/ui/swift-ui/modifiers'
 
 export type FocusActivityProps = {
@@ -26,7 +26,7 @@ export type FocusActivityProps = {
 /**
  * Dynamic Island and Lock Screen layout for a running focus session laid out like the iOS music player.
  * The countdown uses SwiftUI's own timer, so it keeps ticking while Daymark is in the background. The
- * logo and mascots ship inside the widget extension (environment.resourcesURL), not the app group.
+ * logo ships inside the widget extension (environment.resourcesURL), not the app group.
  * iOS cuts off anything taller than 160 points, in both the Lock Screen card and the expanded island.
  */
 const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvironment) => {
@@ -61,8 +61,6 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
   const logo = (size: number) => res
     ? <Image uiImage={res + 'daymark-logo.png'} modifiers={[resizable(), frame({ width: size, height: size }), clipShape('roundedRectangle', size * 0.25)]} />
     : <Image systemName="timer" color={primary} size={size * 0.7} />
-  const mascot = (name: string, width: number, height: number) => res
-    ? <Image uiImage={res + name} modifiers={[resizable(), frame({ width, height })]} /> : null
 
   // Logo, title and what's going on, with the time left on the right.
   const subtitle = (props.paused ? 'Paused' : 'Focus') + (props.stepsTotal ? ' · ' + props.stepsDone + ' of ' + props.stepsTotal + ' done' : ' session')
@@ -76,36 +74,14 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     {odometer(clockSize)}
   </HStack>
 
-  // The cat runs along the bar to the mouse, like a delivery rider on a map. The app can't move it while iOS keeps the app
-  // suspended, so countdowns do: in the DaymarkCat fonts a countdown shows nothing but a running cat, and only in its last
-  // `step` seconds. One countdown per step of the bar, each ending one step later, hands the cat along.
-  const catSteps = [10, 30, 60, 120, 180, 300, 600, 900, 1200]
-  const step = catSteps.find((length) => seconds / length <= 15) ?? 0
-  const stops = props.paused || !step ? 1 : Math.max(1, Math.ceil(seconds / step))
-  const wide = 100000
-  const runner = (i: number) => <Text key={'cat' + i} timerInterval={{ lower: range.lower, upper: new Date(props.endsAt - (stops - 1 - i) * step * 1000) }}
-    countsDown modifiers={[font({ family: 'DaymarkCat' + step, size: 20 }), foregroundStyle('#000000'), lineLimit(1), multilineTextAlignment('center'),
-      frame({ width: 40, height: 20 }), frame({ width: 0 }),
-      // A small shift keeps the whole cat over the bar at both ends.
-      offset({ x: 14 - 28 * (i + 0.5) / stops, y: -1 }), frame({ maxWidth: wide })]} />
-  const still = (share: number) => <HStack spacing={0}>
-    {Array.from({ length: Math.round(share * 20) }, (_, i) => <Spacer key={'a' + i} minLength={0} />)}
-    <HStack modifiers={[frame({ width: 0, height: 20 }), offset({ x: 18 - 36 * share, y: -1 })]}>{mascot('cat-run.png', 32, 17)}</HStack>
-    {Array.from({ length: 20 - Math.round(share * 20) }, (_, i) => <Spacer key={'b' + i} minLength={0} />)}
-  </HStack>
+  // Time done, the bar iOS moves by itself, and when the session ends.
   const barPiece = (color: string, share: number) => Array.from({ length: Math.round(share * 20) }, (_, i) =>
-    <Rectangle key={color + i} modifiers={[foregroundStyle(color), frame({ maxWidth: wide })]} />)
-  const chase = <ZStack modifiers={[frame({ height: 20 })]}>
-    {props.paused
-      ? <HStack spacing={0} modifiers={[frame({ height: 4 }), clipShape('capsule'), offset({ y: 7 })]}>{barPiece(variant, props.elapsedShare)}{barPiece(track, 1 - props.elapsedShare)}</HStack>
-      : <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(primary), labelsHidden(), offset({ y: 7 })]} />}
-    {!res ? null : environment.isStale ? still(1) : props.paused || !step ? still(props.elapsedShare)
-      : <HStack spacing={0}>{Array.from({ length: stops }, (_, i) => runner(i))}</HStack>}
-  </ZStack>
-  const progress = <HStack spacing={7} modifiers={[frame({ height: 20 })]}>
+    <Rectangle key={color + i} modifiers={[foregroundStyle(color), frame({ maxWidth: 100000 })]} />)
+  const progress = <HStack spacing={10} modifiers={[frame({ height: 20 })]}>
     {timer(false, 12, variant, 'leading')}
-    {chase}
-    {mascot('mouse-run.png', 26, 13)}
+    {props.paused
+      ? <HStack spacing={0} modifiers={[frame({ height: 4 }), clipShape('capsule')]}>{barPiece(variant, props.elapsedShare)}{barPiece(track, 1 - props.elapsedShare)}</HStack>
+      : <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(primary), labelsHidden()]} />}
     <Text modifiers={[font({ size: 12, weight: 'medium' }), foregroundStyle(variant), lineLimit(1)]}>{props.endsLabel || 'Paused'}</Text>
   </HStack>
 

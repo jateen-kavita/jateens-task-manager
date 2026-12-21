@@ -2,5 +2,5 @@
 module.exports = ({ config }) => ({
   ...config,
   ios: { ...config.ios, buildNumber: process.env.GITHUB_RUN_NUMBER || '1' },
-  plugins: [...config.plugins, './plugins/withIconSizes', './plugins/withCatFonts'],
+  plugins: [...config.plugins, './plugins/withIconSizes'],
 })
