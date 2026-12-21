@@ -13,9 +13,9 @@ const nextHalfHour = (from: number) => {
 }
 
 /** Bottom sheet with an iOS spinner for picking a date and time, plus quick presets. */
-export function DateTimeSheet({ visible, title, value, onClose, onChange, allowClear = true, minimum }: {
+export function DateTimeSheet({ visible, title, value, onClose, onChange, allowClear = true, minimum, maximum }: {
   visible: boolean; title: string; value: number | null; onClose: () => void
-  onChange: (value: number | null) => void; allowClear?: boolean; minimum?: number
+  onChange: (value: number | null) => void; allowClear?: boolean; minimum?: number; maximum?: number
 }) {
   const colors = useColors()
   const [draft, setDraft] = useState(value ?? nextHalfHour(Date.now()))
@@ -27,11 +27,11 @@ export function DateTimeSheet({ visible, title, value, onClose, onChange, allowC
   ]
   return <Sheet visible={visible} onClose={onClose} title={title}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {presets.filter(([, time]) => time > Date.now()).map(([label, time]) =>
+      {presets.filter(([, time]) => time > Date.now() && (!minimum || time >= minimum) && (!maximum || time <= maximum)).map(([label, time]) =>
         <Chip key={label} label={label} tone="raised" onPress={() => setDraft(time)} selected={draft === time} />)}
     </View>
     <DateTimePicker value={new Date(draft)} mode="datetime" display="spinner" minuteInterval={5}
-      minimumDate={minimum ? new Date(minimum) : undefined} textColor={colors.ink}
+      minimumDate={minimum ? new Date(minimum) : undefined} maximumDate={maximum ? new Date(maximum) : undefined} textColor={colors.ink}
       themeVariant={colors.scheme} onChange={(_, date) => { if (date) setDraft(date.getTime()) }} />
     <View style={{ flexDirection: 'row', gap: 10 }}>
       {allowClear && value !== null && <SecondaryButton label="Clear" tone="danger" style={{ flex: 1 }}
