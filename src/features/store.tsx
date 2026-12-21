@@ -32,6 +32,7 @@ function useStoreValue() {
   const [toastText, setToastText] = useState<string | null>(null)
   const [toastUndo, setToastUndo] = useState<{ run: () => void } | null>(null)
   const [cheers, setCheers] = useState(0)
+  const [hellos, setHellos] = useState(0)
   const [result, setResult] = useState<FocusResult | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const protectedView = useAppLock()?.protectedView ?? false
@@ -65,6 +66,23 @@ function useStoreValue() {
     const listener = AppState.addEventListener('change', (state) => { if (state === 'active') setNow(Date.now()) })
     return () => { clearInterval(timer); listener.remove() }
   }, [])
+
+  // The cat and mouse also run when the app opens: on a fresh start, and after half an hour or more away. Behind the lock they wait.
+  const greet = useRef(true)
+  useEffect(() => {
+    let left = 0
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'background') left = Date.now()
+      else if (state === 'active' && left && Date.now() - left > 30 * 60_000) greet.current = true
+    })
+    return () => listener.remove()
+  }, [])
+  const ready = !!plan && !protectedView
+  useEffect(() => {
+    if (!ready || !greet.current) return
+    const timer = setTimeout(() => { greet.current = false; setHellos((count) => count + 1) }, 500)
+    return () => clearTimeout(timer)
+  }, [ready, now])
 
   // The Dynamic Island / Lock Screen Live Activity mirrors the focus session (installed app only).
   useEffect(() => { if (plan) void syncFocusActivity(plan) }, [plan])
@@ -232,7 +250,7 @@ function useStoreValue() {
   const displayName = plan?.name?.trim() || (cloud.view?.session?.username
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
-  return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, run, result, setResult, displayName,
+  return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
     setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask,
     saveNote, deleteNote }
 }
@@ -257,6 +275,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       </View>}
     <Toast text={value.toastText} undo={value.toastUndo?.run ?? null} colors={value.colors} />
     {value.cheers > 0 && <ChaseAcross key={value.cheers} />}
+    {value.hellos > 0 && <ChaseAcross key={'hello' + value.hellos} random />}
   </ThemeContext.Provider>
 }
 

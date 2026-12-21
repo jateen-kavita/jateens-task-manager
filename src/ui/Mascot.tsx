@@ -160,22 +160,27 @@ export function SassyCat({ size = 96 }: { size?: number }) {
   </View>
 }
 
-/** When a task is marked done, the cat chases the mouse across the bottom of the screen. */
-export function ChaseAcross() {
-  const { width } = useWindowDimensions()
+/**
+ * The cat chases the mouse across the screen: along the bottom when a task is marked done. With `random` (when the app opens)
+ * each run picks its own side, height and speed.
+ */
+export function ChaseAcross({ random = false }: { random?: boolean }) {
+  const { width, height } = useWindowDimensions()
+  const [route] = useState(() => random ? { back: Math.random() < 0.5, bottom: 104 + Math.random() * height * 0.6, duration: 1700 + Math.random() * 900 }
+    : { back: false, bottom: 104, duration: 1700 })
   const still = useReducedMotion()
   const run = useRef(new Animated.Value(0)).current
   const [gone, setGone] = useState(false)
   useEffect(() => {
     if (still) { setGone(true); return }
-    const anim = Animated.timing(run, { toValue: 1, duration: 1700, easing: Easing.inOut(Easing.quad), useNativeDriver: true })
+    const anim = Animated.timing(run, { toValue: 1, duration: route.duration, easing: Easing.inOut(Easing.quad), useNativeDriver: true })
     anim.start(({ finished }) => { if (finished) setGone(true) })
     return () => anim.stop()
-  }, [run, still])
+  }, [run, still, route])
   if (gone) return null
-  const x = run.interpolate({ inputRange: [0, 1], outputRange: [-160, width + 40] })
-  return <Animated.View pointerEvents="none" style={{ position: 'absolute', bottom: 104, left: 0, flexDirection: 'row', alignItems: 'flex-end', gap: 18,
-    transform: [{ translateX: x }] }}>
+  const x = run.interpolate({ inputRange: [0, 1], outputRange: route.back ? [width + 40, -200] : [-160, width + 40] })
+  return <Animated.View pointerEvents="none" style={{ position: 'absolute', bottom: route.bottom, left: 0, flexDirection: 'row', alignItems: 'flex-end', gap: 18,
+    transform: [{ translateX: x }, { scaleX: route.back ? -1 : 1 }] }}>
     <Runner who="cat" height={44} />
     <Runner who="mouse" height={30} delay={90} />
   </Animated.View>
