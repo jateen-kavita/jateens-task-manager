@@ -20,6 +20,8 @@ const MIN_HEIGHT = 14
 /** Fits "10:30 AM" at full size. */
 const TIME_WIDTH = 60
 const HOUR = 3_600_000
+/** Free hours: flat and quiet, so tasks and the beige Sleep tile stand out. */
+const emptySlot = { light: '#F9F8F4', dark: '#232734' }
 /** "1 – 4 PM", or "11 AM – 1 PM" when the halves differ. */
 const rangeLabel = (from: number, to: number) => {
   const part = (at: number) => clock(at).replace(':00', '').split(/\s/)
@@ -86,7 +88,7 @@ export default function Calendar() {
   const minuteOf = (at: number) => new Date(at).getHours() * 60 + new Date(at).getMinutes()
   for (const edge of ['from', 'to'] as const) for (const span of spans) {
     const at = minuteOf(span[edge])
-    if (span.day === days[0] && clear.has(span.key) && span[edge] < addDays(span.day, 1) && !timeColor.has(at)) timeColor.set(at, tints[span.color].solid)
+    if (span.day === days[0] && clear.has(span.key) && span[edge] < addDays(span.day, 1) && !timeColor.has(at)) timeColor.set(at, isSleep(span) ? colors.muted : tints[span.color].solid)
   }
   /** Vertical position of a moment inside its day column. */
   const y = (at: number) => {
@@ -140,7 +142,7 @@ export default function Calendar() {
               return <Press key={at} style={{ position: 'absolute', top: (row + new Date(at).getMinutes() / 60) * ROW + 3, left: 0, right: 0 }}
                 label={'Add task ' + new Date(at).toLocaleString()} haptic="select"
                 onPress={() => router.push({ pathname: '/task/new', params: { at: String(at > now ? at : '') } })}>
-                <View style={[neu(colors).inset, { height: minutes / 60 * ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
+                <View style={[{ backgroundColor: emptySlot[colors.scheme], borderRadius: radius.md, height: minutes / 60 * ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
                   <MaterialIcons name="add" size={14} color={colors.faint} style={{ opacity: past ? 0.25 : 0.6 }} />
                 </View>
               </Press>
@@ -154,10 +156,11 @@ export default function Calendar() {
               return <View key={tile.keys[0] + tile.from} style={{ position: 'absolute', top, left: 0, right: 0, gap: 1 }}>
                 {tile.keys.map((key) => {
                   const span = byKey.get(key)!
-                  const { solid, soft, on: color } = tints[span.color]
+                  const sleep = isSleep(span)
+                  const { solid, soft, on: color } = sleep ? { solid: colors.faint, soft: colors.inset, on: colors.ink } : tints[span.color]
                   return <Press key={key} label={span.title + ', ' + span.range} onPress={span.onPress}>
                     <View style={{ height: each, backgroundColor: soft, borderLeftWidth: 3, borderLeftColor: solid, opacity: span.tone === 'done' || span.tone === 'missed' ? 0.6 : 1, borderStyle: span.tone === 'missed' ? 'dashed' : 'solid', paddingHorizontal: 6,
-                      paddingVertical: each > 50 ? 6 : 0, borderRadius: each > 50 ? radius.md : radius.xs, overflow: 'hidden', justifyContent: each > 50 ? 'flex-start' : 'center' }}>
+                      paddingVertical: each > 50 ? 6 : 0, borderRadius: each > 50 ? radius.md : radius.xs, overflow: 'hidden', ...(sleep && { boxShadow: colors.shadow.inset, borderLeftWidth: 0, paddingLeft: 9 }), justifyContent: each > 50 ? 'flex-start' : 'center' }}>
                       {tile.titled && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                         {span.tone === 'block' && <MaterialIcons name="lock-outline" size={12} color={color} />}
                         {span.tone === 'missed' && <MaterialIcons name="close" size={12} color={colors.danger} />}
@@ -165,7 +168,7 @@ export default function Calendar() {
                         <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1, textDecorationLine: span.tone === 'done' ? 'line-through' : 'none' }}>{span.title}</T>
                       </View>}
                       {tile.titled && each >= 32 && clear.has(key) && <T v="labelSm" color={color} numberOfLines={each >= 56 ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.tone === 'missed' ? 'Missed' : span.range}</T>}
-                      {tile.titled && each >= 68 && isSleep(span) && <SleepingCat height={24} tint={solid} style={{ marginTop: 3 }} />}
+                      {tile.titled && each >= 68 && sleep && <SleepingCat height={24} style={{ marginTop: 3 }} />}
                     </View>
                   </Press>
                 })}

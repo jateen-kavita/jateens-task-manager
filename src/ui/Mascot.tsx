@@ -123,8 +123,8 @@ export function RingChase({ size, stroke, fraction }: { size: number; stroke: nu
   </View>
 }
 
-/** The sleeping cat with "zZ" drifting up. `tint` colours it like its task while keeping the shading. */
-export function SleepingCat({ height = 34, tint, style }: { height?: number; tint?: string; style?: StyleProp<ViewStyle> }) {
+/** The sleeping cat with "zZ" drifting up, for free time. */
+export function SleepingCat({ height = 34, style }: { height?: number; style?: StyleProp<ViewStyle> }) {
   const colors = useColors()
   const still = useReducedMotion()
   const drift = useRef(new Animated.Value(0)).current
@@ -136,15 +136,13 @@ export function SleepingCat({ height = 34, tint, style }: { height?: number; tin
   }, [still, drift])
   const breathe = drift.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 1.03, 1] })
   return <View accessible accessibilityLabel="Sleeping cat" style={[{ flexDirection: 'row', alignItems: 'flex-end' }, style]}>
-    <Animated.View style={{ width: height * ratio.catSleep, height, transformOrigin: 'bottom', transform: [{ scaleY: breathe }] }}>
-      <Image source={art.catSleep} resizeMode="contain" style={{ width: '100%', height: '100%' }} />
-      {!!tint && <Image source={art.catSleep} resizeMode="contain" style={{ position: 'absolute', width: '100%', height: '100%', tintColor: tint, opacity: 0.5 }} />}
-    </Animated.View>
+    <Animated.Image source={art.catSleep} resizeMode="contain"
+      style={{ width: height * ratio.catSleep, height, transformOrigin: 'bottom', transform: [{ scaleY: breathe }] }} />
     <View style={{ width: height * 0.6, height }}>
       {[0, 1].map((i) => {
         const phase = Animated.modulo(Animated.add(drift, i * 0.5), 1)
         return <Animated.Text key={i} style={{ position: 'absolute', left: i * height * 0.22, bottom: height * 0.35,
-          fontSize: height * (i ? 0.42 : 0.32), fontWeight: '700', color: tint ?? colors.primary,
+          fontSize: height * (i ? 0.42 : 0.32), fontWeight: '700', color: colors.primary,
           opacity: still ? 1 : phase.interpolate({ inputRange: [0, 0.2, 0.75, 1], outputRange: [0, 1, 1, 0] }),
           transform: still ? [] : [{ translateY: phase.interpolate({ inputRange: [0, 1], outputRange: [0, -height * 0.4] }) }] }}>
           {i ? 'Z' : 'z'}</Animated.Text>

@@ -14,12 +14,11 @@ import { SearchField } from '../../ui/SearchField'
 
 type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean; missed?: boolean } | { at: number; kind: 'now' }
 
-/** The sleeping cat in its task's colour. */
-const TaskCat = ({ task }: { task: Task }) => <SleepingCat height={44} tint={useTint(task).solid} />
-
 /** Beside the task card: the start time above the end time, both in the task's colour. */
 function Times({ task }: { task: Task }) {
-  const color = useTint(task).solid
+  const { colors } = useStore()
+  const tint = useTint(task).solid
+  const color = isSleep(task) ? colors.muted : tint
   return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: task.busy ? 10 : 15, opacity: task.doneAt ? 0.6 : 1 }}>
     <T v="mono" color={color}>{clock(task.workAt!)}</T>
     <T v="mono" color={color}>{clock(task.workAt! + task.minutes * 60_000)}</T>
@@ -99,7 +98,7 @@ export default function PlanScreen() {
           <Times task={task} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
-              {isSleep(task) ? <TaskCat task={task} /> : <TaskTile task={task} size={34} />}
+              {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={34} />}
               <View style={{ flex: 1 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <T v="mono" color={colors.muted}>{task.doneAt ? 'Done' : 'Busy'} · {minutesLabel(task.minutes)}</T>
@@ -112,8 +111,8 @@ export default function PlanScreen() {
         return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Times task={task} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
-            <Card style={{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt || item.missed ? 0.7 : 1 }}>
-              {isSleep(task) ? <TaskCat task={task} /> : <TaskTile task={task} size={40} />}
+            <Card style={[{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt || item.missed ? 0.7 : 1 }, isSleep(task) && [neu(colors).inset, { borderRadius: radius.xl, borderColor: 'transparent' }]]}>
+              {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={40} />}
               <View style={{ flex: 1, gap: 6 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
