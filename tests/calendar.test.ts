@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { freeSlots, layoutLanes, shownEnd, taskTimes } from '../src/domain/calendar.ts'
+import { freeSlots, layoutTiles, shownEnd, taskTimes } from '../src/domain/calendar.ts'
 
 const at = (hour: number, minute = 0) => new Date(2026, 11, 21, hour, minute).getTime()
 const span = (key: string, from: number, to: number) => ({ key, from, to })
@@ -8,13 +8,6 @@ const span = (key: string, from: number, to: number) => ({ key, from, to })
 test('a half-hour task ends at the half hour', () => {
   assert.equal(shownEnd(span('a', at(9), at(9, 30))), at(9, 30))
   assert.equal(shownEnd(span('a', at(9), at(9, 5))), at(9, 17))
-})
-test('back-to-back tasks keep the full width; overlapping ones share it', () => {
-  const lanes = layoutLanes([span('a', at(9), at(9, 30)), span('b', at(9, 30), at(10)), span('c', at(11), at(12)), span('d', at(11, 30), at(12))])
-  assert.deepEqual(lanes.get('a'), { lane: 0, of: 1 })
-  assert.deepEqual(lanes.get('b'), { lane: 0, of: 1 })
-  assert.deepEqual(lanes.get('c'), { lane: 0, of: 2 })
-  assert.deepEqual(lanes.get('d'), { lane: 1, of: 2 })
 })
 test('the other half of a partly used hour stays free', () => {
   const spans = [span('a', at(9), at(9, 30)), span('b', at(11, 15), at(11, 45))]
@@ -26,4 +19,24 @@ test('only times a task starts or ends at are labelled between the hours', () =>
   assert.deepEqual(taskTimes([]), [])
   assert.deepEqual(taskTimes([span('a', at(9), at(9, 30)), span('b', at(11, 15), at(12))]), [9 * 60 + 30, 11 * 60 + 15])
   assert.deepEqual(taskTimes([span('a', at(9, 30), at(10)), span('b', at(8), at(9, 25)), span('c', at(13, 5), at(14))]), [9 * 60 + 30])
+})
+test('every tile is full width: a task inside a longer one sits at its own time', () => {
+  const tiles = layoutTiles([span('office', at(9), at(13)), span('call', at(10), at(10, 30))])
+  assert.deepEqual(tiles.map(({ keys, from, to, titled }) => [keys[0], from, to, titled]), [
+    ['office', at(9), at(10), true], ['call', at(10), at(10, 30), true], ['office', at(10, 30), at(13), false]])
+})
+test('tasks at the same time share one tile, and none is lost', () => {
+  assert.deepEqual(layoutTiles([span('a', at(9), at(9, 30)), span('b', at(9), at(9, 30))]).map((tile) => [tile.keys, tile.more]), [[['a', 'b'], 0]])
+  const crowded = layoutTiles(['a', 'b', 'c', 'd'].map((key) => span(key, at(9), at(9, 30))))
+  assert.deepEqual(crowded.map((tile) => tile.keys.length + tile.more), [4])
+  const short = layoutTiles([span('a', at(9), at(9, 10)), span('b', at(9, 10), at(9, 40))])
+  assert.deepEqual(short.flatMap((tile) => tile.keys).sort(), ['a', 'b'])
+})
+test('back-to-back tasks keep their exact times', () => {
+  assert.deepEqual(layoutTiles([span('a', at(9), at(9, 30)), span('b', at(9, 30), at(10))]).map(({ from, to }) => [from, to]), [[at(9), at(9, 30)], [at(9, 30), at(10)]])
+})
+test('a hidden task shares the tile at its own time, not one elsewhere', () => {
+  const tiles = layoutTiles([span('office', at(14), at(18)), span('a', at(16), at(17)), span('b', at(16), at(17))])
+  const shared = tiles.find((tile) => tile.keys.includes('b'))!
+  assert.deepEqual([shared.keys, shared.from, shared.to], [['a', 'b'], at(16), at(17)])
 })

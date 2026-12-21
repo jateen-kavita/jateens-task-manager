@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { freeSlots, layoutLanes, shownEnd, taskTimes } from '../../domain/calendar'
+import { freeSlots, layoutTiles, shownEnd, taskTimes } from '../../domain/calendar'
 import { addDays, dayStart, repeatsBetween, taskColor, type TaskColor } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { openTask } from '../../features/TaskBits'
 import { clock, dayName, monthLabel, weekStrip } from '../../ui/format'
-import { Card, DayStrip, IconTile, Press, Screen, T } from '../../ui/kit'
+import { Card, DayStrip, IconTile, Press, Screen, Sheet, T } from '../../ui/kit'
 import { neu, radius, taskTints } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
 
@@ -16,7 +16,7 @@ type Span = { key: string; title: string; tone: 'task' | 'done' | 'block'; color
 const ROW = 72
 /** Room above the first line for its time label. */
 const TOP = 8
-const MIN_HEIGHT = 20
+const MIN_HEIGHT = 14
 /** Fits "10:30 AM" at full size. */
 const TIME_WIDTH = 60
 const HOUR = 3_600_000
@@ -36,6 +36,8 @@ export default function Calendar() {
   const { plan, now, colors } = useStore()
   const today = dayStart(now)
   const [start, setStart] = useState(today)
+  // Items with no room in the grid open in a list.
+  const [crowd, setCrowd] = useState<Span[]>([])
   const days = [0, 1, 2].map((i) => addDays(start, i))
   // Everything on the calendar is a span from its start to its end, cut at midnight.
   const spans: Span[] = []
@@ -62,7 +64,9 @@ export default function Calendar() {
     for (let at = span.from; at < end; at += HOUR) used.push(new Date(at).getHours())
     used.push(new Date(end - 1).getHours())
   }
-  const lanes = new Map(days.flatMap((day) => [...layoutLanes(spans.filter((span) => span.day === day))]))
+  // Overlapping items show their name only: no time on the tile or in the left column.
+  const clear = new Set(spans.filter((span) => !spans.some((other) => other !== span && other.day === span.day && other.from < span.to && other.to > span.from)).map((span) => span.key))
+  const byKey = new Map(spans.map((span) => [span.key, span]))
   const nowHour = new Date(now).getHours()
   const showNow = days.includes(today)
   // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
@@ -70,7 +74,7 @@ export default function Calendar() {
   const hours = [...new Set([...dayHours, ...used, ...(showNow ? [nowHour] : [])])].sort((a, b) => a - b)
   // Labels that would touch the real time make room for it.
   const nowMinute = showNow ? nowHour * 60 + new Date(now).getMinutes() : null
-  const labels = [...hours.map((hour) => hour * 60), ...taskTimes(spans)].filter((at) => nowMinute === null || Math.abs(at - nowMinute) >= 14)
+  const labels = [...hours.map((hour) => hour * 60), ...taskTimes(spans.filter((span) => clear.has(span.key)))].filter((at) => nowMinute === null || Math.abs(at - nowMinute) >= 14)
   if (nowMinute !== null) labels.push(nowMinute)
   const tints = taskTints[colors.scheme]
   /** Vertical position of a moment inside its day column. */
@@ -131,23 +135,34 @@ export default function Calendar() {
                 </View>
               </Press>
             }))}
-            {daySpans.map((span) => {
-              const top = Math.min(y(span.from), hours.length * ROW - MIN_HEIGHT)
-              const height = Math.max(yEnd(span.to) - top - 2, MIN_HEIGHT)
-              const showRange = height >= 32
-              const { lane, of } = lanes.get(span.key) ?? { lane: 0, of: 1 }
-              const { solid, soft, on: color } = tints[span.color]
-              return <Press key={span.key} label={span.title + ', ' + span.range} onPress={span.onPress}
-                style={{ position: 'absolute', top, left: (lane / of * 100) + '%', width: (100 / of) + '%', paddingRight: lane < of - 1 ? 3 : 0 }}>
-                <View style={[{ backgroundColor: soft, borderLeftWidth: 3, borderLeftColor: solid, opacity: span.tone === 'done' ? 0.6 : 1 }, { height, paddingHorizontal: 6, paddingVertical: height > 50 ? 6 : 0, borderRadius: height > 50 ? radius.md : radius.xs, overflow: 'hidden', justifyContent: height > 50 ? 'flex-start' : 'center' }]}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                    {span.tone === 'block' && <MaterialIcons name="lock-outline" size={12} color={color} />}
-                    {span.tone === 'done' && <MaterialIcons name="check" size={12} color={color} />}
-                    <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1, textDecorationLine: span.tone === 'done' ? 'line-through' : 'none' }}>{span.title}</T>
+            {layoutTiles(daySpans).map((tile) => {
+              const top = Math.min(y(tile.from), hours.length * ROW - MIN_HEIGHT)
+              const height = Math.max(yEnd(tile.to) - top - 2, MIN_HEIGHT)
+              const rows = tile.keys.length + (tile.more ? 1 : 0)
+              const each = (height - (rows - 1)) / rows
+              const inside = daySpans.filter((span) => span.from < tile.to && shownEnd(span) > tile.from).sort((a, b) => a.from - b.from)
+              return <View key={tile.keys[0] + tile.from} style={{ position: 'absolute', top, left: 0, right: 0, gap: 1 }}>
+                {tile.keys.map((key) => {
+                  const span = byKey.get(key)!
+                  const { solid, soft, on: color } = tints[span.color]
+                  return <Press key={key} label={span.title + ', ' + span.range} onPress={span.onPress}>
+                    <View style={{ height: each, backgroundColor: soft, borderLeftWidth: 3, borderLeftColor: solid, opacity: span.tone === 'done' ? 0.6 : 1, paddingHorizontal: 6,
+                      paddingVertical: each > 50 ? 6 : 0, borderRadius: each > 50 ? radius.md : radius.xs, overflow: 'hidden', justifyContent: each > 50 ? 'flex-start' : 'center' }}>
+                      {tile.titled && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                        {span.tone === 'block' && <MaterialIcons name="lock-outline" size={12} color={color} />}
+                        {span.tone === 'done' && <MaterialIcons name="check" size={12} color={color} />}
+                        <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1, textDecorationLine: span.tone === 'done' ? 'line-through' : 'none' }}>{span.title}</T>
+                      </View>}
+                      {tile.titled && each >= 32 && clear.has(key) && <T v="labelSm" color={color} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.range}</T>}
+                    </View>
+                  </Press>
+                })}
+                {tile.more > 0 && <Press label={'Show ' + inside.length + ' items at this time'} onPress={() => setCrowd(inside)}>
+                  <View style={{ height: each, borderRadius: radius.xs, backgroundColor: colors.high, justifyContent: 'center', paddingHorizontal: 6 }}>
+                    <T v="labelSm" numberOfLines={1}>{tile.keys.length ? '+' + tile.more + ' more' : tile.more + ' tasks'}</T>
                   </View>
-                  {showRange && <T v="labelSm" color={color} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.range}</T>}
-                </View>
-              </Press>
+                </Press>}
+              </View>
             })}
             {showNow && day === today && <View pointerEvents="none" style={{ position: 'absolute', top: y(now) - 4, left: -4, right: 0, flexDirection: 'row', alignItems: 'center' }}>
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} />
@@ -164,5 +179,13 @@ export default function Calendar() {
           <T v="labelSm" color={colors.muted}>{label}</T>
         </View>)}
     </View>
+    <Sheet visible={crowd.length > 0} onClose={() => setCrowd([])} title="At this time">
+      {crowd.map((span) => <Press key={span.key} label={span.title + ', ' + span.range} onPress={() => { setCrowd([]); span.onPress() }}>
+        <View style={{ backgroundColor: tints[span.color].soft, borderLeftWidth: 3, borderLeftColor: tints[span.color].solid, borderRadius: radius.sm, padding: 12 }}>
+          <T v="titleSm" color={tints[span.color].on}>{span.title}</T>
+          <T v="bodySm" color={tints[span.color].on}>{span.range}</T>
+        </View>
+      </Press>)}
+    </Sheet>
   </Screen>
 }
