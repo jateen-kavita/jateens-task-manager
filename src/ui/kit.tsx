@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
   type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
@@ -128,8 +128,10 @@ export function NavHeader({ back, title, right, onBack }: { back?: string; title
   </View>
 }
 
-export function Screen({ children, scroll = true, tabbar = false, header }: {
+export function Screen({ children, scroll = true, tabbar = false, header, openAt }: {
   children: ReactNode; scroll?: boolean; tabbar?: boolean; header?: ReactNode
+  /** From useOpenAtNow: lets the screen scroll itself to the current time. */
+  openAt?: { scroll: RefObject<ComponentRef<typeof ScrollView> | null>; content: RefObject<ComponentRef<typeof View> | null> }
 }) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
@@ -138,7 +140,9 @@ export function Screen({ children, scroll = true, tabbar = false, header }: {
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: header ? insets.top : 0 }}>
     {header}
-    {scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={pad} showsVerticalScrollIndicator={false}>{children}</ScrollView>
+    {scroll ? <ScrollView keyboardShouldPersistTaps="handled" ref={openAt?.scroll} showsVerticalScrollIndicator={false}>
+      <View ref={openAt?.content} collapsable={false} style={pad}>{children}</View>
+    </ScrollView>
       : <View style={[{ flex: 1 }, pad]}>{children}</View>}
   </KeyboardAvoidingView>
 }

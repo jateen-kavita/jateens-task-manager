@@ -10,6 +10,7 @@ import { clock, dayName, monthLabel, weekStrip } from '../../ui/format'
 import { Card, DayStrip, IconTile, Press, Screen, Sheet, T } from '../../ui/kit'
 import { neu, radius, taskTints } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
+import { useOpenAtNow } from '../../ui/useOpenAtNow'
 
 type Span = { key: string; title: string; tone: 'task' | 'done' | 'block' | 'missed'; color: TaskColor; range: string; day: number; from: number; to: number; onPress: () => void }
 /** Height of one hour. Everything is drawn to scale, so half an hour is half a row. */
@@ -37,6 +38,7 @@ const timeLabel = (at: number) => {
 export default function Calendar() {
   const { plan, now, colors } = useStore()
   const today = dayStart(now)
+  const openAt = useOpenAtNow()
   const [start, setStart] = useState(today)
   // Items with no room in the grid open in a list.
   const [crowd, setCrowd] = useState<Span[]>([])
@@ -96,7 +98,7 @@ export default function Calendar() {
   /** Bottom edge of a range that ends at `at` (an end on the hour closes the previous row). */
   const yEnd = (at: number) => y(at - 1)
 
-  return <Screen tabbar>
+  return <Screen tabbar openAt={openAt}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <IconTile icon="calendar-month-outline" size={46} />
       <View style={{ flex: 1 }}>
@@ -177,7 +179,7 @@ export default function Calendar() {
                 </Press>}
               </View>
             })}
-            {showNow && day === today && <View pointerEvents="none" style={{ position: 'absolute', top: y(now) - 4, left: -4, right: 0, flexDirection: 'row', alignItems: 'center' }}>
+            {showNow && day === today && <View pointerEvents="none" ref={openAt.line} collapsable={false} style={{ position: 'absolute', top: y(now) - 4, left: -4, right: 0, flexDirection: 'row', alignItems: 'center' }}>
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} />
               <View style={{ flex: 1, height: 2, backgroundColor: colors.primary }} />
             </View>}
