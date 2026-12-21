@@ -32,8 +32,11 @@ export default function PlanScreen() {
     items.splice(index === -1 ? items.length : index, 0, { at: now, kind: 'now' })
   }
   const due = plan.tasks.filter((task) => task.dueAt !== null && task.dueAt >= date && task.dueAt < end && (task.workAt === null || dayStart(task.workAt) !== date))
-  const unscheduled = plan.tasks.filter((task) => task.workAt === null && !task.doneAt && !task.busy)
-  const overdue = isToday ? plan.tasks.filter((task) => !task.doneAt && !task.busy && task.workAt !== null && task.workAt < today) : []
+  // Ticked tasks stay in their list, crossed out, below the open ones.
+  const doneLast = (a: Task, b: Task) => Number(!!a.doneAt) - Number(!!b.doneAt) || (b.doneAt ?? 0) - (a.doneAt ?? 0)
+  const unscheduled = plan.tasks.filter((task) => task.workAt === null && !task.busy).sort(doneLast)
+  const openCount = unscheduled.filter((task) => !task.doneAt).length
+  const overdue = isToday ? plan.tasks.filter((task) => (!task.doneAt || task.doneAt >= today) && !task.busy && task.workAt !== null && task.workAt < today).sort(doneLast) : []
   const scheduled = items.filter((item) => item.kind === 'task' && !item.task.busy).length
   const title = isToday ? 'Today\'s Tasks' : relativeDay(date, now) + '\'s Tasks'
 
@@ -63,7 +66,7 @@ export default function PlanScreen() {
         <T v="label" color={colors.danger}>Carried over from earlier</T>
       </View>
       {overdue.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === overdue.length - 1}
-        meta={'Was ' + relativeDay(task.workAt!, now) + ', ' + clock(task.workAt!) + ' · ' + minutesLabel(remainingMinutes(task))} />)}
+        meta={'Was ' + relativeDay(task.workAt!, now) + ', ' + clock(task.workAt!) + ' · ' + (task.doneAt ? 'Done today' : minutesLabel(remainingMinutes(task)))} />)}
     </Card>}
 
     <View style={{ gap: 12 }}>
@@ -80,8 +83,8 @@ export default function PlanScreen() {
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
               <TaskTile task={task} size={34} />
               <View style={{ flex: 1 }}>
-                <T v="titleSm">{task.title}</T>
-                <T v="mono" color={colors.muted}>Busy · {clock(task.workAt!)}–{clock(task.workAt! + task.minutes * 60_000)}</T>
+                <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
+                <T v="mono" color={colors.muted}>{task.doneAt ? 'Done' : 'Busy'} · {clock(task.workAt!)}–{clock(task.workAt! + task.minutes * 60_000)}</T>
               </View>
             </View>
           </Press>
@@ -138,9 +141,10 @@ export default function PlanScreen() {
         meta={'Due ' + clock(task.dueAt!) + ' · ' + minutesLabel(remainingMinutes(task))} />)}</Card>
     </>}
 
-    <T v="label" color={colors.muted}>Unscheduled · {unscheduled.length}</T>
+    <T v="label" color={colors.muted}>Unscheduled · {openCount}</T>
     {unscheduled.length ? <Card style={{ paddingVertical: 0 }}>
-      {unscheduled.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === unscheduled.length - 1} />)}
+      {unscheduled.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === unscheduled.length - 1}
+        meta={task.doneAt ? 'Done · ' + relativeDay(task.doneAt, now) : undefined} />)}
     </Card> : <T v="bodySm" color={colors.muted}>Every open task has a work block.</T>}
     </>}
   </Screen>

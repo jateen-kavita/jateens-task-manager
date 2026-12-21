@@ -199,21 +199,38 @@ export function repeatsBetween(task: Task, from: number, to: number): number[] {
   }
   return dates
 }
-/** Completes a task. A repeating task moves to its next occurrence with a fresh checklist instead of closing. */
+/** Completes a task. A repeating task moves to its next occurrence, today's at the earliest, with a fresh checklist instead of closing. */
 export function completeTask(task: Task, now: number): Task {
   if (!task.repeat || task.workAt === null) return { ...task, doneAt: task.doneAt ?? now }
-  const workAt = nextOccurrence(task.repeat, task.workAt, Math.max(now, task.workAt))
+  const workAt = nextOccurrence(task.repeat, task.workAt, Math.max(dayStart(now) - 1, task.workAt))
   return { ...task, doneAt: null, focusedSeconds: 0, workAt,
     dueAt: task.dueAt === null ? null : task.dueAt + (workAt - task.workAt),
     steps: task.steps.map((step) => ({ ...step, done: false })) }
+}
+/** The same occurrence gets the same id on every device, so ticking it twice never leaves two copies. */
+function occurrenceId(id: string, at: number) {
+  let out = ''
+  for (let part = 0; part < 4; part++) {
+    let hash = 0x811c9dc5 ^ part
+    for (const char of part + id + at) { hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193); hash ^= hash >>> 15 }
+    out += (hash >>> 0).toString(16).padStart(8, '0')
+  }
+  return [out.slice(0, 8), out.slice(8, 12), '4' + out.slice(13, 16), '8' + out.slice(17, 20), out.slice(20)].join('-')
+}
+/** Completes a task in the list. A finished occurrence of a repeating task stays behind on its day as a done task of its own. */
+export function completeInList(tasks: Task[], id: string, now: number): Task[] {
+  const task = tasks.find((item) => item.id === id)
+  if (!task || task.doneAt !== null) return tasks
+  const next = completeTask(task, now)
+  if (next.doneAt !== null) return tasks.map((item) => item.id === id ? next : item)
+  const { repeat: _, reminders: __, remindBefore: ___, ...rest } = task
+  const finished: Task = { ...rest, id: occurrenceId(id, task.workAt!), doneAt: now }
+  return [...tasks.filter((item) => item.id !== finished.id).map((item) => item.id === id ? next : item), finished]
 }
 export function finishSession(plan: Plan, now: number, complete: boolean): Plan {
   const session = plan.session
   if (!session) return plan
   const elapsed = session.plannedSeconds - remainingSeconds(session, now)
-  return { ...plan, session: null, tasks: plan.tasks.map((task) => {
-    if (task.id !== session.taskId) return task
-    const focused = { ...task, focusedSeconds: task.focusedSeconds + elapsed }
-    return complete ? completeTask(focused, now) : focused
-  }) }
+  const tasks = plan.tasks.map((task) => task.id === session.taskId ? { ...task, focusedSeconds: task.focusedSeconds + elapsed } : task)
+  return { ...plan, session: null, tasks: complete ? completeInList(tasks, session.taskId, now) : tasks }
 }

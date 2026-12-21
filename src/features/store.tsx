@@ -3,7 +3,7 @@ import { ActivityIndicator, Animated, AppState, StyleSheet, useColorScheme, View
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { localScope } from '../data/local'
-import { blockToTask, completeTask, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, type Note, type Plan, type Task } from '../domain/planner'
+import { blockToTask, completeInList, finishSession, remainingMinutes, remainingSeconds, reminderOffsets, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
@@ -75,8 +75,10 @@ function useStoreValue() {
     const ended = done && latest.session?.taskId === task.id ? finishSession(latest, stamp, true) : latest
     const snoozes = { ...ended.snoozes }
     delete snoozes[task.id]
-    return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id !== task.id ? item
-      : done ? (ended === latest ? completeTask(item, stamp) : item) : { ...item, doneAt: null }) }
+    if (!done) return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? { ...item, doneAt: null } : item) }
+    // A quick second tap on a repeating task must not finish its next occurrence too.
+    const moved = ended !== latest || latest.tasks.some((item) => item.id === task.id && !!item.repeat && item.workAt !== task.workAt)
+    return { ...ended, snoozes, tasks: moved ? ended.tasks : completeInList(ended.tasks, task.id, stamp) }
   }, done ? 'done' : 'pause').then((ok) => {
     if (ok) {
       tapFeedback(done ? 'success' : 'light')
