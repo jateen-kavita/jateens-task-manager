@@ -57,6 +57,7 @@ export default function PlanScreen() {
   const [date, setDate] = useState(() => dayStart(Date.now()))
   const [query, setQuery] = useState('')
   const [showOld, setShowOld] = useState(false)
+  const [showWeek, setShowWeek] = useState(false)
   const found = query.trim() ? searchTasks(plan, query) : null
   const today = dayStart(now)
   const openAt = useOpenAtNow()
@@ -75,6 +76,7 @@ export default function PlanScreen() {
     items.splice(index === -1 ? items.length : index, 0, { at: now, kind: 'now' })
   }
   const weeks = useMemo(() => weekProgress(plan.tasks, date, today), [plan.tasks, date, today])
+  const weekLabel = weekStart(date) === weekStart(today) ? 'This week' : 'Week of ' + relativeDay(weekStart(date), now)
   const due = plan.tasks.filter((task) => task.dueAt !== null && task.dueAt >= date && task.dueAt < end && (task.workAt === null || dayStart(task.workAt) !== date))
   // Ticked tasks stay in their list, crossed out, below the open ones.
   const doneLast = (a: Task, b: Task) => Number(!!a.doneAt) - Number(!!b.doneAt) || (b.doneAt ?? 0) - (a.doneAt ?? 0)
@@ -193,10 +195,15 @@ export default function PlanScreen() {
         onToggle={() => void setDone(task, false)} meta={'Done · ' + relativeDay(task.doneAt!, now)} />)}
     </Card>}
 
-    {weeks.length > 0 && <>
-      <T v="label" color={colors.muted}>{date >= weekStart(today) && date < addDays(weekStart(today), 7) ? 'This week' : 'Week of ' + relativeDay(weekStart(date), now)}</T>
-      <Card style={{ paddingVertical: 4 }}>{weeks.map((week, i) => <WeekRow key={week.task.id} week={week} today={today} last={i === weeks.length - 1} />)}</Card>
-    </>}
+    {weeks.length > 0 && <Card style={{ paddingVertical: 0 }}>
+      <Press label={(showWeek ? 'Hide ' : 'Show ') + weekLabel.toLowerCase()} haptic="select" onPress={() => setShowWeek(!showWeek)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 }}>
+        <MaterialIcons name="bar-chart" size={20} color={colors.primary} />
+        <T v="label" style={{ flex: 1 }}>{weekLabel}</T>
+        <MaterialIcons name={showWeek ? 'expand-less' : 'expand-more'} size={24} color={colors.muted} />
+      </Press>
+      {showWeek && weeks.map((week, i) => <WeekRow key={week.task.id} week={week} today={today} last={i === weeks.length - 1} />)}
+    </Card>}
     </>}
   </Screen>
 }
