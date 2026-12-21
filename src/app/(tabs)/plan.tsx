@@ -61,11 +61,12 @@ function Times({ task, share }: { task: Task; share: number | null }) {
   </View>
 }
 
-/** The now line across a running task's card, as far down as the task is through. It sits behind the text. */
-function NowMark({ share }: { share: number }) {
+/** The now line across a running task's card, as far down as the task is through. It lies on top and hides what is behind it. */
+function NowMark({ share, fill }: { share: number; fill: string }) {
   const { colors } = useStore()
   return <View pointerEvents="none" style={{ position: 'absolute', left: -5, right: 0, top: EDGE, bottom: EDGE }}>
-    <View style={{ position: 'absolute', left: 0, right: 0, top: `${share * 100}%`, marginTop: -5, flexDirection: 'row', alignItems: 'center' }}>
+    <View style={{ position: 'absolute', left: 0, right: 0, top: `${share * 100}%`, marginTop: -5, height: 10, flexDirection: 'row', alignItems: 'center' }}>
+      <View style={{ position: 'absolute', left: 8, right: 3, top: 1, bottom: 1, backgroundColor: fill }} />
       <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary }} />
       <View style={{ flex: 1, height: 2, backgroundColor: colors.primary }} />
     </View>
@@ -151,19 +152,17 @@ export default function PlanScreen() {
         const share = item === runningItem ? going!.share : null
         const row = { ref: share === null ? undefined : openAt.line, collapsable: false,
           style: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8, minHeight: share === null ? undefined : 96 } }
-        // The line breaks around the name and the tick, so a running task never looks crossed out.
-        const gap = share === null ? undefined : { alignSelf: 'flex-start' as const, backgroundColor: task.busy || isSleep(task) ? colors.inset : colors.raised, paddingHorizontal: 8, marginHorizontal: -8 }
         if (task.busy) return <View key={task.id + ':' + item.at} {...row}>
           <Times task={task} share={share} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: row.style.minHeight }]}>
-              {share !== null && <NowMark share={share} />}
               {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={34} />}
               <View style={{ flex: 1 }}>
-                <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={[task.doneAt ? { textDecorationLine: 'line-through' } : undefined, gap]}>{task.title}</T>
-                <T v="mono" color={colors.muted} style={gap}>{task.doneAt ? 'Done' : 'Busy'} · {minutesLabel(task.minutes)}</T>
+                <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
+                <T v="mono" color={colors.muted}>{task.doneAt ? 'Done' : 'Busy'} · {minutesLabel(task.minutes)}</T>
               </View>
             </View>
+            {share !== null && <NowMark share={share} fill={colors.inset} />}
           </Press>
         </View>
         const upcoming = !!item.upcoming
@@ -172,10 +171,9 @@ export default function PlanScreen() {
           <Times task={task} share={share} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <Card style={[{ flexDirection: 'row', gap: 12, padding: 14, minHeight: row.style.minHeight, opacity: task.doneAt || item.missed ? 0.7 : 1 }, isSleep(task) && [neu(colors).inset, { borderRadius: radius.xl, borderColor: 'transparent' }]]}>
-              {share !== null && <NowMark share={share} />}
               {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={40} />}
               <View style={{ flex: 1, gap: 6 }}>
-                <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={[task.doneAt ? { textDecorationLine: 'line-through' } : undefined, gap]}>{task.title}</T>
+                <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   <Chip label={minutesLabel(task.minutes)} />
                   {p.total > 0 && <Chip label={p.fraction} tone="primary" />}
@@ -189,10 +187,11 @@ export default function PlanScreen() {
               {upcoming && !isToday ? <View accessibilityLabel="Repeats on this day" style={{ alignSelf: 'center', padding: 4 }}>
                 <MaterialIcons name="event-repeat" size={24} color={colors.faint} />
               </View> : <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={() => void setDone(task, !task.doneAt)}
-                style={{ alignSelf: 'center', padding: 4, ...(gap && { backgroundColor: gap.backgroundColor, borderRadius: 17 }) }}>
+                style={{ alignSelf: 'center', padding: 4 }}>
                 <MaterialIcons name={task.doneAt ? 'check-circle' : 'radio-button-unchecked'} size={26} color={task.doneAt ? colors.success : colors.faint} />
               </Press>}
             </Card>
+            {share !== null && <NowMark share={share} fill={isSleep(task) ? colors.inset : colors.raised} />}
           </Press>
         </View>
       })}
