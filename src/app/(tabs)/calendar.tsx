@@ -78,11 +78,12 @@ export default function Calendar() {
   if (nowMinute !== null) labels.push(nowMinute)
   const tints = taskTints[colors.scheme]
   // A time where a task starts or ends on the selected day (the first column) takes that task's colour; a start wins over an end.
+  // An end at midnight belongs to the bottom of the day, not to the 12 AM label at the top.
   const timeColor = new Map<number, string>()
   const minuteOf = (at: number) => new Date(at).getHours() * 60 + new Date(at).getMinutes()
   for (const edge of ['from', 'to'] as const) for (const span of spans) {
     const at = minuteOf(span[edge])
-    if (span.day === days[0] && clear.has(span.key) && !timeColor.has(at)) timeColor.set(at, tints[span.color].solid)
+    if (span.day === days[0] && clear.has(span.key) && span[edge] < addDays(span.day, 1) && !timeColor.has(at)) timeColor.set(at, tints[span.color].solid)
   }
   /** Vertical position of a moment inside its day column. */
   const y = (at: number) => {
