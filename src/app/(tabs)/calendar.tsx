@@ -16,7 +16,7 @@ type Span = { key: string; title: string; tone: 'task' | 'done' | 'block'; color
 const ROW = 72
 /** Room above the first line for its time label. */
 const TOP = 8
-const MIN_HEIGHT = 20
+const MIN_HEIGHT = 14
 /** Fits "10:30 AM" at full size. */
 const TIME_WIDTH = 60
 const HOUR = 3_600_000
