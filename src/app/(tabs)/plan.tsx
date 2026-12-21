@@ -14,10 +14,10 @@ import { SearchField } from '../../ui/SearchField'
 
 type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'now' }
 
-/** Start time with the end time under it, in the left column. */
+/** Beside the task card: the start time level with its top, the end time level with its bottom. */
 function Times({ task, color }: { task: Task; color: string }) {
   const { colors } = useStore()
-  return <View style={{ width: 70, gap: 2 }}>
+  return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: 4 }}>
     <T v="mono" color={color}>{clock(task.workAt!)}</T>
     <T v="mono" color={colors.muted}>{clock(task.workAt! + task.minutes * 60_000)}</T>
   </View>
