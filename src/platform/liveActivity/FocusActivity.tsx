@@ -107,9 +107,10 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     <Text modifiers={[font({ size: 12, weight: 'medium' }), foregroundStyle(variant), lineLimit(1)]}>{props.endsLabel || 'Paused'}</Text>
   </HStack>
 
+  // The buttons give way first if iOS leaves less room than expected, so nothing gets cut off.
   const pill = (target: 'pause' | 'done', label: string, symbol: string, dark: boolean, height: number) =>
     <Button target={target} modifiers={[buttonStyle('plain')]}>
-      <HStack spacing={6} modifiers={[frame({ height }), frame({ maxWidth: 100000 }),
+      <HStack spacing={6} modifiers={[frame({ minHeight: 26, idealHeight: height, maxHeight: height, maxWidth: 100000 }),
         background(dark ? '#23262F' : { type: 'linearGradient', colors: ['#6860D6', '#4E46B8'], startPoint: { x: 0, y: 0 }, endPoint: { x: 1, y: 1 } },
           shapes.capsule())]}>
         <Image systemName={symbol as 'pause'} color="#FFFFFF" size={13} />
@@ -122,10 +123,10 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
   </HStack>
 
   return {
-    banner: <VStack spacing={10} modifiers={[padding({ horizontal: 16, vertical: 14 })]}>
+    banner: <VStack spacing={12} modifiers={[padding({ horizontal: 16, vertical: 14 })]}>
       {heading(44, 24)}
       {dimmed ? null : progress}
-      {dimmed ? null : controls(36)}
+      {dimmed ? null : controls(40)}
     </VStack>,
     compactLeading: logo(22),
     compactTrailing: timer(true, 14, props.paused ? variant : primary, 'trailing'),
@@ -134,7 +135,7 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     expandedBottom: <VStack spacing={5} modifiers={[padding({ horizontal: 6 })]}>
       {heading(38, 22)}
       {progress}
-      {controls(28)}
+      {controls(32)}
     </VStack>,
   }
 }
