@@ -77,6 +77,13 @@ export default function Calendar() {
   const labels = [...hours.map((hour) => hour * 60), ...taskTimes(spans.filter((span) => clear.has(span.key)))].filter((at) => nowMinute === null || Math.abs(at - nowMinute) >= 14)
   if (nowMinute !== null) labels.push(nowMinute)
   const tints = taskTints[colors.scheme]
+  // A time where a task starts or ends takes that task's colour; a start wins over an end, and an earlier day over a later one.
+  const timeColor = new Map<number, string>()
+  const minuteOf = (at: number) => new Date(at).getHours() * 60 + new Date(at).getMinutes()
+  for (const edge of ['from', 'to'] as const) for (const span of [...spans].sort((a, b) => a.day - b.day)) {
+    const at = minuteOf(span[edge])
+    if (clear.has(span.key) && !timeColor.has(at)) timeColor.set(at, tints[span.color].solid)
+  }
   /** Vertical position of a moment inside its day column. */
   const y = (at: number) => {
     const hour = new Date(at).getHours()
@@ -117,7 +124,7 @@ export default function Calendar() {
         <View style={{ width: TIME_WIDTH, height: hours.length * ROW }}>
           {/* Every hour, the exact times tasks start or end, and the real time beside the now line; each label is centred on its moment. */}
           {labels.map((at) => <T key={at} v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-            color={at === nowMinute ? colors.primary : colors.muted}
+            color={at === nowMinute ? colors.primary : timeColor.get(at) ?? colors.muted}
             style={{ position: 'absolute', top: (hours.indexOf(Math.floor(at / 60)) + at % 60 / 60) * ROW - 8, left: 0, right: 0 }}>{timeLabel(at)}</T>)}
         </View>
         {days.map((day) => {

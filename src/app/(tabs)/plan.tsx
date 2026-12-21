@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { addDays, dayStart, remainingMinutes, reminderOffsets, repeatsBetween, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
-import { TaskRow, TaskTile, openTask } from '../../features/TaskBits'
+import { TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
 import { Card, Chip, DayStrip, Press, PrimaryButton, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
@@ -17,12 +17,12 @@ type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at:
 /** The sleeping cat appears only on a task called "Sleep". */
 const isSleep = (task: Task) => /^\W*sleep(ing)?\b/i.test(task.title)
 
-/** Beside the task card: the start time level with its top, the end time level with its bottom. */
-function Times({ task, color }: { task: Task; color: string }) {
-  const { colors } = useStore()
-  return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: 4 }}>
+/** Beside the task card: the start time above the end time, both in the task's colour. */
+function Times({ task }: { task: Task }) {
+  const color = useTint(task).solid
+  return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: task.busy ? 10 : 15, opacity: task.doneAt ? 0.6 : 1 }}>
     <T v="mono" color={color}>{clock(task.workAt!)}</T>
-    <T v="mono" color={colors.muted}>{clock(task.workAt! + task.minutes * 60_000)}</T>
+    <T v="mono" color={color}>{clock(task.workAt! + task.minutes * 60_000)}</T>
   </View>
 }
 
@@ -90,7 +90,7 @@ export default function PlanScreen() {
         </View>
         const task = item.task
         if (task.busy) return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Times task={task} color={colors.ink} />
+          <Times task={task} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
               {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={34} />}
@@ -103,9 +103,8 @@ export default function PlanScreen() {
         </View>
         const upcoming = !!item.upcoming
         const p = progress(task)
-        const past = task.workAt! + remainingMinutes(task) * 60_000 < now
         return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Times task={task} color={task.doneAt ? colors.muted : !past && isToday ? colors.primary : colors.ink} />
+          <Times task={task} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <Card style={{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt ? 0.7 : 1 }}>
               {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={40} />}
