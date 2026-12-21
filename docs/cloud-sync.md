@@ -19,6 +19,7 @@ A task or note and its outgoing change save together in SQLite. Each account has
 ## Verify and deploy
 
 - `003_task_note_sync` adds the task area and recorded focus time to the existing Neon schema and indexes the owner-scoped change history.
+- `006_api_keys` adds the `api_keys` table so Muse can use the sync API with a long-lived key instead of the owner's password. See [docs/muse-api-key.md](muse-api-key.md) for creating, listing and revoking keys and for what a key can and cannot do.
 - The API reads and writes only the authenticated owner's records. An owner cursor serializes writes. The task or note, normalized child rows, idempotency receipt and change feed commit in one transaction.
 - Run `npm test` for offline outbox replay, conflict choices, tombstones and input validation. Run `npm run typecheck` and `npx expo export --platform ios --output-dir dist-ios` on the locked dependencies.
 - The staging smoke script requires two disposable accounts. Keep their values out of Git and clean up the fixtures after the run. Provision the real owner only through the existing secure provisioning command.

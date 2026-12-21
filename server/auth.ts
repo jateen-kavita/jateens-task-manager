@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt as rawScrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import type { PoolClient } from '@neondatabase/serverless'
-import { database, transaction } from './database'
+import { database, transaction } from './database.ts'
 
 const scrypt = promisify(rawScrypt)
 const dummySalt = Buffer.alloc(16)
@@ -9,6 +9,8 @@ const dummyKey = Buffer.alloc(64)
 
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const token = () => randomBytes(32).toString('base64url')
+type Query = (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }>
+const defaultQuery: Query = (text, params) => database().query(text, params)
 export const normalizeUsername = (value: string) => value.trim().toLowerCase()
 /** Usernames and passwords are exactly six characters. */
 export const validUsername = (value: string) => /^[a-z0-9_.-]{6}$/.test(value)
@@ -139,11 +141,80 @@ export function refresh(refreshToken: string) {
   })
 }
 
-export async function authenticate(request: Request) {
+export async function authenticate(request: Request, query: Query = defaultQuery) {
   const match = request.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/)
   if (!match) return null
-  const result = await database().query(
+  const result = await query(
     `SELECT id,owner_id FROM auth_sessions WHERE access_hash=$1
       AND revoked_at IS NULL AND access_expires_at>now()`, [hash(match[1])])
   return (result.rows[0] as { id: string; owner_id: string } | undefined) ?? null
+}
+
+// --- API keys ---------------------------------------------------------------
+// An API key is a long-lived credential for one owner, for clients that cannot
+// do the app's username/password sign-in — Muse is the first. A key is shown
+// once at creation; only its SHA-256 hash is stored, like a session token.
+// Keys authenticate the sync and profile-read endpoints only. They cannot
+// change a password, delete an account, sign up, or provision accounts.
+
+export const apiKeyPrefix = 'dmk_'
+
+/** Generates a key and its hash. The raw key is returned only here, at creation. */
+export function generateApiKey() {
+  const key = apiKeyPrefix + token()
+  return { key, keyHash: hash(key) }
+}
+
+export const validApiKeyName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length >= 1 && value.trim().length <= 80 && !value.includes('\u0000')
+
+/** Reads an API key from the Authorization Bearer header. No other header carries one. */
+export function extractApiKey(request: Request) {
+  const match = request.headers.get('authorization')?.match(/^Bearer (dmk_[\w-]{43})$/)
+  return match?.[1] ?? null
+}
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** Creates a key for an owner. Returns the raw key once; it is never stored. */
+export async function createApiKey(ownerId: string, name: string, query: Query = defaultQuery) {
+  if (!validApiKeyName(name)) return null
+  const { key, keyHash } = generateApiKey()
+  const result = await query(
+    `INSERT INTO api_keys (owner_id,name,key_hash) VALUES ($1,$2,$3) RETURNING id,created_at`,
+    [ownerId, name.trim(), keyHash])
+  const row = result.rows[0]
+  if (!row) return null
+  return { id: row.id as string, name: name.trim(), key, createdAt: row.created_at as string }
+}
+
+/**
+ * Authenticates an API-key request and records the use. Returns the key id and
+ * its owner, or null for a missing, unknown or revoked key.
+ */
+export async function authenticateApiKey(request: Request, query: Query = defaultQuery) {
+  const key = extractApiKey(request)
+  if (!key) return null
+  const result = await query(
+    `UPDATE api_keys SET last_used_at=now() WHERE key_hash=$1 AND revoked_at IS NULL
+      RETURNING id,owner_id`, [hash(key)])
+  const row = result.rows[0]
+  return row ? { id: row.id as string, owner_id: row.owner_id as string } : null
+}
+
+/** Lists an owner's keys, newest first. Never returns a raw key or a hash. */
+export async function listApiKeys(ownerId: string, query: Query = defaultQuery) {
+  const result = await query(
+    `SELECT id,name,created_at,last_used_at,revoked_at FROM api_keys
+      WHERE owner_id=$1 ORDER BY created_at DESC`, [ownerId])
+  return result.rows as { id: string; name: string; created_at: string; last_used_at: string | null; revoked_at: string | null }[]
+}
+
+/** Revokes one of the owner's keys. Returns false when the key is not theirs. */
+export async function revokeApiKey(ownerId: string, keyId: string, query: Query = defaultQuery) {
+  if (!uuid.test(keyId)) return false
+  const result = await query(
+    `UPDATE api_keys SET revoked_at=now() WHERE owner_id=$1 AND id=$2 AND revoked_at IS NULL`,
+    [ownerId, keyId])
+  return (result.rowCount ?? 0) > 0
 }

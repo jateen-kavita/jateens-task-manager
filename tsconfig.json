@@ -13,6 +13,7 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     "server/**/*.ts",
+    "server/**/*.mts",
     "netlify/**/*.ts",
     "tests/**/*.ts"
   ]

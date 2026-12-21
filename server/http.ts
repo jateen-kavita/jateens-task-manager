@@ -1,10 +1,10 @@
-import { authenticate, changePassword, deleteAccount, hash, normalizeUsername, refresh, signIn, signUp, throttled, validPassword, validUsername } from './auth'
-import { database } from './database'
-import { applyMutation, bootstrap, pullChanges } from './sync'
+import { authenticate, authenticateApiKey, changePassword, deleteAccount, extractApiKey, hash, normalizeUsername, refresh, signIn, signUp, throttled, validPassword, validUsername } from './auth.ts'
+import { database } from './database.ts'
+import { applyMutation, bootstrap, pullChanges } from './sync.ts'
 import { createHash } from 'node:crypto'
 import { getStore } from '@netlify/blobs'
-import { isId, readMutation, sequence } from '../src/domain/sync'
-import { attachmentLimit } from '../src/domain/planner'
+import { isId, readMutation, sequence } from '../src/domain/sync.ts'
+import { attachmentLimit } from '../src/domain/planner.ts'
 
 function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
@@ -26,7 +26,39 @@ function queryNumber(value: string | null) {
   return Number(value)
 }
 
-export async function handle(request: Request, clientIp = 'local') {
+// The handler's collaborators, injectable so tests can run it without a
+// database. Production calls pass none and get the real implementations.
+type HandleDeps = {
+  authenticate?: typeof authenticate
+  authenticateApiKey?: typeof authenticateApiKey
+  throttled?: typeof throttled
+  bootstrap?: typeof bootstrap
+  pullChanges?: typeof pullChanges
+  applyMutation?: typeof applyMutation
+  profileQuery?: (text: string, params: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }>
+}
+
+export async function handle(request: Request, clientIp = 'local', deps: HandleDeps = {}) {
+  const sessionAuth = deps.authenticate ?? authenticate
+  const keyAuth = deps.authenticateApiKey ?? authenticateApiKey
+  const throttle = deps.throttled ?? throttled
+  const doBootstrap = deps.bootstrap ?? bootstrap
+  const doPullChanges = deps.pullChanges ?? pullChanges
+  const doApplyMutation = deps.applyMutation ?? applyMutation
+  const profileQuery = deps.profileQuery ?? ((text: string, params: unknown[]) => database().query(text, params))
+  // A session or an API key both identify the owner. API keys are accepted
+  // only on the profile-read and sync endpoints below, never for password,
+  // account, sign-up or provisioning work.
+  const ownerAuth = async () => {
+    const session = await sessionAuth(request)
+    if (session) return { id: session.id, owner_id: session.owner_id, via: 'session' as const }
+    const key = await keyAuth(request)
+    return key ? { id: key.id, owner_id: key.owner_id, via: 'api-key' as const } : null
+  }
+  const unauthorized = async () => {
+    if (extractApiKey(request) && await throttle('api-key\n' + clientIp, 40)) return json({ error: 'Try again later' }, 429)
+    return json({ error: 'Unauthorized' }, 401)
+  }
   const url = new URL(request.url)
   const path = url.pathname.replace(/\/$/, '')
   try {
@@ -56,9 +88,9 @@ export async function handle(request: Request, clientIp = 'local') {
       return json(result, 201)
     }
     if ((path === '/v1/auth/password' || path === '/v1/account/delete') && request.method === 'POST') {
-      const session = await authenticate(request)
+      const session = await sessionAuth(request)
       if (!session) return json({ error: 'Unauthorized' }, 401)
-      if (await throttled('account\n' + session.owner_id, 10)) return json({ error: 'Try again later' }, 429)
+      if (await throttle('account\n' + session.owner_id, 10)) return json({ error: 'Try again later' }, 429)
       const input = await body(request)
       if (path === '/v1/auth/password') {
         const { currentPassword, newPassword } = input
@@ -80,7 +112,7 @@ export async function handle(request: Request, clientIp = 'local') {
       return result ? json(result) : json({ error: 'Unauthorized' }, 401)
     }
     if (path === '/v1/auth/sign-out' && request.method === 'POST') {
-      const session = await authenticate(request)
+      const session = await sessionAuth(request)
       if (session) {
         await database().query('UPDATE auth_sessions SET revoked_at=now() WHERE id=$1', [session.id])
         return new Response(null,{status:204})
@@ -91,19 +123,22 @@ export async function handle(request: Request, clientIp = 'local') {
       return new Response(null,{status:204})
     }
     if (path === '/v1/profile' && (request.method === 'GET' || request.method === 'PATCH')) {
-      const session = await authenticate(request)
-      if (!session) return json({ error: 'Unauthorized' }, 401)
       if (request.method === 'GET') {
-        const result = await database().query(
-          'SELECT display_name,revision FROM profiles WHERE owner_id=$1', [session.owner_id])
+        const owner = await ownerAuth()
+        if (!owner) return unauthorized()
+        const result = await profileQuery(
+          'SELECT display_name,revision FROM profiles WHERE owner_id=$1', [owner.owner_id])
         return result.rows[0] ? json(result.rows[0]) : json({ error: 'Profile unavailable' }, 404)
       }
+      // Changing the profile needs a session; an API key can only read it.
+      const session = await sessionAuth(request)
+      if (!session) return json({ error: 'Unauthorized' }, 401)
       const { displayName, expectedRevision } = await body(request)
       if (typeof displayName !== 'string' || displayName.trim().length > 80
         || typeof expectedRevision !== 'string' || !/^[1-9][0-9]{0,17}$/.test(expectedRevision)) {
         return json({ error: 'Invalid display name or revision' }, 400)
       }
-      const result = await database().query(
+      const result = await profileQuery(
         `UPDATE profiles SET display_name=$2, revision=revision+1, updated_at=now()
           WHERE owner_id=$1 AND revision=$3 RETURNING display_name,revision`,
         [session.owner_id,displayName.trim(),expectedRevision])
@@ -111,29 +146,29 @@ export async function handle(request: Request, clientIp = 'local') {
     }
     const attachment = /^\/v1\/attachments\/([^/]+)$/.exec(path)
     if (attachment && (request.method === 'PUT' || request.method === 'GET')) {
-      const session = await authenticate(request)
+      const session = await sessionAuth(request)
       if (!session) return json({ error:'Unauthorized' },401)
       const id = attachment[1]
       if (!isId(id)) return json({ error:'Not found' },404)
       return request.method === 'PUT' ? uploadAttachment(request,session.owner_id,id) : downloadAttachment(session.owner_id,id)
     }
     if (path.startsWith('/v1/sync/')) {
-      const session = await authenticate(request)
-      if (!session) return json({ error:'Unauthorized' },401)
+      const owner = await ownerAuth()
+      if (!owner) return unauthorized()
       if (path==='/v1/sync/bootstrap' && request.method==='GET') {
-        const page = await bootstrap(session.owner_id,queryNumber(url.searchParams.get('snapshot')),url.searchParams.get('after'))
+        const page = await doBootstrap(owner.owner_id,queryNumber(url.searchParams.get('snapshot')),url.searchParams.get('after'))
         return page ? json(page) : json({error:'Invalid snapshot cursor'},400)
       }
       if (path==='/v1/sync/changes' && request.method==='GET') {
-        const page = await pullChanges(session.owner_id,queryNumber(url.searchParams.get('cursor')) ?? 0)
+        const page = await doPullChanges(owner.owner_id,queryNumber(url.searchParams.get('cursor')) ?? 0)
         return page ? json(page) : json({error:'Sync cursor expired',code:'reset_cursor'},409)
       }
       if (path==='/v1/sync/mutations' && request.method==='POST') {
         const mutation = readMutation(await body(request,65_536))
         if (!mutation) return json({error:'Invalid sync mutation'},400)
-        const result = await applyMutation(session.owner_id,mutation)
+        const result = await doApplyMutation(owner.owner_id,mutation)
         if (result==='operation-reused') return json({error:'Mutation ID already used for a different request'},409)
-        if (mutation.kind==='note' && result.status==='applied') await purgeAttachments(session.owner_id,false)
+        if (mutation.kind==='note' && result.status==='applied') await purgeAttachments(owner.owner_id,false)
         return json(result,result.status==='conflict' ? 409 : 200)
       }
     }

@@ -10,7 +10,7 @@
     "preview:ios": "expo start --go --lan",
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.ts",
-    "provision": "tsx server/provision.ts",
+    "provision": "tsx server/provision.mts",
     "postinstall": "patch-package"
   },
   "dependencies": {
