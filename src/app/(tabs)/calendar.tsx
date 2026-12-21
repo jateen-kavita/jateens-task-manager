@@ -77,12 +77,12 @@ export default function Calendar() {
   const labels = [...hours.map((hour) => hour * 60), ...taskTimes(spans.filter((span) => clear.has(span.key)))].filter((at) => nowMinute === null || Math.abs(at - nowMinute) >= 14)
   if (nowMinute !== null) labels.push(nowMinute)
   const tints = taskTints[colors.scheme]
-  // A time where a task starts or ends takes that task's colour; a start wins over an end, and an earlier day over a later one.
+  // A time where a task starts or ends on the selected day (the first column) takes that task's colour; a start wins over an end.
   const timeColor = new Map<number, string>()
   const minuteOf = (at: number) => new Date(at).getHours() * 60 + new Date(at).getMinutes()
-  for (const edge of ['from', 'to'] as const) for (const span of [...spans].sort((a, b) => a.day - b.day)) {
+  for (const edge of ['from', 'to'] as const) for (const span of spans) {
     const at = minuteOf(span[edge])
-    if (clear.has(span.key) && !timeColor.has(at)) timeColor.set(at, tints[span.color].solid)
+    if (span.day === days[0] && clear.has(span.key) && !timeColor.has(at)) timeColor.set(at, tints[span.color].solid)
   }
   /** Vertical position of a moment inside its day column. */
   const y = (at: number) => {
