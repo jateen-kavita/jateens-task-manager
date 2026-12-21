@@ -1,9 +1,8 @@
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets'
 import { Button, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack } from '@expo/ui/swift-ui'
 import {
-  background, buttonStyle, clipShape, clipped, contentTransition, font, foregroundStyle, frame, labelsHidden, lineLimit,
-  minimumScaleFactor, monospacedDigit, multilineTextAlignment, offset, padding, resizable, shapes, tint,
-  type ModifierConfig,
+  Animation, animation, background, buttonStyle, clipShape, contentTransition, font, foregroundStyle, frame, labelsHidden, lineLimit,
+  minimumScaleFactor, monospacedDigit, multilineTextAlignment, padding, resizable, shapes, tint,
 } from '@expo/ui/swift-ui/modifiers'
 
 export type FocusActivityProps = {
@@ -43,29 +42,21 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
   // iOS gives a ticking timer all the width it can find, so each one is sized to the digits it shows: 9:59, 59:59 or 1:59:59.
   const seconds = (props.endsAt - props.startedAt) / 1000
   const digits = props.paused ? props.remainingLabel.length : seconds > 36000 ? 8 : seconds > 3600 ? 7 : seconds >= 600 ? 5 : 4
-  // `late` holds back a timer's tick by that many seconds.
-  const timer = (countsDown: boolean, size: number, color: string, alignment: 'center' | 'leading' | 'trailing', late = 0, extra: ModifierConfig[] = []) => {
+  // Odometer-style: iOS is asked to roll each digit as it changes. The countdown uses the plain timer style, the one iOS is known
+  // to roll; it would count up again after the end, so it rests at 0:00 once the activity is out of date.
+  const timer = (countsDown: boolean, size: number, color: string, alignment: 'center' | 'leading' | 'trailing') => {
     const mods = [font({ size, weight: countsDown ? 'bold' : 'medium', design: 'monospaced' }), monospacedDigit(), foregroundStyle(color),
-      multilineTextAlignment(alignment), lineLimit(1), minimumScaleFactor(0.6), contentTransition('identity'),
-      frame({ width: Math.ceil(digits * size * 0.63) + 2, alignment }), ...extra]
+      multilineTextAlignment(alignment), lineLimit(1), minimumScaleFactor(0.6),
+      contentTransition('numericText', { countsDown }), animation(Animation.smooth({ duration: 0.4 }), props.endsAt),
+      frame({ width: Math.ceil(digits * size * 0.63) + 2, alignment })]
     return props.paused ? <Text modifiers={mods}>{countsDown ? props.remainingLabel : props.elapsedLabel}</Text>
-      : <Text timerInterval={{ lower: range.lower, upper: new Date(props.endsAt + late * 1000) }} countsDown={countsDown} modifiers={mods} />
-  }
-  // Odometer: iOS swaps a ticking timer's digits at once and won't roll them. So the countdown is cut into thin strips, each a
-  // timer of its own that ticks a moment after the one below it, and every new digit rises into place from the bottom up.
-  const strips = 8, overlap = 0.5 // Half a point of overlap hides the seams.
-  const rolling = (size: number, color: string, alignment: 'center' | 'trailing') => {
-    const strip = Math.ceil(size * 1.3 / strips), height = strip * strips
-    return props.paused ? timer(true, size, color, alignment) : <VStack spacing={-overlap}>
-      {Array.from({ length: strips }, (_, i) => <HStack key={'strip' + i} modifiers={[frame({ height: strip + overlap, alignment: 'top' }), clipped()]}>
-        {timer(true, size, color, alignment, (strips - 1 - i) * 0.045, [frame({ height }), offset({ y: -i * strip }), frame({ height: strip + overlap, alignment: 'top' })])}
-      </HStack>)}
-    </VStack>
+      : countsDown ? environment.isStale ? <Text modifiers={mods}>0:00</Text> : <Text date={range.upper} dateStyle="timer" modifiers={mods} />
+      : <Text timerInterval={range} countsDown={false} modifiers={mods} />
   }
   // The window is shaded like a drum: dark at the top and bottom edges, lighter across the middle.
   const odometer = (size: number) => <HStack modifiers={[padding({ horizontal: 8, vertical: 2 }),
     background({ type: 'linearGradient', colors: ['#0C0E14', '#2A2F40', '#0C0E14'], startPoint: { x: 0.5, y: 0 }, endPoint: { x: 0.5, y: 1 } },
-      shapes.roundedRectangle({ cornerRadius: 9 }))]}>{rolling(size, props.paused ? variant : ink, 'center')}</HStack>
+      shapes.roundedRectangle({ cornerRadius: 9 }))]}>{timer(true, size, props.paused ? variant : ink, 'center')}</HStack>
 
   const logo = (size: number) => res
     ? <Image uiImage={res + 'daymark-logo.png'} modifiers={[resizable(), frame({ width: size, height: size }), clipShape('roundedRectangle', size * 0.25)]} />
@@ -116,7 +107,7 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
       {dimmed ? null : controls(40)}
     </VStack>,
     compactLeading: logo(22),
-    compactTrailing: rolling(14, props.paused ? variant : primary, 'trailing'),
+    compactTrailing: timer(true, 14, props.paused ? variant : primary, 'trailing'),
     minimal: logo(20),
     // Everything sits below the camera, across the full width; the corners beside it stay empty.
     expandedBottom: <VStack spacing={5} modifiers={[padding({ horizontal: 6 })]}>

@@ -4,8 +4,8 @@ import { expoGo } from '../appLock'
 import { clock } from '../../ui/format'
 import type { FocusActivityProps } from './FocusActivity'
 
-type Instance = { update: (props: FocusActivityProps) => Promise<void>; end: (policy?: 'default' | 'immediate') => Promise<void> }
-type Factory = { start: (props: FocusActivityProps, url?: string) => Instance; getInstances: () => Instance[] }
+type Instance = { update: (props: FocusActivityProps, staleDate?: Date) => Promise<void>; end: (policy?: 'default' | 'immediate') => Promise<void> }
+type Factory = { start: (props: FocusActivityProps, url?: string, staleDate?: Date) => Instance; getInstances: () => Instance[] }
 
 let factory: Factory | null | undefined
 /** Live Activities need the installed app (not Expo Go) on iOS 16.2 or later. */
@@ -72,8 +72,10 @@ export function syncFocusActivity(plan: Plan) {
       current = null
       return
     }
-    if (current) await current.update(props)
-    else current = live.start(props, 'daymark://focus')
+    // Marked out of date when the time is up, so the countdown rests at 0:00 even while Daymark is suspended.
+    const staleDate = props.paused ? undefined : new Date(props.endsAt)
+    if (current) await current.update(props, staleDate)
+    else current = live.start(props, 'daymark://focus', staleDate)
   }).catch(() => { current = null; lastKey = '' })
   return queue
 }

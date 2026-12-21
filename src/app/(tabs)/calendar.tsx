@@ -64,6 +64,8 @@ export default function Calendar() {
     for (let at = span.from; at < end; at += HOUR) used.push(new Date(at).getHours())
     used.push(new Date(end - 1).getHours())
   }
+  // Overlapping items show their name only: no time on the tile or in the left column.
+  const clear = new Set(spans.filter((span) => !spans.some((other) => other !== span && other.day === span.day && other.from < span.to && other.to > span.from)).map((span) => span.key))
   const byKey = new Map(spans.map((span) => [span.key, span]))
   const nowHour = new Date(now).getHours()
   const showNow = days.includes(today)
@@ -72,7 +74,7 @@ export default function Calendar() {
   const hours = [...new Set([...dayHours, ...used, ...(showNow ? [nowHour] : [])])].sort((a, b) => a - b)
   // Labels that would touch the real time make room for it.
   const nowMinute = showNow ? nowHour * 60 + new Date(now).getMinutes() : null
-  const labels = [...hours.map((hour) => hour * 60), ...taskTimes(spans)].filter((at) => nowMinute === null || Math.abs(at - nowMinute) >= 14)
+  const labels = [...hours.map((hour) => hour * 60), ...taskTimes(spans.filter((span) => clear.has(span.key)))].filter((at) => nowMinute === null || Math.abs(at - nowMinute) >= 14)
   if (nowMinute !== null) labels.push(nowMinute)
   const tints = taskTints[colors.scheme]
   /** Vertical position of a moment inside its day column. */
@@ -151,7 +153,7 @@ export default function Calendar() {
                         {span.tone === 'done' && <MaterialIcons name="check" size={12} color={color} />}
                         <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1, textDecorationLine: span.tone === 'done' ? 'line-through' : 'none' }}>{span.title}</T>
                       </View>}
-                      {tile.titled && each >= 32 && <T v="labelSm" color={color} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.range}</T>}
+                      {tile.titled && each >= 32 && clear.has(key) && <T v="labelSm" color={color} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.range}</T>}
                     </View>
                   </Press>
                 })}

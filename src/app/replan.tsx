@@ -4,8 +4,7 @@ import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { addDays, finishSession, remainingMinutes, remainingSeconds, reminderTimes, type Task } from '../domain/planner'
 import { useStore } from '../features/store'
-import { findOverlap, nextFree } from '../domain/slots'
-import { FreeTimeSheet } from '../features/FreeTimeSheet'
+import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
 import { Card, Empty, IconTile, NavHeader, PrimaryButton, Row, Screen, SecondaryButton, T } from '../ui/kit'
 import { radius } from '../ui/theme'
@@ -19,7 +18,7 @@ export default function Replan() {
     const base = task?.workAt ?? new Date().setHours(18, 0, 0, 0)
     const date = new Date(addDays(Date.now(), 1))
     date.setHours(new Date(base).getHours(), new Date(base).getMinutes(), 0, 0)
-    return nextFree(plan, date.getTime(), left, task?.id)
+    return date.getTime()
   })
   const [picking, setPicking] = useState(false)
   const [applied, setApplied] = useState<{ previous: number | null; next: number } | null>(null)
@@ -32,8 +31,6 @@ export default function Replan() {
   const p = progress(task)
 
   function apply() {
-    const clash = findOverlap(plan, { ...task!, workAt, minutes: left }, now)
-    if (clash) return toast(clash.title + ' already has that time. Pick another.')
     const go = () => void run((latest) => {
       const ended = latest.session?.taskId === task!.id ? finishSession(latest, Date.now(), false) : latest
       return { ...ended, tasks: ended.tasks.map((item) => item.id === task!.id ? { ...item, workAt } : item) }
@@ -89,7 +86,7 @@ export default function Replan() {
         <PrimaryButton label="Apply" style={{ flex: 2 }} onPress={apply} />
       </View>}
 
-    <FreeTimeSheet visible={picking} title="Work on" value={workAt} minutes={left} taskId={task.id} allowClear={false}
+    <DateTimeSheet visible={picking} title="Work on" value={workAt} allowClear={false} minimum={Date.now()}
       onClose={() => setPicking(false)} onChange={(value) => { if (value) setWorkAt(value) }} />
   </Screen>
 }
