@@ -27,6 +27,11 @@ let current: Instance | null = null
 let lastKey = ''
 
 const pad = (n: number) => String(n).padStart(2, '0')
+/** 9:39 or 1:05:00, the way iOS writes its own timers. */
+const timerLabel = (seconds: number) => {
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60
+  return (hours ? hours + ':' + pad(minutes) : minutes) + ':' + pad(seconds % 60)
+}
 
 function propsFor(plan: Plan, now: number): FocusActivityProps | null {
   const session = plan.session
@@ -42,8 +47,10 @@ function propsFor(plan: Plan, now: number): FocusActivityProps | null {
     startedAt: paused ? now : session.deadline! - session.plannedSeconds * 1000,
     endsAt,
     paused,
-    remainingLabel: pad(Math.floor(left / 60)) + ':' + pad(left % 60),
-    endsLabel: paused ? 'paused' : 'ends ' + clock(endsAt),
+    remainingLabel: timerLabel(left),
+    elapsedLabel: paused ? timerLabel(session.plannedSeconds - left) : '',
+    elapsedShare: paused ? 1 - left / Math.max(1, session.plannedSeconds) : 0,
+    endsLabel: paused ? '' : clock(endsAt),
     stepsDone: done,
     stepsTotal: task.steps.length,
   }
