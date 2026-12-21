@@ -240,8 +240,8 @@ export function missedRepeats(tasks: Task[], from: number, to: number, now: numb
   }
   return missed
 }
-/** The sleeping cat appears only on a task called "Sleep". */
-export const isSleep = (task: Pick<Task, 'title'>) => /^\W*sleep(ing)?\b/i.test(task.title)
+/** A task that is simply sleep ("Sleep", "Sleep early"), not one that mentions it ("Sleep study notes"). It shows the cat and ticks itself. */
+export const isSleep = (task: Pick<Task, 'title'>) => /^\W*(go to )?sleep(ing)?( (time|early|well))?\W*$/i.test(task.title)
 /**
  * Completes a task in the list. A finished day of a repeating task stays behind as a done task of its own. `at` picks which
  * day was ticked (the open one when omitted): days can be ticked late and in any order, and a second tap changes nothing.
@@ -266,6 +266,22 @@ export function completeInList(tasks: Task[], id: string, now: number, at?: numb
     next = { ...next, workAt, dueAt: next.dueAt === null ? null : next.dueAt + (workAt - next.workAt!) }
   }
   return [...others.map((item) => item.id === id ? next : item), finished]
+}
+/** Ticks every sleep whose end has passed, at the time it ended. Returns the same plan when there is nothing to tick. */
+export function tickSleep(plan: Plan, now: number): Plan {
+  let tasks = plan.tasks
+  for (const { id } of plan.tasks.filter(isSleep)) {
+    if (plan.session?.taskId === id) continue
+    // A daily sleep may have several nights to catch up on.
+    for (let i = 0; i < 400; i++) {
+      const task = tasks.find((item) => item.id === id)!
+      if (task.doneAt !== null || task.workAt === null) break
+      const end = task.workAt + task.minutes * 60_000
+      if (end > now) break
+      tasks = completeInList(tasks, id, end)
+    }
+  }
+  return tasks === plan.tasks ? plan : { ...plan, tasks }
 }
 export function finishSession(plan: Plan, now: number, complete: boolean): Plan {
   const session = plan.session

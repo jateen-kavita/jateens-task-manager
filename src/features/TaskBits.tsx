@@ -1,15 +1,18 @@
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { remainingMinutes, taskColor, type Task } from '../domain/planner'
+import { isSleep, remainingMinutes, taskColor, type Task } from '../domain/planner'
 import { dueLabel, minutesLabel, progress } from '../ui/format'
 import { Chip, IconTile, Press, PrimaryButton, T } from '../ui/kit'
-import { taskTints, useColors } from '../ui/theme'
+import { sleepTint, taskTints, useColors } from '../ui/theme'
 
 export const openTask = (task: Task) => router.push({ pathname: '/task/[id]', params: { id: task.id } })
 
-/** The colours a task is drawn in, for the current theme. */
-export const useTint = (task: Pick<Task, 'title' | 'color'>) => taskTints[useColors().scheme][taskColor(task)]
+/** The colours a task is drawn in, for the current theme. Sleep is always beige. */
+export function useTint(task: Pick<Task, 'title' | 'color'>) {
+  const { scheme } = useColors()
+  return isSleep(task) ? sleepTint[scheme] : taskTints[scheme][taskColor(task)]
+}
 export function TaskTile({ task, size }: { task: Task; size?: number }) {
   const tint = useTint(task)
   return <IconTile size={size} tint={tint.solid} fill={tint.soft} icon={task.busy ? 'lock-outline' : undefined} />

@@ -9,6 +9,7 @@ import { clock, minutesLabel, monthLabel, progress, relativeDay, weekStrip } fro
 import { Card, Chip, DayStrip, Press, PrimaryButton, Screen, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
+import { useOpenAtNow } from '../../ui/useOpenAtNow'
 import { searchTasks } from '../../domain/search'
 import { SearchField } from '../../ui/SearchField'
 
@@ -32,6 +33,7 @@ export default function PlanScreen() {
   const [showOld, setShowOld] = useState(false)
   const found = query.trim() ? searchTasks(plan, query) : null
   const today = dayStart(now)
+  const openAt = useOpenAtNow()
   const isToday = date === today
   const end = addDays(date, 1)
   const missed = useMemo(() => missedRepeats(plan.tasks, date, end, today), [plan.tasks, date, end, today])
@@ -54,10 +56,10 @@ export default function PlanScreen() {
   const unscheduled = anytime.filter((task) => !task.doneAt || task.doneAt >= today)
   const oldDone = anytime.filter((task) => task.doneAt && task.doneAt < today)
   const openCount = unscheduled.filter((task) => !task.doneAt).length
-  const overdue = isToday ? plan.tasks.filter((task) => (!task.doneAt || task.doneAt >= today) && !task.busy && task.workAt !== null && task.workAt < today).sort(doneLast) : []
+  const overdue = isToday ? plan.tasks.filter((task) => (!task.doneAt || task.doneAt >= today) && !isSleep(task) && task.workAt! + task.minutes * 60_000 <= now && !task.busy && task.workAt !== null && task.workAt < today).sort(doneLast) : []
   const title = isToday ? 'Today\'s Tasks' : relativeDay(date, now) + '\'s Tasks'
 
-  return <Screen tabbar>
+  return <Screen tabbar openAt={openAt}>
     <View>
       <T v="mono" color={colors.muted}>{monthLabel(date)}</T>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -88,7 +90,7 @@ export default function PlanScreen() {
 
     <View style={{ gap: 12 }}>
       {items.map((item) => {
-        if (item.kind === 'now') return <View key="now" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        if (item.kind === 'now') return <View key="now" ref={openAt.line} collapsable={false} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <T v="mono" color={colors.primary} style={{ width: 70 }}>{clock(now)}</T>
           <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary }} />
           <View style={{ flex: 1, height: 2, backgroundColor: colors.primary, borderRadius: 1 }} />

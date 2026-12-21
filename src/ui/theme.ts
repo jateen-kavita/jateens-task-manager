@@ -76,6 +76,8 @@ export const taskTints: Record<Palette['scheme'], Record<TaskColor, Tint>> = {
     slate: tint('#A8B3C2', '#343D4B', '#E3E9F1'),
   },
 }
+/** Sleep: the cat's own beige. */
+export const sleepTint: Record<Palette['scheme'], Tint> = { light: tint('#8A7655', '#E6DCC8', '#4A3E29'), dark: tint('#D3C3A3', '#3B362B', '#F1E9D8') }
 
 export const radius = { xs: 6, sm: 8, md: 12, lg: 16, xl: 24, full: 999 }
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, page: 16, tabbar: 116 }
