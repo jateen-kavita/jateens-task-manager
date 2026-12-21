@@ -14,6 +14,15 @@ import { SearchField } from '../../ui/SearchField'
 
 type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean } | { at: number; kind: 'now' }
 
+/** Start time with the end time under it, in the left column. */
+function Times({ task, color }: { task: Task; color: string }) {
+  const { colors } = useStore()
+  return <View style={{ width: 70, gap: 2 }}>
+    <T v="mono" color={color}>{clock(task.workAt!)}</T>
+    <T v="mono" color={colors.muted}>{clock(task.workAt! + task.minutes * 60_000)}</T>
+  </View>
+}
+
 export default function PlanScreen() {
   const { plan, now, colors, setDone } = useStore()
   const [date, setDate] = useState(() => dayStart(Date.now()))
@@ -70,7 +79,7 @@ export default function PlanScreen() {
         <T v="label" color={colors.danger}>Carried over from earlier</T>
       </View>
       {overdue.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === overdue.length - 1}
-        meta={'Was ' + relativeDay(task.workAt!, now) + ', ' + clock(task.workAt!) + ' · ' + (task.doneAt ? 'Done today' : minutesLabel(remainingMinutes(task)))} />)}
+        meta={'Was ' + relativeDay(task.workAt!, now) + ', ' + clock(task.workAt!) + ' – ' + clock(task.workAt! + task.minutes * 60_000) + ' · ' + (task.doneAt ? 'Done today' : minutesLabel(remainingMinutes(task)))} />)}
     </Card>}
 
     <View style={{ gap: 12 }}>
@@ -82,13 +91,13 @@ export default function PlanScreen() {
         </View>
         const task = item.task
         if (task.busy) return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <T v="mono" color={colors.muted} style={{ width: 70 }}>{clock(task.workAt!)}</T>
+          <Times task={task} color={colors.ink} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
               <TaskTile task={task} size={34} />
               <View style={{ flex: 1 }}>
                 <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
-                <T v="mono" color={colors.muted}>{task.doneAt ? 'Done' : 'Busy'} · {clock(task.workAt!)}–{clock(task.workAt! + task.minutes * 60_000)}</T>
+                <T v="mono" color={colors.muted}>{task.doneAt ? 'Done' : 'Busy'} · {minutesLabel(task.minutes)}</T>
               </View>
             </View>
           </Press>
@@ -97,7 +106,7 @@ export default function PlanScreen() {
         const p = progress(task)
         const past = task.workAt! + remainingMinutes(task) * 60_000 < now
         return <View key={task.id + ':' + item.at} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <T v="mono" color={!past && isToday && !task.doneAt ? colors.primary : colors.muted} style={{ width: 70 }}>{clock(task.workAt!)}</T>
+          <Times task={task} color={task.doneAt ? colors.muted : !past && isToday ? colors.primary : colors.ink} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <Card style={{ flexDirection: 'row', gap: 12, padding: 14, opacity: task.doneAt ? 0.7 : 1 }}>
               <TaskTile task={task} size={40} />
