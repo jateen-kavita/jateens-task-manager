@@ -68,6 +68,10 @@ export default function Calendar() {
   // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
   const dayHours = Array.from({ length: 18 }, (_, i) => i + 6)
   const hours = [...new Set([...dayHours, ...used, ...(showNow ? [nowHour] : [])])].sort((a, b) => a - b)
+  // Labels that would touch the real time make room for it.
+  const nowMinute = showNow ? nowHour * 60 + new Date(now).getMinutes() : null
+  const labels = [...hours.map((hour) => hour * 60), ...taskTimes(spans)].filter((at) => nowMinute === null || Math.abs(at - nowMinute) >= 14)
+  if (nowMinute !== null) labels.push(nowMinute)
   const tints = taskTints[colors.scheme]
   /** Vertical position of a moment inside its day column. */
   const y = (at: number) => {
@@ -107,9 +111,9 @@ export default function Calendar() {
       </View>
       <View style={{ flexDirection: 'row', gap: 6, paddingTop: TOP }}>
         <View style={{ width: TIME_WIDTH, height: hours.length * ROW }}>
-          {/* Every hour, plus the exact times tasks start or end; each label is centred on its moment. */}
-          {[...hours.map((hour) => hour * 60), ...taskTimes(spans)].map((at) => <T key={at} v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-            color={showNow && at === nowHour * 60 ? colors.primary : colors.muted}
+          {/* Every hour, the exact times tasks start or end, and the real time beside the now line; each label is centred on its moment. */}
+          {labels.map((at) => <T key={at} v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+            color={at === nowMinute ? colors.primary : colors.muted}
             style={{ position: 'absolute', top: (hours.indexOf(Math.floor(at / 60)) + at % 60 / 60) * ROW - 8, left: 0, right: 0 }}>{timeLabel(at)}</T>)}
         </View>
         {days.map((day) => {
