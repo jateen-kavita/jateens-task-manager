@@ -1,5 +1,6 @@
 import { View } from 'react-native'
 import { router } from 'expo-router'
+import { MaterialIcons } from '@expo/vector-icons'
 import { remainingMinutes, taskColor, type Task } from '../domain/planner'
 import { dueLabel, minutesLabel, progress } from '../ui/format'
 import { Chip, IconTile, Press, PrimaryButton, T } from '../ui/kit'
@@ -28,6 +29,7 @@ export function TaskRow({ task, now, onStart, meta, last }: { task: Task; now: n
           style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
         <T v="bodySm" color={colors.muted} numberOfLines={1}>{line}</T>
       </View>
+      {task.doneAt !== null && <MaterialIcons name="check-circle" size={22} color={colors.success} accessibilityLabel="Done" />}
       {onStart && <PrimaryButton label="Start" compact onPress={onStart} />}
     </View>
   </Press>

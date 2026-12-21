@@ -105,3 +105,29 @@ test('the busy flag survives sync validation and must be a boolean', async () =>
   assert.deepEqual(readValue('task', id, { ...value, busy:false }), plain)
   assert.equal(readValue('task', id, { ...value, busy:'yes' }), undefined)
 })
+
+test('a ticked repeating task stays done on its day and the next one is still open', async () => {
+  const { completeInList } = await import('../src/domain/planner.ts')
+  const { readValue } = await import('../src/domain/sync.ts')
+  const at = (day: number, h: number) => new Date(2026, 11, day, h, 0).getTime()
+  const id = '00000000-0000-4000-8000-000000000001'
+  const daily: Task = { ...task, id, workAt: at(21, 9), reminders: [10], repeat: { every: 'day' },
+    steps: [{ id: '00000000-0000-4000-8000-000000000002', title: 'Mock', done: true }] }
+  const [next, finished] = completeInList([daily], id, at(21, 17))
+  assert.equal(next.id, id)
+  assert.equal(next.workAt, at(22, 9))
+  assert.equal(next.doneAt, null)
+  assert.equal(finished.workAt, at(21, 9))
+  assert.equal(finished.doneAt, at(21, 17))
+  assert.equal(finished.repeat, undefined)
+  assert.equal(finished.steps[0].done, true)
+  assert.deepEqual(readValue('task', finished.id, finished), finished) // the server accepts it as it is
+  // The same occurrence never leaves two copies.
+  assert.equal(completeInList([daily, finished], id, at(21, 18)).length, 2)
+  // Ticking yesterday's leaves today's in place.
+  assert.equal(completeInList([{ ...daily, workAt: at(20, 9) }], id, at(21, 17))[0].workAt, at(21, 9))
+  // A year of daily ticks gives a different id each day.
+  let list = [daily]
+  for (let i = 0; i < 365; i++) list = completeInList(list, id, list.find((item) => item.id === id)!.workAt!)
+  assert.equal(new Set(list.map((item) => item.id)).size, 366)
+})

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
+import { dayStart, remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { TaskChips, TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, minutesLabel, relativeDateTime, salutation } from '../../ui/format'
@@ -29,6 +29,7 @@ export default function Now() {
   const focusTask = session && plan.tasks.find((task) => task.id === session.taskId)
   const { current, focused, block, upcoming, missed, anytime, hasTasks } = timeline(plan, now)
   const next = upcoming[0]
+  const doneToday = plan.tasks.filter((task) => task.doneAt !== null && task.doneAt >= dayStart(now)).sort((a, b) => b.doneAt! - a.doneAt!)
   const later = current || block ? upcoming.slice(0, 4) : upcoming.slice(1, 5)
   const start = (task: Task) => focusTask?.id === task.id ? router.push('/focus') : void startFocus(task)
 
@@ -104,6 +105,13 @@ export default function Now() {
       <Card style={{ paddingVertical: 0 }}>
         {anytime.slice(0, 4).map((task, i, list) => <TaskRow key={task.id} task={task} now={now} last={i === list.length - 1}
           onStart={focusTask ? undefined : () => void startFocus(task)} />)}
+      </Card>
+    </>}
+
+    {doneToday.length > 0 && <>
+      <T v="label" color={colors.success}>Done today · {doneToday.length}</T>
+      <Card style={{ paddingVertical: 0 }}>
+        {doneToday.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === doneToday.length - 1} meta={'Done at ' + clock(task.doneAt!)} />)}
       </Card>
     </>}
 
