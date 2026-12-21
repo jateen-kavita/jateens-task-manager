@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
+import { freeSlots, layoutLanes, shownEnd } from '../../domain/calendar'
 import { addDays, dayStart, repeatsBetween } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { openTask } from '../../features/TaskBits'
@@ -11,8 +12,11 @@ import { neu, radius } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
 
 type Span = { key: string; title: string; tone: 'task' | 'done' | 'block'; range: string; day: number; from: number; to: number; onPress: () => void }
-/** Height of one hour row; busy blocks stretch across as many rows as they last. */
-const ROW = 50
+/** Height of one hour. Everything is drawn to scale, so half an hour is half a row. */
+const ROW = 72
+/** Room above the first line for its time label. */
+const TOP = 8
+const MIN_HEIGHT = 20
 const HOUR = 3_600_000
 /** "1 – 4 PM", or "11 AM – 1 PM" when the halves differ. */
 const rangeLabel = (from: number, to: number) => {
@@ -47,31 +51,13 @@ export default function Calendar() {
       add({ key: 'r' + task.id + at, title: task.title, tone, onPress: () => openTask(task) }, at, at + length)
     }
   }
-  // Short items still get one full row, so they stay readable.
-  const shownEnd = (span: Span) => Math.max(span.to, span.from + HOUR)
   const used: number[] = []
   for (const span of spans) {
     const end = Math.min(shownEnd(span), addDays(span.day, 1))
     for (let at = span.from; at < end; at += HOUR) used.push(new Date(at).getHours())
     used.push(new Date(end - 1).getHours())
   }
-  // Overlapping items sit side by side: each takes a lane within its group.
-  const lanes = new Map<string, { lane: number; of: number }>()
-  for (const day of days) {
-    const list = spans.filter((span) => span.day === day).sort((x, z) => x.from - z.from || z.to - x.to)
-    let group: Span[] = [], ends: number[] = [], groupEnd = 0
-    const close = () => { for (const span of group) lanes.set(span.key, { lane: lanes.get(span.key)!.lane, of: ends.length }); group = []; ends = [] }
-    for (const span of list) {
-      if (span.from >= groupEnd) close()
-      let lane = ends.findIndex((end) => end <= span.from)
-      if (lane < 0) { lane = ends.length; ends.push(0) }
-      ends[lane] = shownEnd(span)
-      lanes.set(span.key, { lane, of: 1 })
-      group.push(span)
-      groupEnd = Math.max(groupEnd, shownEnd(span))
-    }
-    close()
-  }
+  const lanes = new Map(days.flatMap((day) => [...layoutLanes(spans.filter((span) => span.day === day))]))
   const nowHour = new Date(now).getHours()
   const showNow = days.includes(today)
   // Every hour from 6 AM to 11 PM, plus any earlier hour that has something in it.
@@ -118,38 +104,46 @@ export default function Calendar() {
         {days.map((day) => <T key={day} v="labelSm" color={day === today ? colors.primary : colors.ink} style={{ flex: 1, textAlign: 'center' }}>
           {dayName(day)} {new Date(day).getDate()}</T>)}
       </View>
-      <View style={{ flexDirection: 'row', gap: 6 }}>
-        <View style={{ width: 46 }}>
-          {hours.map((hour) => <T key={hour} v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
-            color={showNow && hour === nowHour ? colors.primary : colors.muted} style={{ height: ROW, paddingTop: 12 }}>{hourLabel(hour)}</T>)}
+      <View style={{ flexDirection: 'row', gap: 6, paddingTop: TOP }}>
+        <View style={{ width: 46, height: hours.length * ROW }}>
+          {/* Each label is centred on its line: the hour, and a fainter half hour. */}
+          {hours.map((hour, row) => <View key={hour} style={{ position: 'absolute', top: row * ROW - 8, left: 0, right: 0 }}>
+            <T v="mono" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+              color={showNow && hour === nowHour ? colors.primary : colors.muted}>{hourLabel(hour)}</T>
+            <T v="mono" numberOfLines={1} color={colors.faint} style={{ position: 'absolute', top: ROW / 2, fontSize: 10 }}>{(hour % 12 || 12) + ':30'}</T>
+          </View>)}
         </View>
         {days.map((day) => {
           const daySpans = spans.filter((span) => span.day === day)
           return <View key={day} style={{ flex: 1, height: hours.length * ROW }}>
-            {hours.map((hour, row) => {
-              const at = new Date(day).setHours(hour, 0, 0, 0)
-              if (daySpans.some((span) => span.from < at + HOUR && shownEnd(span) > at)) return null
-              return <Press key={hour} style={{ position: 'absolute', top: row * ROW, left: 0, right: 0 }} label={'Add task ' + new Date(at).toLocaleString()} haptic="select"
+            {hours.map((hour, row) => <View key={'l' + hour} pointerEvents="none" style={{ position: 'absolute', top: row * ROW, left: 0, right: 0, height: ROW / 2,
+              borderTopWidth: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line }} />)}
+            {hours.flatMap((hour, row) => freeSlots(daySpans, new Date(day).setHours(hour, 0, 0, 0)).map(({ at, minutes }) => {
+              const past = at + minutes * 60_000 < now
+              return <Press key={at} style={{ position: 'absolute', top: (row + new Date(at).getMinutes() / 60) * ROW + 3, left: 0, right: 0 }}
+                label={'Add task ' + new Date(at).toLocaleString()} haptic="select"
                 onPress={() => router.push({ pathname: '/task/new', params: { at: String(at > now ? at : '') } })}>
-                <View style={[neu(colors).inset, { height: ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
-                  <SleepingCat height={26} style={at + HOUR < now ? { opacity: 0.45 } : undefined} />
+                <View style={[neu(colors).inset, { height: minutes / 60 * ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
+                  {minutes === 60 ? <SleepingCat height={26} style={past ? { opacity: 0.45 } : undefined} />
+                    : <MaterialIcons name="add" size={16} color={colors.faint} style={past ? { opacity: 0.45 } : undefined} />}
                 </View>
               </Press>
-            })}
+            }))}
             {daySpans.map((span) => {
-              const top = y(span.from)
-              const height = Math.max(yEnd(span.to), Math.min(top + ROW, yEnd(addDays(day, 1)))) - top - 6
+              const top = Math.min(y(span.from), hours.length * ROW - MIN_HEIGHT)
+              const height = Math.max(yEnd(span.to) - top - 2, MIN_HEIGHT)
+              const showRange = height >= 32
               const { lane, of } = lanes.get(span.key) ?? { lane: 0, of: 1 }
               const [box, color, sub] = toneStyle(span.tone)
               return <Press key={span.key} label={span.title + ', ' + span.range} onPress={span.onPress}
                 style={{ position: 'absolute', top, left: (lane / of * 100) + '%', width: (100 / of) + '%', paddingRight: lane < of - 1 ? 3 : 0 }}>
-                <View style={[box, { height, paddingHorizontal: 6, paddingVertical: 6, gap: 2, justifyContent: height > 50 ? 'flex-start' : 'center' }]}>
+                <View style={[box, { height, paddingHorizontal: 6, paddingVertical: height > 50 ? 6 : 0, borderRadius: height > 50 ? radius.md : radius.xs, overflow: 'hidden', justifyContent: height > 50 ? 'flex-start' : 'center' }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                     {span.tone === 'block' && <MaterialIcons name="lock-outline" size={12} color={color} />}
                     {span.tone === 'done' && <MaterialIcons name="check" size={12} color={color} />}
                     <T v="labelSm" color={color} numberOfLines={1} style={{ flex: 1 }}>{span.title}</T>
                   </View>
-                  {height > 50 && <T v="labelSm" color={sub} numberOfLines={1} style={{ opacity: 0.8 }}>{span.range}</T>}
+                  {showRange && <T v="labelSm" color={sub} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0, opacity: 0.85 }}>{span.range}</T>}
                 </View>
               </Press>
             })}
