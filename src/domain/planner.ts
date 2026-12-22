@@ -50,6 +50,8 @@ export type Session = {
   startedAt: number
   deadline: number | null
   pausedSeconds: number
+  /** The day of a repeating task being worked on, when it isn't the task's open day. */
+  at?: number
 }
 export type ThemeMode = 'system' | 'light' | 'dark'
 /** A deleted task or note that can still be brought back on this phone. */
@@ -177,20 +179,31 @@ export function nextOccurrence(repeat: Repeat, anchor: number, after: number) {
   }
   return candidate
 }
-/** What the Now screen shows: the task happening now, what's next, what was missed and unscheduled tasks. */
+/**
+ * What the Now screen shows: the task happening now, what's next, what was missed and unscheduled tasks. A repeating task shows
+ * today's turn even while a missed earlier day is still open; its `workAt` is then the day it is shown for.
+ */
 export function timeline(plan: Plan, now: number) {
-  const open = plan.tasks.filter((task) => !task.doneAt && !task.busy)
   const ends = (task: Task) => task.workAt! + task.minutes * 60_000
-  const scheduled = open.filter((task) => task.workAt !== null).sort((a, b) => a.workAt! - b.workAt!)
-  const focused = plan.session ? open.find((task) => task.id === plan.session!.taskId) ?? null : null
+  const all = plan.tasks.filter((task) => !task.doneAt)
+  const open = all.filter((task) => !task.busy)
+  // The open day of each task, then the coming days of repeating ones (from yesterday, for a turn that runs past midnight).
+  const days = all.filter((task) => task.workAt !== null).flatMap((task) => [task, ...repeatsBetween(task, now - 86_400_000, now + 7 * 86_400_000, plan.tasks).map((workAt) => ({ ...task, workAt }))])
+    .sort((a, b) => a.workAt! - b.workAt!)
+  const scheduled = days.filter((task) => !task.busy)
+  const session = plan.session
+  const worked = session ? open.find((task) => task.id === session.taskId) : undefined
+  const focused = worked ? session!.at === undefined ? worked : { ...worked, workAt: session!.at } : null
   const current = focused ?? scheduled.find((task) => task.workAt! <= now && now < ends(task)) ?? null
+  const busy = days.find((task) => task.busy && task.workAt! <= now && now < ends(task))
+  const seen = new Set(current ? [current.id] : [])
   return {
     current,
     focused: !!focused,
-    block: busyTimes(plan).find((block) => block.start <= now && now < block.end) ?? null,
-    upcoming: scheduled.filter((task) => task.workAt! > now && task !== current),
-    missed: scheduled.filter((task) => ends(task) <= now && task !== current),
-    anytime: open.filter((task) => task.workAt === null && task !== current),
+    block: busy ? { id: busy.id, title: busy.title, start: busy.workAt!, end: ends(busy) } : plan.blocks.find((block) => block.start <= now && now < block.end) ?? null,
+    upcoming: scheduled.filter((task) => task.workAt! > now && !seen.has(task.id) && !!seen.add(task.id)),
+    missed: open.filter((task) => task.workAt !== null && ends(task) <= now && !(task.id === current?.id && task.workAt === current.workAt)).sort((a, b) => a.workAt! - b.workAt!),
+    anytime: open.filter((task) => task.workAt === null && task.id !== current?.id),
     hasTasks: open.length > 0,
   }
 }
@@ -452,6 +465,13 @@ export function finishSession(plan: Plan, now: number, complete: boolean): Plan 
   if (!session) return plan
   const elapsed = session.plannedSeconds - remainingSeconds(session, now)
   const tasks = plan.tasks.map((task) => task.id === session.taskId ? { ...task, focusedSeconds: task.focusedSeconds + elapsed } : task)
+  const worked = plan.tasks.find((task) => task.id === session.taskId)
+  if (complete && worked?.repeat && session.at !== undefined && session.at !== worked.workAt) {
+    // Another day than the open one: the time and the ticked steps belong to that day, and the open day starts clean.
+    const id = occurrenceId(worked.id, session.at)
+    return { ...plan, session: null, tasks: completeInList(plan.tasks, worked.id, now, session.at).map((task) => task.id === id && task.doneAt === now ? { ...task, focusedSeconds: elapsed, steps: worked.steps }
+      : task.id === worked.id ? { ...task, steps: task.steps.map((step) => ({ ...step, done: false })) } : task) }
+  }
   return { ...plan, session: null, tasks: complete ? completeInList(tasks, session.taskId, now) : tasks }
 }
 /** Everything to do on a day: planned tasks and the repeating tasks due then. Busy time and sleep are not work. */

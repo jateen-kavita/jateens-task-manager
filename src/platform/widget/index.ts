@@ -53,7 +53,7 @@ export function syncNextUpWidget(plan: Plan) {
   if (!target) return
   const now = Date.now()
   const horizon = now + 24 * 60 * 60_000
-  // Repeats are projected as extra tasks so tomorrow's occurrence shows up too.
+  // Coming days of repeating tasks change the answer too.
   const tasks = plan.tasks.flatMap((task) => [task, ...repeatsBetween(task, now, horizon, plan.tasks).map((workAt) => ({ ...task, workAt }))])
   const projected = { ...plan, tasks }
   const moments = new Set<number>([now, dayStart(horizon)])
@@ -62,7 +62,7 @@ export function syncNextUpWidget(plan: Plan) {
   }
   for (const block of busyTimes(projected)) { moments.add(block.start); moments.add(block.end) }
   const entries = [...moments].filter((at) => at >= now && at <= horizon).sort((a, b) => a - b).slice(0, 40)
-    .map((at) => ({ date: new Date(at), props: entryAt(projected, at) }))
+    .map((at) => ({ date: new Date(at), props: entryAt(plan, at) }))
   const key = JSON.stringify(entries.map((entry) => [Math.round(entry.date.getTime() / 60_000), entry.props]))
   if (key === lastKey) return
   lastKey = key

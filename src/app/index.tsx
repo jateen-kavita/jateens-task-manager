@@ -1,18 +1,19 @@
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { recommendations, remainingMinutes } from '../domain/planner'
+import { recommendations, remainingMinutes, timeline } from '../domain/planner'
 import { useStore } from '../features/store'
+import { openTask } from '../features/TaskBits'
 import { clock, greeting, minutesLabel, relativeDay, remindersCount } from '../ui/format'
 import { Card, IconTile, Press, PrimaryButton, Screen, SecondaryButton, T } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
 
 export default function Welcome() {
   const { plan, now, colors, displayName } = useStore()
-  const upcoming = plan.tasks.filter((task) => !task.doneAt && task.workAt !== null && task.workAt + task.minutes * 60_000 > now)
-    .sort((a, b) => a.workAt! - b.workAt!)
+  const view = timeline(plan, now)
+  const upcoming = [...(view.current ? [view.current] : []), ...view.upcoming]
   const best = recommendations(plan, now).ranked
-  const ready = [...upcoming, ...best.filter((task) => !upcoming.includes(task))].slice(0, 2)
+  const ready = [...upcoming, ...best.filter((task) => !upcoming.some((item) => item.id === task.id))].slice(0, 2)
   const enter = (path: '/(tabs)/now' | '/(tabs)/calendar' | '/(tabs)/notes') => router.replace(path)
   const stamp = new Date(now).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase() + ' · ' + clock(now)
 
@@ -40,7 +41,7 @@ export default function Welcome() {
     <View style={{ height: 24 }} />
     <T v="label" color={colors.muted}>Ready for your next block</T>
     <Card style={{ paddingVertical: 4 }}>
-      {ready.map((task) => <Press key={task.id} haptic="select" label={task.title} onPress={() => router.push({ pathname: '/task/[id]', params: { id: task.id } })}>
+      {ready.map((task) => <Press key={task.id} haptic="select" label={task.title} onPress={() => openTask(task)}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.line }}>
           <IconTile />
           <View style={{ flex: 1 }}>

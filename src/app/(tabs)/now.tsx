@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
@@ -27,7 +27,7 @@ export default function Now() {
   }, [running])
   const session = plan.session
   const focusTask = session && plan.tasks.find((task) => task.id === session.taskId)
-  const { current, focused, block, upcoming, missed, anytime, hasTasks } = timeline(plan, now)
+  const { current, focused, block, upcoming, missed, anytime, hasTasks } = useMemo(() => timeline(plan, now), [plan, now])
   const next = upcoming[0]
   const doneToday = plan.tasks.filter((task) => task.doneAt !== null && task.doneAt >= dayStart(now)).sort((a, b) => b.doneAt! - a.doneAt!)
   const later = current || block ? upcoming.slice(0, 4) : upcoming.slice(1, 5)
