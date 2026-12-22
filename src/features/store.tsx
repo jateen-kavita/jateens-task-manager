@@ -3,7 +3,7 @@ import { ActivityIndicator, Appearance, AppState, StyleSheet, useColorScheme, Vi
 import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
-import { blockToTask, completeInList, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isSkipped, occurrenceAt, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { blockToTask, bringBackDay, completeInList, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isSkipped, occurrenceAt, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
@@ -286,6 +286,10 @@ function useStoreValue() {
     })
   }, [run, toast])
 
+  /** Makes a skipped day an open task again. */
+  const bringBack = useCallback((task: Task, at: number) => run((latest) => ({ ...latest, tasks: bringBackDay(latest.tasks, task.id, at) }), 'pause')
+    .then((ok) => { if (ok) toast(task.title + ' is back'); return ok }), [run, toast])
+
   const saveNote = useCallback((note: Note, original: Note | null) => {
     if (!note.title.trim() && !note.body.trim() && !note.attachments?.length) return Promise.resolve(false)
     if (note.attachments && !note.attachments.length) { const { attachments: _, ...rest } = note; note = rest }
@@ -318,7 +322,7 @@ function useStoreValue() {
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
-    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, deleteTask, skipTask, restore,
+    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, deleteTask, skipTask, bringBack, restore,
     saveNote, deleteNote }
 }
 

@@ -25,7 +25,7 @@ const blank = (workAt: number | null): Task => withReminders({ id: randomUUID(),
   workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }, workAt === null ? [] : defaultReminders)
 
 export function TaskForm({ original, initialWorkAt = null, day = null }: { original: Task | null; initialWorkAt?: number | null; day?: number | null }) {
-  const { colors, now, saveTask, deleteTask, skipTask, setDone, startFocus, toggleStep, toast, plan } = useStore()
+  const { colors, now, saveTask, deleteTask, skipTask, bringBack, setDone, startFocus, toggleStep, toast, plan } = useStore()
   const isNew = !original
   const [baseline, setBaseline] = useState<Task | null>(original)
   const [draft, setDraft] = useState<Task>(() => original ?? blank(initialWorkAt))
@@ -135,6 +135,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
   // The day of a repeating task this screen was opened for; it can be left out without touching the other days.
   const skipAt = original?.repeat && !original.doneAt && original.workAt !== null ? day ?? original.workAt : null
   const canSkip = skipAt !== null && !!stored && !isSkipped(stored, skipAt)
+  const skipped = skipAt !== null && !!stored && isSkipped(stored, skipAt)
   const skip = () => { if (skipAt !== null) void skipTask(original!, skipAt).then((ok) => { if (ok) guard.leave() }) }
   const remove = () => Alert.alert(draft.repeat ? 'Delete this repeating task?' : 'Delete this task?', draft.title, [
     { text: 'Cancel', style: 'cancel' },
@@ -236,6 +237,8 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
       {draft.repeat && <T v="bodySm" color={colors.muted}>{draft.workAt === null ? 'Pick a work time above to start the repeat.'
         : 'Marking it done moves it to the next ' + (draft.repeat.every === 'day' ? 'day' : 'selected day') + ' with a fresh checklist.'}</T>}
       {canSkip && <SecondaryButton icon="event-busy" label={'Skip ' + dayInText(skipAt!, now)} onPress={skip} />}
+      {skipped && <SecondaryButton icon="undo" tone="primary" label={'Skipped. Bring back ' + dayInText(skipAt!, now)}
+        onPress={() => void bringBack(original!, skipAt!).then((ok) => { if (ok) guard.leave() })} />}
     </Card>
 
     <Card style={{ gap: 10 }}>

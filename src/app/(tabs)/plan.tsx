@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, isSleep, missedRepeats, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, weekProgress, type Task } from '../../domain/planner'
+import { addDays, dayStart, isSleep, missedRepeats, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, skippedDays, weekProgress, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { QuickAdd } from '../../features/QuickAdd'
 import { TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
@@ -14,7 +14,7 @@ import { useOpenAtNow } from '../../ui/useOpenAtNow'
 import { searchTasks } from '../../domain/search'
 import { SearchField } from '../../ui/SearchField'
 
-type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean; missed?: boolean } | { at: number; kind: 'now' }
+type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean; missed?: boolean; skipped?: boolean } | { at: number; kind: 'now' }
 
 const weekStart = (day: number) => addDays(dayStart(day), -((new Date(day).getDay() + 6) % 7))
 
@@ -76,7 +76,7 @@ function NowMark({ share }: { share: number }) {
 }
 
 export default function PlanScreen() {
-  const { plan, now, colors, setDone, doToday } = useStore()
+  const { plan, now, colors, setDone, doToday, bringBack } = useStore()
   const [date, setDate] = useState(() => dayStart(Date.now()))
   const [query, setQuery] = useState('')
   const [showOld, setShowOld] = useState(false)
@@ -92,10 +92,12 @@ export default function PlanScreen() {
     // Later occurrences of repeating tasks, so every day they repeat shows them.
     ...plan.tasks.flatMap((task) => repeatsBetween(task, task.busy ? date : Math.max(date, today), end, plan.tasks).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
     ...missed.map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, missed: true })),
+    // Skipped days stay, crossed out.
+    ...skippedDays(plan.tasks, date, end).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, skipped: true })),
   ].sort((a, b) => a.at - b.at)
-  const scheduled = items.filter((item) => item.kind === 'task' && !item.task.busy).length
+  const scheduled = items.filter((item) => item.kind === 'task' && (!item.task.busy || item.skipped)).length
   // While a task is going on, the now line crosses its card; otherwise it sits between tasks.
-  const going = isToday ? runningAt(items.map((item) => ({ from: item.at, to: item.kind === 'task' ? item.at + item.task.minutes * 60_000 : item.at })), now) : null
+  const going = isToday ? runningAt(items.map((item) => ({ from: item.at, to: item.kind === 'task' && !item.skipped ? item.at + item.task.minutes * 60_000 : item.at })), now) : null
   const runningItem = going && items[going.index]
   if (isToday && !going) {
     const index = items.findIndex((item) => item.at > now)
@@ -155,7 +157,7 @@ export default function PlanScreen() {
         const share = item === runningItem ? going!.share : null
         const row = { ref: share === null ? undefined : openAt.line, collapsable: false,
           style: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8, minHeight: share === null ? undefined : 100 } }
-        if (task.busy) return <View key={task.id + ':' + item.at} {...row}>
+        if (task.busy && !item.skipped) return <View key={task.id + ':' + item.at} {...row}>
           <Times task={task} share={share} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
             <View style={[neu(colors).inset, { borderRadius: radius.lg, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: row.style.minHeight }]}>
@@ -173,21 +175,24 @@ export default function PlanScreen() {
         return <View key={task.id + ':' + item.at} {...row}>
           <Times task={task} share={share} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
-            <Card style={[{ flexDirection: 'row', gap: 12, padding: 14, minHeight: row.style.minHeight, opacity: task.doneAt || item.missed ? 0.7 : 1 }, isSleep(task) && [neu(colors).inset, { borderRadius: radius.xl, borderColor: 'transparent' }]]}>
+            <Card style={[{ flexDirection: 'row', gap: 12, padding: 14, minHeight: row.style.minHeight, opacity: task.doneAt || item.missed || item.skipped ? 0.7 : 1 }, isSleep(task) && [neu(colors).inset, { borderRadius: radius.xl, borderColor: 'transparent' }]]}>
               {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={40} />}
               <View style={{ flex: 1, gap: 6 }}>
-                <T v="titleSm" color={task.doneAt ? colors.faint : colors.ink} style={task.doneAt ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
+                <T v="titleSm" color={task.doneAt || item.skipped ? colors.faint : colors.ink} style={task.doneAt || item.skipped ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   <Chip label={minutesLabel(task.minutes)} />
-                  {p.total > 0 && <Chip label={p.fraction} tone="primary" />}
-                  {item.missed ? <Chip icon="close" label="Missed" tone="danger" />
+                  {p.total > 0 && !item.skipped && <Chip label={p.fraction} tone="primary" />}
+                  {item.skipped ? <Chip icon="event-busy" label="Skipped" tone="warning" />
+                    : item.missed ? <Chip icon="close" label="Missed" tone="danger" />
                     : task.doneAt ? <Chip icon="check" label="Done" tone="success" />
                     : p.status && <Chip label={p.status} tone={p.done ? 'primary' : 'inset'} />}
                   {task.repeat && <Chip icon="repeat" label={task.repeat.every === 'day' ? 'Daily' : task.repeat.days.length + '×/wk'} />}
-                  {reminderOffsets(task).length > 0 && <Chip icon="notifications-none" label={reminderOffsets(task).length > 1 ? String(reminderOffsets(task).length) : reminderOffsets(task)[0] ? reminderOffsets(task)[0] + 'm' : 'At start'} />}
+                  {reminderOffsets(task).length > 0 && !item.skipped && <Chip icon="notifications-none" label={reminderOffsets(task).length > 1 ? String(reminderOffsets(task).length) : reminderOffsets(task)[0] ? reminderOffsets(task)[0] + 'm' : 'At start'} />}
                 </View>
               </View>
-              {upcoming && !isToday ? <View accessibilityLabel="Repeats on this day" style={{ alignSelf: 'center', padding: 4 }}>
+              {item.skipped ? <Press label={'Bring back ' + task.title} haptic="select" onPress={() => void bringBack(task, item.at)} style={{ alignSelf: 'center', padding: 4 }}>
+                <MaterialIcons name="undo" size={25} color={colors.primary} />
+              </Press> : upcoming && !isToday ? <View accessibilityLabel="Repeats on this day" style={{ alignSelf: 'center', padding: 4 }}>
                 <MaterialIcons name="event-repeat" size={24} color={colors.faint} />
               </View> : <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={() => void setDone(task, !task.doneAt)}
                 style={{ alignSelf: 'center', padding: 4 }}>
