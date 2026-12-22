@@ -54,17 +54,15 @@ export default function Now() {
 
     {current ? <CurrentCard task={current} now={now} focused={focused} onStart={() => start(current)} onDone={() => void setDone(current, true)} />
       : block ? <Card style={{ gap: 10 }}>
-        <T v="overline" color={colors.primary}>Busy right now</T>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={[neu(colors).inset, styles.badge]}><MaterialCommunityIcons name="lock-clock" size={30} color={colors.primary} /></View>
           <View style={{ flex: 1, gap: 2 }}>
             <T v="headline" numberOfLines={2}>{block.title}</T>
-            <T v="mono" color={colors.muted}>{clock(block.start)} – {clock(block.end)} · free {startsIn(block.end, now)}</T>
+            <T v="mono" color={colors.muted}>{clock(block.start)} – {clock(block.end)} · ends {startsIn(block.end, now)}</T>
           </View>
         </View>
       </Card>
       : next ? <Card style={{ gap: 12 }}>
-        <T v="overline" color={colors.success}>You're free right now</T>
         <Press label={next.title} onPress={() => openTask(next)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <TaskTile task={next} size={60} />
           <View style={{ flex: 1, gap: 2 }}>
@@ -81,7 +79,7 @@ export default function Now() {
       </Card>
       : <Empty icon={hasTasks ? 'coffee-outline' : 'tray-arrow-down'} mascot={hasTasks ? 'sleep' : 'sassy'}
         title={hasTasks ? 'Nothing scheduled' : 'No tasks yet'}
-        body={hasTasks ? 'You\'re free. Pick something from Anytime below, or plan a time for it.' : 'Add your first task and it will show up here when it\'s time.'}
+        body={hasTasks ? 'Pick something from Anytime below, or plan a time for it.' : 'Add your first task and it will show up here when it\'s time.'}
         action={<PrimaryButton label="Add Task" icon="add" onPress={() => router.push('/task/new')} />} />}
 
     {later.length > 0 && <>
@@ -134,7 +132,6 @@ function CurrentCard({ task, now, focused, onStart, onDone }: { task: Task; now:
   return <Card style={{ gap: 12 }}>
     <View style={{ flexDirection: 'row', gap: 12 }}>
       <Press style={{ flex: 1, gap: 4 }} onPress={() => openTask(task)} label={task.title}>
-        <T v="overline" color={colors.primary}>{focused ? 'In focus' : 'Happening now'}</T>
         <T v="headline">{task.title}</T>
         <T v="mono" color={colors.muted}>{slot ? clock(task.workAt!) + ' – ' + clock(end!) + ' · ' : ''}{minutesLabel(left)} left</T>
       </Press>
