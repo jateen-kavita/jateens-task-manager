@@ -279,3 +279,15 @@ test('a daily task missed yesterday still shows today on Now, and finishing it c
   const series = done.find((task) => task.id === 'gym')!
   assert.deepEqual([series.workAt, series.focusedSeconds, series.steps[0].done], [at(21, 18), 0, false])
 })
+
+test('the next task after finishing one follows the schedule, not the priority', async () => {
+  const { nextTask } = await import('../src/domain/planner.ts')
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
+  const make = (id: string, workAt: number | null, extra = {}): Task => ({ id, title: id, area: 'Personal', minutes: 45, priority: 1, workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [], ...extra })
+  const cv = make('cv', null, { priority: 3, dueAt: at(22, 23) }), gym = make('gym', at(21, 18), { repeat: { every: 'day' } })
+  const tasks = [cv, make('tomorrow', at(23, 9)), make('Sleep', at(22, 23)), make('office', at(22, 14), { busy: true }), make('class', at(22, 19)), gym]
+  const plan = { ...emptyPlan, tasks }
+  assert.deepEqual([nextTask(plan, at(22, 13))?.id, nextTask(plan, at(22, 13))?.workAt], ['gym', at(22, 18)])
+  assert.equal(nextTask(plan, at(22, 20))?.id, 'cv')
+  assert.equal(nextTask({ ...plan, tasks: tasks.filter((task) => task !== cv) }, at(22, 20)), null)
+})

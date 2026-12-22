@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Appearance, AppState, StyleSheet, useColorScheme, View } from 'react-native'
 import { router } from 'expo-router'
+import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
 import { blockToTask, completeInList, dayStart, deleteInList, finishSession, freeToday, healRepeats, isSkipped, occurrenceAt, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
@@ -217,6 +218,10 @@ function useStoreValue() {
     tasks: latest.tasks.map((item) => item.id === taskId ? { ...item, steps: change(item.steps) } : item) }), sound), [run])
   const renameStep = useCallback((taskId: string, stepId: string, title: string) =>
     setSteps(taskId, (steps) => steps.map((step) => step.id === stepId ? { ...step, title } : step), 'saved'), [setSteps])
+  const addStep = useCallback((taskId: string, title: string) => setSteps(taskId, (steps) => {
+    if (steps.length >= 160) throw new Error('This task already has 160 steps, the most it can hold.')
+    return [...steps, { id: randomUUID(), title, done: false }]
+  }, 'saved'), [setSteps])
   /** Deletes a checklist step; Undo puts it back in its place. */
   const deleteStep = useCallback((taskId: string, stepId: string) => {
     let removed: Task['steps'][number] | undefined, index = 0
@@ -305,7 +310,7 @@ function useStoreValue() {
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
-    setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, deleteStep, saveTask, deleteTask, skipTask, restore,
+    setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, deleteTask, skipTask, restore,
     saveNote, deleteNote }
 }
 

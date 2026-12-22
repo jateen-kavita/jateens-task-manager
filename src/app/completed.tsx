@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react'
 import { Animated, Image, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { recommendations } from '../domain/planner'
+import { nextTask } from '../domain/planner'
 import { useStore } from '../features/store'
-import { minutesLabel } from '../ui/format'
+import { clock, minutesLabel } from '../ui/format'
 import { T } from '../ui/kit'
 
 /** The purple "Task Completed!" screen from the Daymark design, shown when a focus session finishes a task. */
@@ -33,7 +33,7 @@ export default function Completed() {
   const { plan, now, result, startFocus } = useStore()
   const pop = useRef(new Animated.Value(0)).current
   useEffect(() => { Animated.spring(pop, { toValue: 1, friction: 5, tension: 110, useNativeDriver: true }).start() }, [pop])
-  const next = recommendations(plan, now).ranked[0]
+  const next = nextTask(plan, now)
   const leave = () => { if (router.canDismiss()) router.dismissAll() }
   const percent = result && result.total > 0 ? Math.round(result.done / result.total * 100) : null
 
@@ -54,6 +54,13 @@ export default function Completed() {
               : `${Math.max(1, Math.round((result?.seconds ?? 60) / 60))} min focused`}
           </T>
         </View>
+        {next && <View style={[styles.next, white]} accessible accessibilityLabel={'Up next: ' + next.title + (next.workAt === null ? '' : ', ' + clock(next.workAt))}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T v="labelSm" color={purple} style={{ letterSpacing: 0.6 }}>UP NEXT</T>
+            <T v="title" color="#241E78" numberOfLines={2}>{next.title}</T>
+          </View>
+          <T v="label" color={purple}>{next.workAt === null ? minutesLabel(next.minutes) : clock(next.workAt)}</T>
+        </View>}
         <View style={styles.row}>
           <Button label="View Plan" style={{ ...glassInset, flex: 1 }} onPress={() => { leave(); router.replace('/(tabs)/plan') }} />
           {next ? <Button label="Next Task →" style={{ ...raised, flex: 1 }} onPress={() => { leave(); void startFocus(next) }} />
@@ -68,10 +75,11 @@ export default function Completed() {
 const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: 24, paddingBottom: 16 },
   middle: { flex: 1, justifyContent: 'center' },
-  card: { borderRadius: 32, paddingHorizontal: 24, paddingVertical: 48, minHeight: 520, alignItems: 'center', justifyContent: 'center', gap: 24 },
+  card: { borderRadius: 32, paddingHorizontal: 24, paddingVertical: 40, minHeight: 520, alignItems: 'center', justifyContent: 'center', gap: 24 },
   badge: { width: 128, height: 128, borderRadius: 64, padding: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   trophy: { width: '100%', height: '100%', borderRadius: 999 },
   pill: { borderRadius: 999, paddingHorizontal: 22, paddingVertical: 10 },
+  next: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 14 },
   row: { flexDirection: 'row', gap: 10, alignSelf: 'stretch', paddingTop: 4 },
   button: { minHeight: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
 })
