@@ -114,7 +114,8 @@ function useStoreValue() {
       before = latest.tasks.find((item) => item.id === task.id)
       // Ticking another day of a repeating task leaves its running focus session alone.
       const open = latest.tasks.some((item) => item.id === task.id && (!item.repeat || item.workAt === task.workAt))
-      const ended = done && open && latest.session?.taskId === task.id ? finishSession(latest, stamp, true) : latest
+      const working = latest.session?.taskId === task.id && (!task.repeat || (latest.session.at ?? before?.workAt) === task.workAt)
+      const ended = done && working ? finishSession(latest, stamp, true) : latest
       const snoozes = { ...ended.snoozes }
       if (open) delete snoozes[task.id]
       if (!done) return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? { ...item, doneAt: null } : item) }
@@ -168,7 +169,9 @@ function useStoreValue() {
       if (latest.session?.taskId === task.id) return latest
       if (latest.session) throw new Error('This would replace the running focus session. End it first.')
       if (!latest.tasks.some((item) => item.id === task.id && !item.doneAt)) throw new Error('This task is already done.')
-      return { ...latest, session: { taskId: task.id, plannedSeconds, startedAt, deadline: startedAt + plannedSeconds * 1000, pausedSeconds: plannedSeconds } }
+      const saved = latest.tasks.find((item) => item.id === task.id)
+      const at = task.repeat && task.workAt !== null && task.workAt !== saved?.workAt ? { at: task.workAt } : {}
+      return { ...latest, session: { taskId: task.id, plannedSeconds, startedAt, deadline: startedAt + plannedSeconds * 1000, pausedSeconds: plannedSeconds, ...at } }
     }, 'start')
     if (ok) router.push('/focus')
   }, [run])
@@ -260,7 +263,8 @@ function useStoreValue() {
     let before: Task | undefined
     return run((latest) => {
       before = latest.tasks.find((item) => item.id === task.id)
-      const open = before?.workAt != null && dayStart(before.workAt) === dayStart(at)
+      const day = latest.session?.at ?? before?.workAt
+      const open = day != null && dayStart(day) === dayStart(at)
       return { ...latest, tasks: skipDay(latest.tasks, task.id, at, Date.now()), session: open && latest.session?.taskId === task.id ? null : latest.session }
     }, 'saved').then((ok) => {
       if (ok && before && !isSkipped(before, at)) toast('Skipped ' + dayInText(at), () => void run((latest) => ({ ...latest,

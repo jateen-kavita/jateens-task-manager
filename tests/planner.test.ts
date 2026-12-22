@@ -253,3 +253,29 @@ test('up next follows the schedule: soonest start first, repeating days included
   assert.deepEqual(comingUp(plan, at(22, 12), 2, 'focus').map((task) => [task.id, task.workAt]), [['gym', at(22, 18)], ['class', at(22, 19)]])
   assert.deepEqual(comingUp(plan, at(22, 12), 9, 'focus').map((task) => task.id), ['gym', 'class', 'tomorrow'])
 })
+
+test('a daily task missed yesterday still shows today on Now, and finishing it counts for today', async () => {
+  const { completeInList, finishSession, occurrenceId, timeline } = await import('../src/domain/planner.ts')
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
+  const make = (id: string, workAt: number, extra = {}): Task => ({ id, title: id, area: 'Personal', minutes: 45, priority: 1, workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [], ...extra })
+  const steps = [{ id: 's', title: 'Warm up', done: true }]
+  const gym = make('gym', at(21, 18), { repeat: { every: 'day' }, steps })
+  const plan = { ...emptyPlan, tasks: [gym, make('class', at(22, 19)), make('office', at(20, 10), { repeat: { every: 'day' }, busy: true })] }
+  const noon = timeline(plan, at(22, 12))
+  assert.deepEqual(noon.upcoming.map((task) => [task.id, task.workAt]), [['gym', at(22, 18)], ['class', at(22, 19)]])
+  assert.deepEqual(noon.missed.map((task) => [task.id, task.workAt]), [['gym', at(21, 18)]])
+  assert.equal(timeline(plan, at(22, 10, 5)).block?.start, at(22, 10))
+  const during = timeline(plan, at(22, 18, 10))
+  assert.equal(during.current?.workAt, at(22, 18))
+  assert.equal(during.missed.length, 1)
+  // Already ticked today: nothing more until tomorrow.
+  assert.deepEqual(timeline({ ...plan, tasks: completeInList(plan.tasks, 'gym', at(22, 13), at(22, 18)) }, at(22, 14)).upcoming.map((task) => [task.id, task.workAt]), [['class', at(22, 19)], ['gym', at(23, 18)]])
+  // A focus session on today's turn.
+  const session = { taskId: 'gym', plannedSeconds: 2700, startedAt: at(22, 18), deadline: at(22, 18, 45), pausedSeconds: 2700, at: at(22, 18) }
+  assert.equal(timeline({ ...plan, session }, at(22, 18, 30)).current?.workAt, at(22, 18))
+  const done = finishSession({ ...plan, session }, at(22, 18, 30), true).tasks
+  const copy = done.find((task) => task.id === occurrenceId('gym', at(22, 18)))!
+  assert.deepEqual([copy.workAt, copy.focusedSeconds, copy.steps], [at(22, 18), 1800, steps])
+  const series = done.find((task) => task.id === 'gym')!
+  assert.deepEqual([series.workAt, series.focusedSeconds, series.steps[0].done], [at(21, 18), 0, false])
+})

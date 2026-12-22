@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppState, Linking, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { reminderTimes, type Task } from '../domain/planner'
+import { reminderTimes, repeatsBetween, type Task } from '../domain/planner'
 import { readPermission, reconcileReminders, requestPermission } from '../platform/reminders'
 import { useStore } from '../features/store'
 import { openTask } from '../features/TaskBits'
@@ -26,7 +26,11 @@ export default function Notifications() {
 
   // The next alert still to come: a snooze, or the soonest reminder that hasn't fired yet.
   const alertAt = (task: Task) => plan.snoozes?.[task.id] ?? reminderTimes(task).find((at) => at > now) ?? null
-  const upcoming = plan.tasks.filter((task) => !task.doneAt && (alertAt(task) ?? 0) > now).sort((a, b) => alertAt(a)! - alertAt(b)!)
+  const upcoming = plan.tasks.filter((task) => !task.doneAt).map((task) => {
+    // A repeating task may still be open on a missed day: show the day its next alert is about.
+    const day = alertAt(task) ? undefined : repeatsBetween(task, now, now + 7 * 86_400_000, plan.tasks).find((workAt) => reminderTimes({ ...task, workAt }).some((at) => at > now))
+    return day === undefined ? task : { ...task, workAt: day }
+  }).filter((task) => (alertAt(task) ?? 0) > now).sort((a, b) => alertAt(a)! - alertAt(b)!)
   const preview = upcoming[0]
 
   const snooze = (task: Task, minutes: number) => void run((latest) => ({ ...latest, snoozes: { ...latest.snoozes, [task.id]: Date.now() + minutes * 60_000 } }), 'saved')

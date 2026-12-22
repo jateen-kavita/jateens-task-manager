@@ -124,10 +124,12 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
   const blockLabel = draft.workAt === null ? 'Not scheduled'
     : relativeDateTime(draft.workAt, now)
 
+  // The day of a repeating task this screen was opened for, unless its time was just changed here.
+  const shown = original?.repeat && draft.repeat && day !== null && draft.workAt === original.workAt ? { ...draft, workAt: day } : draft
   const toggleDone = () => {
-    const target = { ...draft, doneAt: draft.doneAt ? null : Date.now() }
+    const target = { ...shown, doneAt: draft.doneAt ? null : Date.now() }
     if (dirty) return void commit(() => { void setDone(target, !draft.doneAt); guard.leave() })
-    void setDone(draft, !draft.doneAt).then((ok) => { if (ok) guard.leave() })
+    void setDone(shown, !draft.doneAt).then((ok) => { if (ok) guard.leave() })
   }
   // The day of a repeating task this screen was opened for; it can be left out without touching the other days.
   const skipAt = original?.repeat && !original.doneAt && original.workAt !== null ? day ?? original.workAt : null
@@ -314,7 +316,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
     {isNew ? <SlideAction label={saving ? 'Adding…' : draft.busy ? 'Add Busy Time →' : 'Add Task to Schedule →'} onPress={() => void commit()} />
       : <>
         {!draft.doneAt && !draft.busy && <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
-          onPress={() => dirty ? void commit((task) => { guard.leave(); void startFocus(task) }) : (guard.leave(), void startFocus(draft))} />}
+          onPress={() => dirty ? void commit((task) => { guard.leave(); void startFocus({ ...task, workAt: shown.workAt }) }) : (guard.leave(), void startFocus(shown))} />}
       </>}
 
     <DateTimeSheet visible={picker === 'work'} title="Work on" value={draft.workAt} onClose={() => setPicker(null)}
