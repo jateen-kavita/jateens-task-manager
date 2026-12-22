@@ -29,12 +29,12 @@ export default function Settings() {
       right={<Toggle label={label} value={value != null} onChange={(on) => void setAgenda(key, on ? fallback : null)} />} />
   }
   const [exporting, setExporting] = useState(false)
-  const save = async (kind: 'backup' | 'tasks') => {
+  const save = async (kind: 'pdf' | 'csv') => {
     if (exporting) return
     setExporting(true)
     try {
       const { shared, left } = await exportData(plan, kind)
-      if (shared) toast(left ? 'Exported, without ' + left + (left === 1 ? ' attachment' : ' attachments') : 'Exported')
+      if (shared) toast(left ? 'Exported, without ' + left + (left === 1 ? ' photo' : ' photos') : 'Exported')
     } catch { toast('Could not make the file. Please try again.') }
     finally { setExporting(false) }
   }
@@ -67,9 +67,9 @@ export default function Settings() {
 
     {section('Export my data')}
     <Card style={{ paddingVertical: 4 }}>
-      <Row icon="save-alt" label="Full backup" value={exporting ? 'Preparing…' : '.json'} onPress={() => void save('backup')} />
-      <Row icon="table-chart" label="Tasks for Excel" value={exporting ? 'Preparing…' : '.csv'} onPress={() => void save('tasks')} />
-      <T v="bodySm" color={colors.muted} style={{ paddingVertical: 12 }}>The full backup has your tasks, notes, photos and recordings. The file isn't locked, so keep it somewhere safe.</T>
+      <Row icon="picture-as-pdf" label="Tasks and notes" value={exporting ? 'Preparing…' : 'PDF'} onPress={() => void save('pdf')} />
+      <Row icon="table-chart" label="Tasks for Excel" value={exporting ? 'Preparing…' : 'CSV'} onPress={() => void save('csv')} />
+      <T v="bodySm" color={colors.muted} style={{ paddingVertical: 12 }}>The file isn't locked, so keep it somewhere safe.</T>
     </Card>
 
     {section('Privacy & Security')}

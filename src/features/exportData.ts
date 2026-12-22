@@ -1,38 +1,41 @@
 import { Share } from 'react-native'
 import { Directory, File, Paths } from 'expo-file-system'
-import { backupJson, dayText, tasksCsv } from '../domain/export'
+import * as Print from 'expo-print'
+import { dayText, planHtml, tasksCsv } from '../domain/export'
 import type { Plan } from '../domain/planner'
 import { fileFor } from './attachments'
 
-/** Photos and recordings beyond this are left out: the backup is put together in memory. */
-const attachmentBytes = 60_000_000
+/** Photos beyond this are left out of the PDF: the page is put together in memory. */
+const photoBytes = 25_000_000
 
-/** Makes the file and opens the iOS share sheet. Returns whether it was shared and how many attachments could not be included. */
-export async function exportData(plan: Plan, kind: 'backup' | 'tasks') {
+/** Makes the file and opens the iOS share sheet. Returns whether it was shared and how many photos could not be included. */
+export async function exportData(plan: Plan, kind: 'pdf' | 'csv') {
   const now = Date.now()
   let left = 0
-  let text: string
-  if (kind === 'tasks') text = tasksCsv(plan.tasks)
-  else {
-    const files: Record<string, string> = {}
-    let room = attachmentBytes
-    for (const item of plan.notes.flatMap((note) => note.attachments ?? [])) {
-      const file = fileFor(item)
-      if (!file.exists || item.size > room) { left++; continue }
-      files[item.id] = await file.base64()
-      room -= item.size
-    }
-    text = backupJson(plan, files, now)
-  }
   const folder = new Directory(Paths.cache, 'export')
   // Clears a copy left behind if the app was closed while sharing.
   if (folder.exists) folder.delete()
   folder.create({ intermediates: true })
   try {
-    const file = new File(folder, 'Daymark ' + (kind === 'tasks' ? 'tasks ' : 'backup ') + dayText(now) + (kind === 'tasks' ? '.csv' : '.json'))
-    file.create()
-    await file.write(text)
-    const result = await Share.share({ url: file.uri })
+    const file = new File(folder, 'Daymark ' + dayText(now) + '.' + kind)
+    if (kind === 'csv') {
+      file.create()
+      await file.write(tasksCsv(plan.tasks))
+    } else {
+      const photos: Record<string, string> = {}
+      let room = photoBytes
+      for (const item of plan.notes.flatMap((note) => note.attachments ?? [])) {
+        if (item.kind !== 'image') continue
+        const photo = fileFor(item)
+        if (!photo.exists || item.size > room) { left++; continue }
+        photos[item.id] = 'data:' + item.mime + ';base64,' + await photo.base64()
+        room -= item.size
+      }
+      // A4, in points.
+      const { uri } = await Print.printToFileAsync({ html: planHtml(plan, photos, now), width: 595, height: 842, margins: { top: 40, bottom: 40, left: 40, right: 40 } })
+      await new File(uri).move(file)
+    }
+    const result = await Share.share({ url: new File(folder, file.name).uri })
     return { shared: result.action === Share.sharedAction, left }
   } finally {
     // The exported copy is not locked, so it does not stay in the app.
