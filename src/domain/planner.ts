@@ -39,7 +39,11 @@ export type Attachment = {
   createdAt: number
   seconds?: number
 }
-export type Note = { id: string; title: string; body: string; updatedAt: number; attachments?: Attachment[] }
+export type Note = {
+  id: string; title: string; body: string; updatedAt: number; attachments?: Attachment[]
+  /** The task this note belongs to. All days of a repeating task share its notes. Kept when the task is deleted, but then not shown. */
+  taskId?: string
+}
 export const attachmentLimit = { count: 12, bytes: 4_000_000 }
 export const attachmentTypes: Record<string, Attachment['kind']> = {
   'image/jpeg': 'image', 'image/png': 'image', 'image/heic': 'image', 'audio/mp4': 'audio',
@@ -388,6 +392,13 @@ export function undoSkip(tasks: Task[], before: Task, at: number): Task[] {
 /** The repeating task that `copy` is a ticked day of. */
 const seriesOf = (tasks: Task[], copy: Task) => copy.repeat || copy.workAt === null ? undefined
   : tasks.find((item) => item.repeat && occurrenceId(item.id, copy.workAt!) === copy.id)
+/** The id that notes of `task` are linked to: the repeating task itself for one of its ticked days. */
+export const noteTaskId = (tasks: Task[], task: Task) => seriesOf(tasks, task)?.id ?? task.id
+/** Notes linked to a task, newest first. */
+export const notesOf = (plan: Plan, task: Task) => {
+  const id = noteTaskId(plan.tasks, task)
+  return plan.notes.filter((note) => note.taskId === id).sort((a, b) => b.updatedAt - a.updatedAt)
+}
 /** Deletes a task. A deleted ticked day stays left out, instead of coming back as missed. */
 export function deleteInList(tasks: Task[], id: string, now: number): Task[] {
   const task = tasks.find((item) => item.id === id)

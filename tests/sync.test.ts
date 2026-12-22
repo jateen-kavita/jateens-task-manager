@@ -153,3 +153,16 @@ test('skipped days sync, and bad ones are refused', async () => {
   assert.equal('skips' in (readValue('task', id, { ...task, skips: [5] }) as object), false)
   assert.equal(readValue('task', id, { ...task, repeat, skips: ['x'] }), undefined)
 })
+
+test('a note keeps its task link through sync, and a bad link is refused', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const linked = { ...note, taskId: secondOp }
+  assert.deepEqual(readValue('note', id, linked), linked)
+  assert.equal(readValue('note', id, { ...note, taskId: 'x' }), undefined)
+  assert.equal(readValue('note', id, { ...note, taskId: null }), undefined)
+  const start = acceptChanges(newWorkspace(), [{ kind: 'note', id, revision: 1, sequence: 1, value: linked }])
+  const edited = queuePlan(start, { ...start.plan, notes: [{ ...linked, body: 'More' }] }, true)
+  assert.deepEqual(nextMutation(edited, () => op).mutation?.value, { ...linked, body: 'More' })
+  const unlinked = queuePlan(start, { ...start.plan, notes: [note] }, true)
+  assert.equal('taskId' in (nextMutation(unlinked, () => op).mutation!.value as object), false)
+})

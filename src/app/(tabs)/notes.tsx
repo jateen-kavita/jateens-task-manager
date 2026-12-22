@@ -9,6 +9,7 @@ import { Card, Empty, IconTile, Inset, Press, Screen, T, type IconName } from '.
 import { neu, radius, type } from '../../ui/theme'
 import { attachmentLimit, type Attachment } from '../../domain/planner'
 import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { NoteTaskTag } from '../../features/TaskNotes'
 import { useNoteDraft } from '../../features/useNoteDraft'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
 import { mmss } from '../../ui/format'
@@ -101,6 +102,7 @@ export default function Notes() {
           <T v="titleSm" numberOfLines={1}>{note.title || note.body.split('\n')[0] || (note.attachments?.length ? 'Media note' : 'Untitled note')}</T>
           <T v="mono" color={colors.muted}>{stamp(note.updatedAt)}</T>
           {!!note.body && <T v="bodySm" color={colors.muted} numberOfLines={2}>{note.body}</T>}
+          <NoteTaskTag note={note} />
           {!!note.attachments?.length && <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
             {(['image', 'audio'] as const).map((kind) => {
               const count = note.attachments!.filter((item) => item.kind === kind).length

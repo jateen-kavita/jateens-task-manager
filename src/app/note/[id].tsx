@@ -8,6 +8,7 @@ import { Card, Inset, NavHeader, Press, Screen, SecondaryButton, T, useDiscardGu
 import { neu, radius, type } from '../../ui/theme'
 import { attachmentLimit, type Attachment, type Note } from '../../domain/planner'
 import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { TaskTag } from '../../features/TaskNotes'
 import { useNoteDraft } from '../../features/useNoteDraft'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
 import { mmss } from '../../ui/format'
@@ -15,15 +16,15 @@ import { MaterialIcons } from '@expo/vector-icons'
 import type { IconName } from '../../ui/kit'
 
 export default function NoteEditor() {
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, task: taskId } = useLocalSearchParams<{ id: string; task?: string }>()
   const { plan, colors, saveNote, deleteNote, toast } = useStore()
   const [original] = useState<Note | null>(() => plan.notes.find((note) => note.id === id) ?? null)
-  const [draft, setDraft] = useState<Note>(() => original ?? { id: randomUUID(), title: '', body: '', updatedAt: Date.now() })
+  const [draft, setDraft] = useState<Note>(() => original ?? { id: randomUUID(), title: '', body: '', updatedAt: Date.now(), ...(taskId ? { taskId } : {}) })
   const files = draft.attachments ?? []
-  const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '')
+  const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '') || (!!original && draft.taskId !== original.taskId)
     || files.map((item) => item.id).join() !== (original?.attachments ?? []).map((item) => item.id).join()
   const guard = useDiscardGuard(dirty, 'Your saved note stays as it was.')
-  useNoteDraft(original?.id ?? 'new', draft, dirty, (saved) => {
+  useNoteDraft(original?.id ?? 'new' + (taskId ?? ''), draft, dirty, (saved) => {
     setDraft((note) => ({ ...note, ...saved }))
     toast('Your unsaved changes are back')
   })
@@ -53,11 +54,13 @@ export default function NoteEditor() {
     </Press>
   }
   const close = () => router.back()
+  const linked = plan.tasks.find((task) => task.id === draft.taskId)
 
   return <Screen header={<NavHeader title={original ? 'Note' : 'New Note'} back="Cancel" onBack={close}
     right={<Press label="Save" onPress={save} disabled={!dirty} style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 16, minHeight: 38, justifyContent: 'center' }]}>
       <T v="label" color={colors.primary}>Save</T></Press>} />}>
     {original && <T v="mono" color={colors.muted}>Edited {shortDate(original.updatedAt)} · {clock(original.updatedAt)}</T>}
+    {linked && <TaskTag task={linked} onRemove={() => setDraft(({ taskId: _, ...note }) => note)} />}
     <Card style={{ gap: 12 }}>
       <TextInput value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} placeholder="Title" autoFocus={!original}
         placeholderTextColor={colors.faint} maxLength={160} accessibilityLabel="Note title" style={[type.headline, { color: colors.ink }]} />

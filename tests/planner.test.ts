@@ -291,3 +291,17 @@ test('the next task after finishing one follows the schedule, not the priority',
   assert.equal(nextTask(plan, at(22, 20))?.id, 'cv')
   assert.equal(nextTask({ ...plan, tasks: tasks.filter((task) => task !== cv) }, at(22, 20)), null)
 })
+
+test('notes stay with their task: shared by every day of a repeating one, kept when the task is deleted', async () => {
+  const { completeInList, deleteInList, notesOf, restoreDeleted, withTrash } = await import('../src/domain/planner.ts')
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
+  const lecture: Task = { id: 'class', title: 'Polity', area: 'Personal', minutes: 90, priority: 1, workAt: at(21, 19), dueAt: null, doneAt: null, focusedSeconds: 0, steps: [], repeat: { every: 'day' } }
+  const notes = [{ id: 'a', title: 'Preamble', body: '', updatedAt: 1, taskId: 'class' }, { id: 'b', title: 'Rights', body: '', updatedAt: 2, taskId: 'class' }, { id: 'c', title: 'Books', body: '', updatedAt: 3 }]
+  const plan = { ...emptyPlan, notes, tasks: completeInList([lecture], 'class', at(21, 21)) }
+  assert.deepEqual(notesOf(plan, plan.tasks.find((task) => task.repeat)!).map((note) => note.id), ['b', 'a'])
+  assert.deepEqual(notesOf(plan, plan.tasks.find((task) => task.doneAt)!).map((note) => note.id), ['b', 'a'])
+  const deleted = withTrash(plan, { ...plan, tasks: deleteInList(plan.tasks, 'class', at(22, 9)) }, at(22, 9))
+  assert.equal(deleted.notes.length, 3)
+  const back = restoreDeleted(deleted, 'class')
+  assert.equal(notesOf(back, back.tasks.find((task) => task.id === 'class')!).length, 2)
+})
