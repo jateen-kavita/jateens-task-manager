@@ -1,4 +1,4 @@
-import { attachmentLimit, attachmentTypes, reminderLimit, type Attachment, type Block, type Note, type Task } from './planner.ts'
+import { attachmentLimit, attachmentTypes, reminderLimit, skipLimit, taskColors, type Attachment, type Block, type Note, type Task } from './planner.ts'
 
 export type SyncKind = 'task' | 'note' | 'block'
 export type SyncValue = Task | Note | Block
@@ -46,7 +46,11 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   const description = input.description ?? ''
   const repeat = input.repeat ?? null
   const busy = input.busy ?? false
+  const color = input.color ?? null
+  const skips = input.skips ?? []
   if (typeof busy !== 'boolean') return
+  if (!Array.isArray(skips) || skips.length > skipLimit || !skips.every(time)) return
+  if (color !== null && !taskColors.includes(color as (typeof taskColors)[number])) return
   if (!short(description,2000) || (repeat !== null && (!readRepeat(repeat) || workAt === null))) return
   if (!short(title,160) || !title.trim() || typeof area !== 'string' || !areas.includes(area)
     || !integer(minutes,1,1440) || !integer(priority,0,3) || !optionalTime(workAt) || !optionalTime(dueAt)
@@ -69,6 +73,8 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (details) task.description = details
   if (repeat !== null) task.repeat = readRepeat(repeat)!
   if (busy) task.busy = true
+  if (color !== null) task.color = color as Task['color']
+  if (repeat !== null && skips.length) task.skips = [...new Set(skips as number[])].sort((a, b) => a - b)
   return task
 }
 
@@ -117,4 +123,26 @@ export function readChange(input: unknown): Change | null {
 
 export function sameValue(left: SyncValue | null, right: SyncValue | null) {
   return JSON.stringify(left) === JSON.stringify(right)
+}
+
+/**
+ * Joins two edits of the same item made at the same time, when they touched different things: a new colour here and a new title
+ * there. Returns undefined when both changed the same field differently, or either side deleted the item.
+ */
+export function mergeValues(kind: SyncKind, id: string, base: SyncValue | null | undefined, mine: SyncValue | null, theirs: SyncValue | null): SyncValue | undefined {
+  if (!base || !mine || !theirs) return
+  const b = base as unknown as Record<string, unknown>, m = mine as unknown as Record<string, unknown>, t = theirs as unknown as Record<string, unknown>
+  const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+  const merged: Record<string, unknown> = {}
+  for (const key of new Set([...Object.keys(b), ...Object.keys(m), ...Object.keys(t)])) {
+    let value: unknown
+    if (same(m[key], t[key]) || same(m[key], b[key])) value = t[key]
+    else if (same(t[key], b[key])) value = m[key]
+    else if (key === 'updatedAt') value = Math.max(m[key] as number, t[key] as number)
+    else if (key === 'focusedSeconds') value = Math.max(0, (m[key] as number) + (t[key] as number) - (b[key] as number))
+    else if (key === 'doneAt' && m[key] !== null && t[key] !== null) value = Math.min(m[key] as number, t[key] as number)
+    else return
+    if (value !== undefined) merged[key] = value
+  }
+  return readValue(kind, id, merged) ?? undefined
 }

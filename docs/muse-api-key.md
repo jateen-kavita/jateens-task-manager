@@ -14,6 +14,9 @@ records:
 - `GET /v1/sync/changes?cursor=<n>` — read changes since a cursor
 - `POST /v1/sync/mutations` — add, edit or delete a task, note or block
   (a delete is a mutation with `value: null`, the same tombstone the app sends)
+- `GET /v1/tasks?date=<YYYY-MM-DD>` — one day's tasks, repeating ones included (today when `date` is left out)
+- `POST /v1/tasks/tick` — tick one day of a task
+- `POST /v1/tasks/skip` — leave out one day of a repeating task
 - `GET /v1/profile` — read the owner's display name
 
 A key cannot change a password, delete the account, sign out a session,
@@ -72,6 +75,19 @@ only to the Daymark API host. Its flow is the same as the app's sync:
    seen. A `409` with `status: 'conflict'` means the item changed on
    another device first; Muse must re-read it and ask the owner which
    version to keep, not retry blindly.
+
+## Ticking and skipping
+
+Use the simple actions for these; never set `doneAt` on a repeating task, which would close every day of it (the app repairs that, but only
+when it next opens). Send an `id` from the day's list, or a `title`:
+
+```sh
+curl -X POST https://<api host>/v1/tasks/tick -H "Authorization: Bearer <the key>" \
+  -H "content-type: application/json" -d '{"title":"Gym"}'
+```
+
+`date` (YYYY-MM-DD, today when left out) and `timezone` (Asia/Kolkata when left out) are optional. `404` means no open task matches that day.
+`409` with a `tasks` list means several match: ask the owner which one and send its `id`. A skipped day is never shown or counted as missed.
 
 ## Deploying
 
