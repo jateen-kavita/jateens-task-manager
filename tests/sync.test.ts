@@ -121,3 +121,37 @@ test('task colours sync, and an API that drops them cannot cause endless resends
   assert.equal(nextMutation(stored, () => secondOp).mutation, null)
   assert.deepEqual(stored.plan.tasks, [task])
 })
+
+test('edits to different things of one task are joined; the same thing still asks', () => {
+  const task = { id, title: 'Call', area: 'Work' as const, minutes: 30, priority: 1, workAt: 1_700_000_000_000, dueAt: null, doneAt: null, focusedSeconds: 60, steps: [] }
+  const key = entityKey('task', id)
+  const start = acceptChanges(newWorkspace(), [{ kind: 'task', id, revision: 1, sequence: 1, value: task }])
+  const mine = queuePlan(start, { ...start.plan, tasks: [{ ...task, color: 'teal', focusedSeconds: 100 }] }, true)
+  const theirs = { ...task, title: 'Call Mihir', focusedSeconds: 90 }
+  const joined = acceptChanges(mine, [{ kind: 'task', id, revision: 2, sequence: 2, value: theirs }])
+  assert.deepEqual(joined.plan.tasks, [{ ...theirs, color: 'teal', focusedSeconds: 130 }])
+  assert.equal(nextMutation(joined, () => op).mutation?.expectedRevision, 2)
+  // The same, when the clash is only noticed by the server's answer to an upload.
+  const sent = nextMutation(mine, () => op)
+  const answered = acceptMutation(sent.workspace, sent.mutation!, { kind: 'task', id, revision: 2, sequence: 2, value: theirs }, true)
+  assert.deepEqual(answered.plan.tasks, joined.plan.tasks)
+  assert.equal(answered.sync.pending[key].conflict, undefined)
+  // An upload whose answer was lost, with a background download in between.
+  const pulled = acceptChanges(sent.workspace, [{ kind: 'task', id, revision: 2, sequence: 2, value: theirs }])
+  assert.deepEqual(acceptMutation(pulled, sent.mutation!, { kind: 'task', id, revision: 2, sequence: 2, value: theirs }, true).plan.tasks, joined.plan.tasks)
+  const clash = acceptChanges(mine, [{ kind: 'task', id, revision: 2, sequence: 2, value: { ...task, color: 'red' } }])
+  assert.equal(clash.sync.pending[key].conflict, true)
+  const removed = acceptChanges(mine, [{ kind: 'task', id, revision: 2, sequence: 2, value: null }])
+  assert.equal(removed.sync.pending[key].conflict, true)
+})
+
+test('skipped days and exams sync, and bad ones are refused', async () => {
+  const { readValue } = await import('../src/domain/sync.ts')
+  const task = { id, title: 'Gym', area: 'Personal', minutes: 30, priority: 1, workAt: 1_700_000_000_000, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }
+  const repeat = { every: 'day' }
+  assert.deepEqual((readValue('task', id, { ...task, repeat, skips: [5, 3, 5] }) as { skips?: number[] }).skips, [3, 5])
+  assert.equal('skips' in (readValue('task', id, { ...task, skips: [5] }) as object), false)
+  assert.equal((readValue('task', id, { ...task, exam: true }) as { exam?: true }).exam, true)
+  assert.equal(readValue('task', id, { ...task, repeat, skips: ['x'] }), undefined)
+  assert.equal(readValue('task', id, { ...task, exam: 'yes' }), undefined)
+})

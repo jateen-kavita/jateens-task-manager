@@ -4,14 +4,16 @@ import { randomUUID } from 'expo-crypto'
 import { CloudError, CloudSession, cloudOrigin } from '../data/cloud'
 import { transferAttachments } from './attachments'
 import { localScope, readWorkspace, removeWorkspace, writeWorkspace } from '../data/local'
-import type { Plan } from '../domain/planner'
+import { withTrash, type Plan } from '../domain/planner'
 import { acceptChanges, acceptMutation, newWorkspace, nextMutation, queuePlan, resetSnapshot, resolveConflict, type Workspace } from '../domain/workspace'
 
 type State = { workspace:Workspace; session:CloudSession | null }
 type Status = 'local' | 'waiting' | 'syncing' | 'synced' | 'offline' | 'sign-in' | 'error'
 const scope = (view:State) => view.session?.scope ?? localScope
-/** How often an open app checks the server for changes made elsewhere. */
+/** How often an open app looks at whether to check the server for changes made elsewhere. */
 const syncDelay=4_000
+/** It checks every 4 seconds while things are changing, then every 15, then every 30 once nothing has changed for a while. */
+const quietDelay=(quiet:number)=>quiet<60_000 ? 0 : quiet<300_000 ? 15_000 : 30_000
 
 export function useWorkspace() {
   const [view,setView]=useState<State|null>(null)
@@ -23,6 +25,8 @@ export function useWorkspace() {
   const retry=useRef({count:0,until:0})
   const timer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const signInRequired=useRef(false)
+  const lastChange=useRef(Date.now())
+  const lastCheck=useRef(0)
 
   const serial=useCallback(function <T>(fn:()=>Promise<T>) {
     const pending=queue.current.then(fn)
@@ -60,6 +64,8 @@ export function useWorkspace() {
     if (!client || running.current===client || signInRequired.current) return
     if (!manual && Date.now()<retry.current.until) return
     running.current=client
+    lastCheck.current=Date.now()
+    if (manual) lastChange.current=Date.now()
     const current=()=>state.current?.session===client ? state.current : null
     const start=current()?.workspace.sync
     // Quiet background checks don't flash "Syncing…"; only real uploads and first downloads do.
@@ -73,7 +79,8 @@ export function useWorkspace() {
         await serial(async()=>{
           const latest=current()
           if (!latest) return
-          const workspace=acceptChanges(latest.workspace,page.changes)
+          const accepted=acceptChanges(latest.workspace,page.changes)
+          const workspace={...accepted,plan:withTrash(latest.workspace.plan,accepted.plan,Date.now())}
           const complete=page.after===null
           await save(latest,{...workspace,sync:{...workspace.sync,
             bootstrapped:complete,cursor:complete ? page.snapshot : workspace.sync.cursor,
@@ -105,7 +112,10 @@ export function useWorkspace() {
           await serial(async()=>{
             const latest=current()
             if (!latest) return
-            const workspace=acceptChanges(latest.workspace,page.changes)
+            if (page.changes.length) lastChange.current=Date.now()
+            else if (page.cursor===latest.workspace.sync.cursor) return
+            const accepted=acceptChanges(latest.workspace,page.changes)
+            const workspace={...accepted,plan:withTrash(latest.workspace.plan,accepted.plan,Date.now())}
             await save(latest,{...workspace,sync:{...workspace.sync,cursor:page.cursor}})
           })
           more=page.more
@@ -150,7 +160,7 @@ export function useWorkspace() {
   useEffect(()=>{
     if (!view?.session) return
     schedule()
-    const pulse=setInterval(()=>{if(AppState.currentState==='active') void sync()},syncDelay)
+    const pulse=setInterval(()=>{if(AppState.currentState==='active' && Date.now()-lastCheck.current>=quietDelay(Date.now()-lastChange.current)) void sync()},syncDelay)
     const listener=AppState.addEventListener('change',(next)=>{if(next==='active') void sync(true)})
     return ()=>{
       if (timer.current!==null) clearTimeout(timer.current)
@@ -169,7 +179,8 @@ export function useWorkspace() {
     return serial(async()=>{
       const active=state.current
       if (!active || !expected || scope(active)!==scope(expected)) throw new Error('Workspace changed')
-      const plan=change(active.workspace.plan)
+      const plan=withTrash(active.workspace.plan,change(active.workspace.plan),Date.now())
+      lastChange.current=Date.now()
       await save(active,queuePlan(active.workspace,plan,!!active.session))
       if (active.session) schedule()
     })
@@ -228,6 +239,8 @@ export function useWorkspace() {
     })
   }
 
+  const lastBackup=useCallback(async()=>state.current?.session?.lastBackup().catch(()=>null) ?? null,[])
+
   async function choose(key:string,choice:'local'|'cloud') {
     await serial(async()=>{
       const active=state.current
@@ -236,6 +249,6 @@ export function useWorkspace() {
     schedule()
   }
 
-  return {view,loadError,load,mutate,signIn,signOut,changePassword,deleteAccount,choose,status,
+  return {view,loadError,load,mutate,signIn,signOut,changePassword,deleteAccount,choose,lastBackup,status,
     configured:!!cloudOrigin,syncNow:()=>void sync(true)}
 }

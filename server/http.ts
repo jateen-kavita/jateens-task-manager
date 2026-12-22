@@ -1,6 +1,8 @@
-import { authenticate, authenticateApiKey, changePassword, deleteAccount, extractApiKey, hash, normalizeUsername, refresh, signIn, signUp, throttled, validPassword, validUsername } from './auth.ts'
+import { authenticate, authenticateApiKey, changePassword, deleteAccount, extractApiKey, hash, normalizeUsername, refresh, signIn, signUp, throttled, validNewPassword, validPassword, validUsername } from './auth.ts'
 import { database } from './database.ts'
 import { applyMutation, bootstrap, pullChanges } from './sync.ts'
+import { actOnTask, defaultZone, listDay, validDay, validZone } from './tasks.ts'
+import { deleteBackups, listBackups } from './backup.ts'
 import { createHash } from 'node:crypto'
 import { getStore } from '@netlify/blobs'
 import { isId, readMutation, sequence } from '../src/domain/sync.ts'
@@ -79,8 +81,8 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
     if (path === '/v1/auth/sign-up' && request.method === 'POST') {
       const { username, password } = await body(request)
       const normalized = typeof username === 'string' ? normalizeUsername(username) : ''
-      if (!validUsername(normalized) || !validPassword(password)) {
-        return json({ error: 'Username and password must each be exactly 6 characters', code: 'invalid' }, 400)
+      if (!validUsername(normalized) || !validNewPassword(password)) {
+        return json({ error: 'Usernames are exactly 6 characters and passwords at least 8', code: 'invalid' }, 400)
       }
       const result = await signUp(normalized, password, clientIp)
       if (result === 'taken') return json({ error: 'That username is taken', code: 'taken' }, 409)
@@ -94,15 +96,16 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
       const input = await body(request)
       if (path === '/v1/auth/password') {
         const { currentPassword, newPassword } = input
-        if (!validPassword(currentPassword) || !validPassword(newPassword)) {
-          return json({ error: 'Passwords must be exactly 6 characters', code: 'invalid' }, 400)
+        if (!validPassword(currentPassword) || !validNewPassword(newPassword)) {
+          return json({ error: 'A new password needs 8 to 72 characters', code: 'invalid' }, 400)
         }
         return await changePassword(session.owner_id, session.id, currentPassword, newPassword)
           ? new Response(null, { status: 204 }) : json({ error: 'Current password is incorrect', code: 'password' }, 403)
       }
-      if (!validPassword(input.password)) return json({ error: 'Password must be exactly 6 characters', code: 'invalid' }, 400)
+      if (!validPassword(input.password)) return json({ error: 'Enter your password', code: 'invalid' }, 400)
       if (!await deleteAccount(session.owner_id, input.password)) return json({ error: 'Password is incorrect', code: 'password' }, 403)
       await purgeAttachments(session.owner_id, true)
+      await deleteBackups(session.owner_id).catch(() => undefined)
       return new Response(null, { status: 204 })
     }
     if (path === '/v1/auth/refresh' && request.method === 'POST') {
@@ -151,6 +154,33 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
       const id = attachment[1]
       if (!isId(id)) return json({ error:'Not found' },404)
       return request.method === 'PUT' ? uploadAttachment(request,session.owner_id,id) : downloadAttachment(session.owner_id,id)
+    }
+    if (path === '/v1/backups' && request.method === 'GET') {
+      const session = await sessionAuth(request)
+      if (!session) return json({ error: 'Unauthorized' }, 401)
+      return json({ days: await listBackups(session.owner_id) })
+    }
+    if (path === '/v1/tasks' && request.method === 'GET') {
+      const owner = await ownerAuth()
+      if (!owner) return unauthorized()
+      const date = url.searchParams.get('date'), zone = url.searchParams.get('timezone') ?? defaultZone
+      if ((date !== null && !validDay(date)) || !validZone(zone)) return json({ error: 'Use date=YYYY-MM-DD and a time zone like Asia/Kolkata' }, 400)
+      return json(await listDay(owner.owner_id, date, zone, { bootstrap: doBootstrap, applyMutation: doApplyMutation }))
+    }
+    if ((path === '/v1/tasks/tick' || path === '/v1/tasks/skip') && request.method === 'POST') {
+      const owner = await ownerAuth()
+      if (!owner) return unauthorized()
+      const { id, title, date = null, timezone = defaultZone } = await body(request)
+      const named = typeof title === 'string' && title.trim().length > 0 && title.length <= 160
+      if (!(isId(id) || (id === undefined && named)) || (date !== null && !validDay(date)) || !validZone(timezone)) {
+        return json({ error: 'Send an id or a title, and optionally date (YYYY-MM-DD) and timezone' }, 400)
+      }
+      const result = await actOnTask(owner.owner_id, path.endsWith('tick') ? 'tick' : 'skip', isId(id) ? { id } : { title: title as string },
+        date as string | null, timezone, { bootstrap: doBootstrap, applyMutation: doApplyMutation })
+      if (result.status === 'none') return json({ error: 'No open task matches on that day' }, 404)
+      if (result.status === 'choose') return json({ error: 'Several tasks match; send one id', tasks: result.tasks }, 409)
+      if (result.status === 'busy') return json({ error: 'The task just changed; try again' }, 409)
+      return json(result)
     }
     if (path.startsWith('/v1/sync/')) {
       const owner = await ownerAuth()

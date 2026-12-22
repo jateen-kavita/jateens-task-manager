@@ -3,8 +3,11 @@ import type { File } from 'expo-file-system'
 import { isId, readChange, sequence, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../domain/sync'
 
 const configured = process.env.EXPO_PUBLIC_API_URL
-const vaultKey = 'daymark.cloud.session.v1'
-const vaultOptions = { keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
+const vaultKey = 'daymark.cloud.session.v2'
+// Readable while the phone is locked (once unlocked since it was switched on), so a background refresh can sign in.
+const vaultOptions = { keychainAccessible:SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
+/** Where older versions kept the session: readable only while unlocked. It moves over the first time the app opens. */
+const oldVaultKey = 'daymark.cloud.session.v1'
 export const cloudOrigin = (() => {
   try {
     const url=new URL(configured ?? '')
@@ -23,11 +26,14 @@ function updateVault(write: () => Promise<void>) {
   return pending
 }
 
-/** Usernames and passwords are exactly six characters. */
-export const credentialLength = 6
+/** Usernames are exactly six characters. Passwords chosen before this version are too; new ones need at least eight. */
+export const usernameLength = 6
+export const newPasswordLength = 8
+export const passwordLimit = 72
 export const normalizeUsername = (value: string) => value.trim().toLowerCase()
 export const validUsername = (value: string) => /^[a-z0-9_.-]{6}$/.test(value)
-export const validPassword = (value: string) => [...value].length === credentialLength && !/[\u0000-\u001f\u007f]/.test(value)
+export const validPassword = (value: string) => [...value].length >= 6 && [...value].length <= passwordLimit && !/[\u0000-\u001f\u007f]/.test(value)
+export const validNewPassword = (value: string) => validPassword(value) && [...value].length >= newPasswordLength
 
 export class CloudError extends Error {
   constructor(readonly code: 'offline'|'sign-in'|'throttled'|'unavailable'|'invalid'|'reset'|'taken'|'password') {
@@ -95,8 +101,13 @@ export class CloudSession {
 
   static async restore() {
     if (!cloudOrigin) return null
-    const raw=await SecureStore.getItemAsync(vaultKey,vaultOptions)
+    const current=await SecureStore.getItemAsync(vaultKey,vaultOptions)
+    const raw=current ?? await SecureStore.getItemAsync(oldVaultKey)
     if (!raw) return null
+    if (!current) {
+      await SecureStore.setItemAsync(vaultKey,raw,vaultOptions)
+      await SecureStore.deleteItemAsync(oldVaultKey)
+    }
     const saved:unknown=JSON.parse(raw)
     if (!object(saved) || saved.origin!==cloudOrigin || !isId(saved.accountId)
       || typeof saved.username!=='string' || !isToken(saved.refreshToken)) return null
@@ -136,7 +147,10 @@ export class CloudSession {
 
   async forget() {
     this.close()
-    await updateVault(()=>SecureStore.deleteItemAsync(vaultKey,vaultOptions))
+    await updateVault(async()=>{
+      await SecureStore.deleteItemAsync(vaultKey,vaultOptions)
+      await SecureStore.deleteItemAsync(oldVaultKey)
+    })
   }
 
   async revoke() {
@@ -197,6 +211,15 @@ export class CloudSession {
     const response=await this.authenticated('/v1/account/delete','POST',{password})
     if (response.status===403) throw new CloudError('password')
     check(response)
+  }
+
+  /** The day of the newest nightly backup, or null when there is none yet (or the server is older). */
+  async lastBackup(): Promise<string | null> {
+    const response=await this.authenticated('/v1/backups')
+    if (!response.ok) return null
+    const value=await data(response)
+    const day=object(value) && Array.isArray(value.days) ? value.days[0] : null
+    return typeof day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null
   }
 
   /** Uploads an attachment's bytes. Returns false while its note has not reached the server yet. */

@@ -4,6 +4,7 @@ import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { dayStart, remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
+import { ExamCard } from '../../features/ExamCard'
 import { TaskChips, TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, minutesLabel, relativeDateTime, salutation } from '../../ui/format'
 import { Card, Empty, Press, PrimaryButton, ProgressBar, Screen, SecondaryButton, T } from '../../ui/kit'
@@ -30,7 +31,8 @@ export default function Now() {
   const { current, focused, block, upcoming, missed, anytime, hasTasks } = timeline(plan, now)
   const next = upcoming[0]
   const doneToday = plan.tasks.filter((task) => task.doneAt !== null && task.doneAt >= dayStart(now)).sort((a, b) => b.doneAt! - a.doneAt!)
-  const later = current || block ? upcoming.slice(0, 4) : upcoming.slice(1, 5)
+  // Exams further ahead have their own card.
+  const later = upcoming.slice(current || block ? 0 : 1).filter((task) => !task.exam || dayStart(task.workAt!) === dayStart(now)).slice(0, 4)
   const start = (task: Task) => focusTask?.id === task.id ? router.push('/focus') : void startFocus(task)
 
   return <Screen tabbar>
@@ -99,6 +101,8 @@ export default function Now() {
           meta={'Was ' + relativeDateTime(task.workAt!, now) + ' · tap to reschedule'} />)}
       </Card>
     </>}
+
+    <ExamCard />
 
     {anytime.length > 0 && <>
       <T v="label" color={colors.muted}>Anytime</T>

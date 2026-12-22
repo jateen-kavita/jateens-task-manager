@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications'
-import { addDays, dayStart, minutesUntilLabel, reminderOffsets, repeatsBetween, type Plan } from '../domain/planner'
+import { alertDay, fitAlerts, wantedAlerts } from '../domain/alerts'
+import { reminderOffsets, type Plan } from '../domain/planner'
 
 const prefix='daymark:'
 let queue: Promise<void> = Promise.resolve()
@@ -21,28 +22,7 @@ export function reconcileReminders(plan:Plan,scope:string) {
     if (plan.tasks.some((task)=>!task.doneAt && task.workAt!==null && task.workAt>stamp && reminderOffsets(task).length)) await askIfUndecided()
     const scopedPrefix=prefix+scope+':'
     const granted=await readPermission()
-    const wanted=new Map<string,{title:string;body:string;at:number;taskId?:string}>()
-    if (granted) {
-      for (const task of plan.tasks) {
-        if (task.doneAt) continue
-        const add=(type:string,at:number,body='You have a task reminder.') => {
-          if (at<=stamp || at>stamp+31*24*60*60_000) return
-          const title=plan.hideTitles===false ? task.title : 'Daymark reminder'
-          wanted.set(scopedPrefix+task.id+':'+type+':'+at+':'+Number(plan.hideTitles!==false),{title,body,at,taskId:task.id})
-        }
-        // One alert per reminder: "Starts in 30 min", "Starts in 10 min", "Starting now".
-        // Repeating tasks also get their next week of occurrences, so reminders keep coming without opening the app.
-        if (task.workAt!==null) {
-          const starts=[task.workAt,...repeatsBetween(task,stamp,stamp+7*24*60*60_000,plan.tasks)]
-          for (const start of starts) for (const offset of reminderOffsets(task)) {
-            add('work'+offset+'@'+start,start-offset*60_000,offset ? 'Starts in '+minutesUntilLabel(offset)+'.' : 'Starting now.')
-          }
-        }
-        if (plan.snoozes?.[task.id]) add('snooze',plan.snoozes[task.id])
-      }
-    }
-    if (granted) for (const [key,entry] of agenda(plan,stamp)) wanted.set(scopedPrefix+key,entry)
-    const retained=new Map([...wanted].sort((a,b)=>a[1].at-b[1].at).slice(0,60))
+    const retained=new Map(granted ? fitAlerts(wantedAlerts(plan,stamp),stamp).map((alert)=>[scopedPrefix+alert.key,alert] as const) : [])
     const scheduled=await Notifications.getAllScheduledNotificationsAsync()
     for (const notification of scheduled) {
       if (!notification.identifier.startsWith(prefix)) continue
@@ -69,34 +49,8 @@ export function reconcileReminders(plan:Plan,scope:string) {
   return pending
 }
 
-/** Morning agenda and evening review alerts for the next week (counts only, never task titles). */
-function agenda(plan:Plan,stamp:number) {
-  const result:[string,{title:string;body:string;at:number}][]=[]
-  const plural=(count:number,word:string)=>count+' '+word+(count===1 ? '' : 's')
-  for (let offset=0;offset<7;offset++) {
-    const day=dayStart(addDays(stamp,offset))
-    const next=addDays(day,1)
-    const planned=plan.tasks.filter((task)=>!task.busy && task.workAt!==null && task.workAt>=day && task.workAt<next)
-    const open=planned.filter((task)=>!task.doneAt)
-    if (plan.morningAt!=null) {
-      const at=day+plan.morningAt*60_000
-      const first=open.map((task)=>task.workAt!).sort((a,b)=>a-b)[0]
-      const body=open.length ? plural(open.length,'task')+' planned'+(first ? ' · first at '+new Date(first).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}) : '')
-        : 'Nothing planned yet. Pick what matters today.'
-      if (at>stamp) result.push(['agenda:morning:'+at,{title:'Morning agenda',body,at}])
-    }
-    if (plan.eveningAt!=null) {
-      const at=day+plan.eveningAt*60_000
-      const done=plan.tasks.filter((task)=>task.doneAt!==null && task.doneAt>=day && task.doneAt<next).length
-      const body=offset===0 ? plural(done,'task')+' done today'+(open.length ? ', '+open.length+' still open' : '')+'. Plan tomorrow?'
-        : 'Review your day and plan tomorrow.'
-      if (at>stamp) result.push(['agenda:evening:'+at,{title:'Evening review',body,at}])
-    }
-  }
-  return result
-}
-
-export function watchReminderActions(handler:(action:string,taskId:string,scope:string)=>void) {
+/** `at` is the day of a repeating task that the alert was about, when it was about one. */
+export function watchReminderActions(handler:(action:string,taskId:string,scope:string,at:number|null)=>void) {
   let alive=true
   const seen=new Set<string>()
   const dispatch=(response:Notifications.NotificationResponse | null) => {
@@ -106,7 +60,7 @@ export function watchReminderActions(handler:(action:string,taskId:string,scope:
     const eventKey=request.identifier+':'+response.actionIdentifier
     if (!request.identifier.startsWith(prefix) || typeof scope!=='string' || typeof taskId!=='string' || seen.has(eventKey)) return
     seen.add(eventKey)
-    handler(response.actionIdentifier,taskId,scope==='daymark-local' ? 'local' : scope)
+    handler(response.actionIdentifier,taskId,scope==='daymark-local' ? 'local' : scope,alertDay(request.identifier))
     void Notifications.clearLastNotificationResponseAsync().catch(()=>undefined)
   }
   const subscription=Notifications.addNotificationResponseReceivedListener(dispatch)

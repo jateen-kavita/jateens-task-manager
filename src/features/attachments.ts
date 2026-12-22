@@ -82,6 +82,13 @@ export function discard(items: Attachment[]) {
   }
 }
 
+/** A note brought back from the trash uploads its files again: the server may have dropped them when it was deleted. */
+export function uploadAgain(items: Attachment[]) {
+  for (const item of items) {
+    try { if (marker(item.id).exists) marker(item.id).delete() } catch { /* already gone */ }
+  }
+}
+
 let transferring = false
 /** Uploads new attachments and downloads missing ones after a sync. */
 export async function transferAttachments(plan: Plan, session: CloudSession) {
@@ -105,6 +112,8 @@ export async function transferAttachments(plan: Plan, session: CloudSession) {
         }
       }
     }
+    // Files of deleted notes stay while the note can still be brought back.
+    for (const item of plan.trash ?? []) if (item.kind === 'note') for (const file of item.value.attachments ?? []) referenced.add(file.id)
     // Drop files no note uses anymore, keeping a day's grace for notes still being edited.
     const stale = Date.now() - 86_400_000
     for (const entry of folder().list()) {

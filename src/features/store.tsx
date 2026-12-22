@@ -2,14 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ActivityIndicator, Appearance, AppState, StyleSheet, useColorScheme, View } from 'react-native'
 import { router } from 'expo-router'
 import { localScope } from '../data/local'
-import { blockToTask, completeInList, finishSession, freeToday, remainingMinutes, remainingSeconds, reminderOffsets, tickSleep, undoTick, type Note, type Plan, type Task } from '../domain/planner'
+import { blockToTask, completeInList, dayStart, deleteInList, finishSession, freeToday, healRepeats, isSkipped, occurrenceAt, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
-import { discard } from './attachments'
+import { uploadAgain } from './attachments'
 import { play, preloadSounds, setSounds, type SoundName } from '../platform/sounds'
 import { PrimaryButton, setHaptics, tapFeedback } from '../ui/kit'
-import { clock } from '../ui/format'
+import { clock, dayInText } from '../ui/format'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
 import { useAppLock } from './LockGate'
 import { useWorkspace } from './useWorkspace'
@@ -93,12 +93,19 @@ function useStoreValue() {
     if (plan && tickSleep(plan, now) !== plan) void cloud.mutate((latest) => tickSleep(latest, now)).catch(() => undefined)
   }, [plan, now, cloud.mutate])
 
+  // Repeating tasks that another app (like Muse) closed or left on a finished day go back to their next day.
+  useEffect(() => {
+    if (plan && healRepeats(plan.tasks, Date.now()) !== plan.tasks) {
+      void cloud.mutate((latest) => ({ ...latest, tasks: healRepeats(latest.tasks, Date.now()) })).catch(() => undefined)
+    }
+  }, [plan?.tasks, cloud.mutate])
+
   // Local notifications follow the plan.
   useEffect(() => { if (plan) void reconcileReminders(plan, scope).catch(() => undefined) }, [plan, scope])
 
   // Notification actions (Open Task / Mark Done / Snooze).
-  const [pendingAction, setPendingAction] = useState<{ action: string; taskId: string; scope: string } | null>(null)
-  useEffect(() => watchReminderActions((action, taskId, from) => setPendingAction({ action, taskId, scope: from })), [])
+  const [pendingAction, setPendingAction] = useState<{ action: string; taskId: string; scope: string; at: number | null } | null>(null)
+  useEffect(() => watchReminderActions((action, taskId, from, at) => setPendingAction({ action, taskId, scope: from, at })), [])
 
   const setDone = useCallback((task: Task, done: boolean) => {
     let before: Task | undefined
@@ -147,9 +154,11 @@ function useStoreValue() {
     if (pendingAction.scope !== scope) return
     const task = plan.tasks.find((item) => item.id === pendingAction.taskId && !item.doneAt)
     if (!task) return
-    if (pendingAction.action === 'done') void setDone(task, true)
+    // The alert was about one day of a repeating task, which may not be its oldest open one.
+    const at = task.repeat ? pendingAction.at ?? occurrenceAt(task, Date.now(), plan.tasks) : task.workAt
+    if (pendingAction.action === 'done') void setDone({ ...task, workAt: at }, true)
     else if (pendingAction.action === 'snooze') router.push({ pathname: '/notifications', params: { snooze: task.id } })
-    else router.push({ pathname: '/task/[id]', params: { id: task.id } })
+    else router.push({ pathname: '/task/[id]', params: { id: task.id, ...(at === null ? {} : { at: String(at) }) } })
   }, [pendingAction, plan, protectedView, scope, setDone])
 
   const startFocus = useCallback(async (task: Task) => {
@@ -207,14 +216,40 @@ function useStoreValue() {
     if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This task changed on another device. Reopen it to see the latest version.')
     const snoozes = { ...latest.snoozes }
     if (task.doneAt || saved?.workAt !== task.workAt || String(saved ? reminderOffsets(saved) : []) !== String(reminderOffsets(task))) delete snoozes[task.id]
+    // Moving a repeating task onto a day that was left out brings that day back.
+    if (task.workAt !== null && saved?.workAt !== task.workAt && isSkipped(task, task.workAt)) task = unskip(task, task.workAt)
     return { ...latest, snoozes, tasks: saved
       ? latest.tasks.map((item) => item.id === task.id ? { ...task, focusedSeconds: item.focusedSeconds } : item)
       : [...latest.tasks, task] }
   }, original ? 'saved' : 'created'), [run])
 
+  /** Brings a deleted task or note back. */
+  const restore = useCallback((id: string) => run((latest) => {
+    const item = latest.trash?.find((entry) => entry.value.id === id)
+    if (item?.kind === 'note') uploadAgain(item.value.attachments ?? [])
+    return restoreDeleted(latest, id)
+  }, 'pause').then((ok) => { if (ok) toast('Brought back'); return ok }), [run, toast])
+
   const deleteTask = useCallback((task: Task) => run((latest) => ({ ...latest,
-    tasks: latest.tasks.filter((item) => item.id !== task.id),
-    session: latest.session?.taskId === task.id ? null : latest.session }), 'deleted'), [run])
+    tasks: deleteInList(latest.tasks, task.id, Date.now()),
+    session: latest.session?.taskId === task.id ? null : latest.session }), 'deleted').then((ok) => {
+      if (ok) toast('Task deleted', () => void restore(task.id))
+      return ok
+    }), [run, toast, restore])
+
+  /** Leaves out one day of a repeating task. */
+  const skipTask = useCallback((task: Task, at: number) => {
+    let before: Task | undefined
+    return run((latest) => {
+      before = latest.tasks.find((item) => item.id === task.id)
+      const open = before?.workAt != null && dayStart(before.workAt) === dayStart(at)
+      return { ...latest, tasks: skipDay(latest.tasks, task.id, at, Date.now()), session: open && latest.session?.taskId === task.id ? null : latest.session }
+    }, 'saved').then((ok) => {
+      if (ok && before && !isSkipped(before, at)) toast('Skipped ' + dayInText(at), () => void run((latest) => ({ ...latest,
+        tasks: undoSkip(latest.tasks, before!, at) }), 'pause').then((undone) => { if (undone) toast('Skip undone') }))
+      return ok
+    })
+  }, [run, toast])
 
   const saveNote = useCallback((note: Note, original: Note | null) => {
     if (!note.title.trim() && !note.body.trim() && !note.attachments?.length) return Promise.resolve(false)
@@ -226,13 +261,10 @@ function useStoreValue() {
     }, 'note')
   }, [run])
 
-  const deleteNote = useCallback((id: string) => {
-    const files = plan?.notes.find((item) => item.id === id)?.attachments ?? []
-    return run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) }), 'deleted').then((ok) => {
-      if (ok) discard(files)
-      return ok
-    })
-  }, [run, plan])
+  const deleteNote = useCallback((id: string) => run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) }), 'deleted').then((ok) => {
+    if (ok) toast('Note deleted', () => void restore(id))
+    return ok
+  }), [run, toast, restore])
 
   // Busy blocks are now busy tasks: convert any old ones (from the account or an older app) once, quietly.
   const converting = useRef('')
@@ -251,7 +283,7 @@ function useStoreValue() {
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
-    setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask,
+    setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask, skipTask, restore,
     saveNote, deleteNote }
 }
 

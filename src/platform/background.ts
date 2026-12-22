@@ -3,6 +3,7 @@ import * as TaskManager from 'expo-task-manager'
 import Constants from 'expo-constants'
 import { CloudSession } from '../data/cloud'
 import { readWorkspace, writeWorkspace } from '../data/local'
+import { healRepeats, withTrash } from '../domain/planner'
 import { acceptChanges } from '../domain/workspace'
 import { reconcileReminders } from './reminders'
 import { syncNextUpWidget } from './widget'
@@ -22,19 +23,23 @@ if (supported) TaskManager.defineTask(refreshTask, async () => {
     if (!session) return BackgroundTask.BackgroundTaskResult.Success
     let workspace = await readWorkspace(session.scope)
     if (!workspace.sync.bootstrapped) return BackgroundTask.BackgroundTaskResult.Success
-    for (let i = 0; i < 10; i++) {
-      const page = await session.changes(workspace.sync.cursor)
-      const next = acceptChanges(workspace, page.changes)
-      workspace = { ...next, sync: { ...next.sync, cursor: page.cursor } }
-      if (!page.more) break
-    }
+    try {
+      for (let i = 0; i < 10; i++) {
+        const page = await session.changes(workspace.sync.cursor)
+        const next = acceptChanges(workspace, page.changes)
+        workspace = { ...next, plan: withTrash(workspace.plan, next.plan, Date.now()), sync: { ...next.sync, cursor: page.cursor } }
+        if (!page.more) break
+      }
+    } catch { /* offline: reminders are still topped up from what the phone knows */ }
     // The open app may have saved meanwhile; only write if the cache didn't move under us.
     const latest = await readWorkspace(session.scope)
     if (latest.sync.cursor <= workspace.sync.cursor && JSON.stringify(latest.sync.pending) === JSON.stringify(workspace.sync.pending)) {
       await writeWorkspace(session.scope, workspace)
     }
-    await reconcileReminders(workspace.plan, session.scope)
-    syncNextUpWidget(workspace.plan)
+    // The open app saves the repair; here it only keeps the alerts right.
+    const plan = { ...workspace.plan, tasks: healRepeats(workspace.plan.tasks, Date.now()) }
+    await reconcileReminders(plan, session.scope)
+    syncNextUpWidget(plan)
     session.close()
     return BackgroundTask.BackgroundTaskResult.Success
   } catch {

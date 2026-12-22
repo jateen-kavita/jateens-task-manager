@@ -65,6 +65,10 @@ export default function Settings() {
     {section('Cloud sync')}
     <Card style={{ gap: 10 }}><CloudSettings cloud={cloud} /></Card>
 
+    <Card style={{ paddingVertical: 4 }}>
+      <Row icon="restore-from-trash" label="Recently deleted" last value={plan.trash?.length ? String(plan.trash.length) : 'Empty'} onPress={() => router.push('/deleted')} />
+    </Card>
+
     {section('Export my data')}
     <Card style={{ paddingVertical: 4 }}>
       <Row icon="picture-as-pdf" label="Tasks and notes" value={exporting ? 'Preparing…' : 'PDF'} onPress={() => void save('pdf')} />

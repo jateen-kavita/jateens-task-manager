@@ -10,7 +10,8 @@ async function getDatabase() {
     opening = openDatabaseAsync(name).then(async (db) => {
       await db.execAsync(`PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS planner (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS planner_workspaces (scope TEXT PRIMARY KEY, state TEXT NOT NULL);`)
+        CREATE TABLE IF NOT EXISTS planner_workspaces (scope TEXT PRIMARY KEY, state TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS drafts (id TEXT PRIMARY KEY, state TEXT NOT NULL);`)
       return db
     }).catch((error: unknown) => {
       opening = undefined
@@ -32,8 +33,21 @@ export async function readWorkspace(scope: string): Promise<Workspace> {
   return newWorkspace(legacy ? {...emptyPlan,...JSON.parse(legacy.state) as Plan} : emptyPlan)
 }
 
+/** Text being typed, kept so nothing is lost if iOS closes the app before it is saved. */
+export async function readDraft(id: string): Promise<unknown> {
+  const db=await getDatabase()
+  const row=await db.getFirstAsync<{state:string}>('SELECT state FROM drafts WHERE id=?',id)
+  return row ? JSON.parse(row.state) : null
+}
+export async function writeDraft(id: string, value: unknown) {
+  const db=await getDatabase()
+  if (value===null) await db.runAsync('DELETE FROM drafts WHERE id=?',id)
+  else await db.runAsync('INSERT INTO drafts(id,state) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state',id,JSON.stringify(value))
+}
+
 export async function removeWorkspace(scope: string) {
   const db=await getDatabase()
+  if (scope!==localScope) await db.runAsync('DELETE FROM drafts')
   await db.runAsync('DELETE FROM planner_workspaces WHERE scope=?',scope)
 }
 

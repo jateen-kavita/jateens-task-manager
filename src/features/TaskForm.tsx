@@ -3,10 +3,10 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
+import { isSkipped, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
-import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
-import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, Segmented, SlideAction, T, Toggle } from '../ui/kit'
+import { clock, minutesLabel, progress, relativeDateTime, dayInText } from '../ui/format'
+import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T, Toggle } from '../ui/kit'
 import { neu, radius, taskTints, type } from '../ui/theme'
 import { parseSmartCapture } from './capture'
 import { useStore } from './store'
@@ -23,8 +23,8 @@ const defaultReminders = [10, 0]
 const blank = (workAt: number | null): Task => withReminders({ id: randomUUID(), title: '', area: 'Personal', minutes: 25, priority: 1,
   workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }, workAt === null ? [] : defaultReminders)
 
-export function TaskForm({ original, initialWorkAt = null }: { original: Task | null; initialWorkAt?: number | null }) {
-  const { colors, now, saveTask, deleteTask, setDone, startFocus, toggleStep, toast, plan } = useStore()
+export function TaskForm({ original, initialWorkAt = null, day = null }: { original: Task | null; initialWorkAt?: number | null; day?: number | null }) {
+  const { colors, now, saveTask, deleteTask, skipTask, setDone, startFocus, toggleStep, toast, plan } = useStore()
   const isNew = !original
   const [baseline, setBaseline] = useState<Task | null>(original)
   const [draft, setDraft] = useState<Task>(() => original ?? blank(initialWorkAt))
@@ -53,6 +53,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     const repeat: Repeat | undefined = next === 'once' ? undefined : next === 'daily' ? { every: 'day' }
       : { every: 'week', days: draft.repeat?.every === 'week' ? draft.repeat.days : [day] }
     setDraft((current) => { const { repeat: _old, ...rest } = current; return repeat ? { ...rest, repeat } : rest })
+    setTouched((current) => ({ ...current, repeat: true }))
   }
   const dirty = isNew ? Boolean(capture.trim() || draft.title.trim()) : JSON.stringify(draft) !== JSON.stringify(baseline)
 
@@ -66,7 +67,8 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
       const next = { ...current, title: parsed.title.slice(0, 160),
         minutes: !touched.minutes && parsed.minutes ? parsed.minutes : current.minutes,
         workAt: !touched.work && parsed.workAt ? parsed.workAt : current.workAt,
-        dueAt: !touched.due && parsed.dueAt ? parsed.dueAt : current.dueAt }
+        dueAt: !touched.due && parsed.dueAt ? parsed.dueAt : current.dueAt,
+        ...(!touched.repeat && parsed.repeat ? { repeat: parsed.repeat } : {}) }
       return !touched.reminder && parsed.reminder !== null ? withReminders(next, [parsed.reminder]) : next
     })
   }, [parsed, isNew, touched])
@@ -85,8 +87,11 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
     if (reminderOffsets(draft).length && draft.workAt === null) return toast('Set a work time for the reminders')
     if (draft.repeat && draft.workAt === null) return toast('Set a work time for a repeating task')
     if (draft.busy && draft.workAt === null) return toast('Pick when you\'re busy')
+    if (draft.exam && draft.workAt === null) return toast('Set the exam date')
     setSaving(true)
     const { description, ...rest } = draft
+    // Busy time and repeating tasks are not exams.
+    if (rest.exam && (rest.busy || rest.repeat)) delete rest.exam
     const task: Task = description?.trim() ? { ...rest, title, description: description.trim() } : { ...rest, title }
     const ok = await saveTask(task, baseline)
     setSaving(false)
@@ -120,18 +125,21 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
   const offsets = reminderOffsets(draft)
   const alertTimes = reminderTimes(draft)
   const blockLabel = draft.workAt === null ? 'Not scheduled'
-    : relativeDateTime(draft.workAt, now) + '–' + clock(draft.workAt + draft.minutes * 60_000)
+    : relativeDateTime(draft.workAt, now)
 
   const toggleDone = () => {
     const target = { ...draft, doneAt: draft.doneAt ? null : Date.now() }
     if (dirty) return void commit(() => { void setDone(target, !draft.doneAt); guard.leave() })
     void setDone(draft, !draft.doneAt).then((ok) => { if (ok) guard.leave() })
   }
-  const remove = () => Alert.alert('Delete this task?', draft.title, [
+  // The day of a repeating task this screen was opened for; it can be left out without touching the other days.
+  const skipAt = original?.repeat && !original.doneAt && original.workAt !== null ? day ?? original.workAt : null
+  const canSkip = skipAt !== null && !!stored && !isSkipped(stored, skipAt)
+  const skip = () => { if (skipAt !== null) void skipTask(original!, skipAt).then((ok) => { if (ok) guard.leave() }) }
+  const remove = () => Alert.alert(draft.repeat ? 'Delete this repeating task?' : 'Delete this task?', draft.title, [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: () => void deleteTask(original!).then((ok) => {
-      if (ok) { toast('Task deleted'); guard.leave() }
-    }) },
+    ...(canSkip ? [{ text: 'Skip only ' + dayInText(skipAt!, now), onPress: skip }] : []),
+    { text: draft.repeat ? 'Delete every day' : 'Delete', style: 'destructive', onPress: () => void deleteTask(original!).then((ok) => { if (ok) guard.leave() }) },
   ])
 
   return <Screen header={<NavHeader title={isNew ? 'Add Task' : 'Details'} back={isNew ? 'Cancel' : 'Back'} onBack={close}
@@ -227,6 +235,7 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
       </View>}
       {draft.repeat && <T v="bodySm" color={colors.muted}>{draft.workAt === null ? 'Pick a work time above to start the repeat.'
         : 'Marking it done moves it to the next ' + (draft.repeat.every === 'day' ? 'day' : 'selected day') + ' with a fresh checklist.'}</T>}
+      {canSkip && <SecondaryButton icon="event-busy" label={'Skip ' + dayInText(skipAt!, now)} onPress={skip} />}
     </Card>
 
     <Card style={{ gap: 10 }}>
@@ -283,6 +292,18 @@ export function TaskForm({ original, initialWorkAt = null }: { original: Task | 
         ? 'Holds this time on your calendar (a meeting, class, socialising). Now won\'t suggest tasks during it.'
         : 'Turn on for a meeting, class or anything that holds a slot instead of being work to do.'}</T>
     </Card>
+
+    {!draft.busy && !draft.repeat && <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <MaterialIcons name="school" size={18} color={draft.exam ? colors.primary : colors.muted} />
+        <T v="titleSm" style={{ flex: 1 }}>Exam countdown</T>
+        <Toggle label="Exam countdown" value={!!draft.exam} onChange={(on) => setDraft((current) => {
+          const { exam: _old, ...rest } = current
+          return on ? { ...rest, exam: true } : rest
+        })} />
+      </View>
+      <T v="bodySm" color={colors.muted} style={{ marginTop: -2 }}>{draft.exam ? 'Now shows the days left and your study hours this week.' : 'Turn on for an exam to count down the days on Now.'}</T>
+    </Card>}
 
     <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
