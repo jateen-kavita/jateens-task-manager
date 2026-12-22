@@ -26,8 +26,6 @@ export type Task = {
   color?: TaskColor
   /** Days of a repeating task that were left out on purpose (any time on that day): never shown, never missed. */
   skips?: number[]
-  /** An exam date: Now counts down to it. Omitted when false. */
-  exam?: true
 }
 /** `days` are weekdays (0 = Sunday … 6 = Saturday). */
 export type Repeat = { every: 'day' } | { every: 'week'; days: number[] }
@@ -452,21 +450,4 @@ export function tasksOn(plan: Plan, day: number): { task: Task; at: number }[] {
   return plan.tasks.filter((task) => !task.busy && !isSleep(task) && task.workAt !== null)
     .flatMap((task) => [...(task.workAt! >= from && task.workAt! < to ? [task.workAt!] : []), ...repeatsBetween(task, from, to, plan.tasks)].map((at) => ({ task, at })))
     .sort((a, b) => a.at - b.at)
-}
-/** Exams still ahead, nearest first, with the number of days left (0 = today). */
-export function examsAhead(tasks: Task[], now: number): { task: Task; days: number }[] {
-  const today = dayStart(now)
-  return tasks.filter((task) => task.exam && !task.doneAt && task.workAt !== null && task.workAt >= today)
-    .map((task) => ({ task, days: Math.round((dayStart(task.workAt!) - today) / 86_400_000) })).sort((a, b) => a.task.workAt! - b.task.workAt!)
-}
-const studyWords = /\b(stud(y|ies|ying)|class|lecture|tuition|coaching|revis(e|ion)|practi[cs]e|mock|syllabus|csat|mpsc|upsc|ssc|cgl|ibps|sbi|rrb|exam|test series|pyqs?|quant|aptitude|reasoning|polity|history|geography|economy|economics|current affairs|english|maths?)\b/i
-/** Study by its name (or an older Study area), not the travel around it. */
-export const isStudy = (task: Task) => !task.busy && !task.exam && (task.area === 'Study' || studyWords.test(task.title)) && !/\b(commute|travel|walk|break|fees?|form)\b/i.test(task.title)
-/** Seconds studied from `from` to `to`: the focus time recorded, or the planned length of a study task ticked without the timer. */
-export function studySeconds(tasks: Task[], from: number, to: number): number {
-  return tasks.reduce((sum, task) => {
-    const at = task.workAt ?? task.doneAt
-    if (!isStudy(task) || at === null || at < from || at >= to) return sum
-    return sum + (task.focusedSeconds || (task.doneAt === null ? 0 : task.minutes * 60))
-  }, 0)
 }

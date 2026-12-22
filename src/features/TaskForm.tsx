@@ -87,11 +87,8 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
     if (reminderOffsets(draft).length && draft.workAt === null) return toast('Set a work time for the reminders')
     if (draft.repeat && draft.workAt === null) return toast('Set a work time for a repeating task')
     if (draft.busy && draft.workAt === null) return toast('Pick when you\'re busy')
-    if (draft.exam && draft.workAt === null) return toast('Set the exam date')
     setSaving(true)
     const { description, ...rest } = draft
-    // Busy time and repeating tasks are not exams.
-    if (rest.exam && (rest.busy || rest.repeat)) delete rest.exam
     const task: Task = description?.trim() ? { ...rest, title, description: description.trim() } : { ...rest, title }
     const ok = await saveTask(task, baseline)
     setSaving(false)
@@ -292,18 +289,6 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
         ? 'Holds this time on your calendar (a meeting, class, socialising). Now won\'t suggest tasks during it.'
         : 'Turn on for a meeting, class or anything that holds a slot instead of being work to do.'}</T>
     </Card>
-
-    {!draft.busy && !draft.repeat && <Card style={{ gap: 10 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <MaterialIcons name="school" size={18} color={draft.exam ? colors.primary : colors.muted} />
-        <T v="titleSm" style={{ flex: 1 }}>Exam countdown</T>
-        <Toggle label="Exam countdown" value={!!draft.exam} onChange={(on) => setDraft((current) => {
-          const { exam: _old, ...rest } = current
-          return on ? { ...rest, exam: true } : rest
-        })} />
-      </View>
-      <T v="bodySm" color={colors.muted} style={{ marginTop: -2 }}>{draft.exam ? 'Now shows the days left and your study hours this week.' : 'Turn on for an exam to count down the days on Now.'}</T>
-    </Card>}
 
     <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

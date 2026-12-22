@@ -48,8 +48,7 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   const busy = input.busy ?? false
   const color = input.color ?? null
   const skips = input.skips ?? []
-  const exam = input.exam ?? false
-  if (typeof busy !== 'boolean' || typeof exam !== 'boolean') return
+  if (typeof busy !== 'boolean') return
   if (!Array.isArray(skips) || skips.length > skipLimit || !skips.every(time)) return
   if (color !== null && !taskColors.includes(color as (typeof taskColors)[number])) return
   if (!short(description,2000) || (repeat !== null && (!readRepeat(repeat) || workAt === null))) return
@@ -76,7 +75,6 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (busy) task.busy = true
   if (color !== null) task.color = color as Task['color']
   if (repeat !== null && skips.length) task.skips = [...new Set(skips as number[])].sort((a, b) => a - b)
-  if (exam) task.exam = true
   return task
 }
 

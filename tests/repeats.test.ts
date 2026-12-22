@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addDays, completeInList, dayStart, deleteInList, emptyPlan, examsAhead, healRepeats, isStudy, missedRepeats, occurrenceAt, repeatsBetween, restoreDeleted,
-  skipDay, studySeconds, undoSkip, undoTick, weekProgress, withTrash, type Task } from '../src/domain/planner.ts'
+import { addDays, completeInList, dayStart, deleteInList, emptyPlan, healRepeats, missedRepeats, occurrenceAt, repeatsBetween, restoreDeleted,
+  skipDay, undoSkip, undoTick, weekProgress, withTrash, type Task } from '../src/domain/planner.ts'
 import { alertDay, alertLimit, fitAlerts, wantedAlerts } from '../src/domain/alerts.ts'
 
 const now = new Date(2026, 11, 22, 12).getTime() // Tuesday noon
@@ -104,13 +104,4 @@ test('unticking is not a deletion, and the trash forgets after 30 days', () => {
   const note = { id: gym.id, title: 'Shopping', body: '', updatedAt: 1 }
   const plan = withTrash({ ...emptyPlan, notes: [note] }, emptyPlan, now)
   assert.deepEqual(restoreDeleted(plan, note.id).notes, [note])
-})
-
-test('counts down to exams and adds up study time', () => {
-  const exam = task('MPSC Prelims', at(33, 10), { exam: true })
-  assert.deepEqual(examsAhead([task('SSC CGL', at(-1, 10), { exam: true }), exam, task('Gym', at(1, 7))], now).map((item) => item.days), [33])
-  const tasks = [exam, task('MPSC class', at(0, 9), { doneAt: now, minutes: 90 }), task('CSAT practice', at(0, 7), { doneAt: now, focusedSeconds: 1500 }),
-    task('Commute to class', at(0, 8), { doneAt: now }), task('Revision', at(0, 20)), task('CSAT practice', at(-7, 7), { doneAt: at(-7, 8), focusedSeconds: 600 })]
-  assert.equal(studySeconds(tasks, at(-1, 0), at(6, 0)), 5400 + 1500)
-  assert.equal(isStudy(tasks[3]), false)
 })

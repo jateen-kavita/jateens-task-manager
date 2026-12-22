@@ -145,13 +145,11 @@ test('edits to different things of one task are joined; the same thing still ask
   assert.equal(removed.sync.pending[key].conflict, true)
 })
 
-test('skipped days and exams sync, and bad ones are refused', async () => {
+test('skipped days sync, and bad ones are refused', async () => {
   const { readValue } = await import('../src/domain/sync.ts')
   const task = { id, title: 'Gym', area: 'Personal', minutes: 30, priority: 1, workAt: 1_700_000_000_000, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }
   const repeat = { every: 'day' }
   assert.deepEqual((readValue('task', id, { ...task, repeat, skips: [5, 3, 5] }) as { skips?: number[] }).skips, [3, 5])
   assert.equal('skips' in (readValue('task', id, { ...task, skips: [5] }) as object), false)
-  assert.equal((readValue('task', id, { ...task, exam: true }) as { exam?: true }).exam, true)
   assert.equal(readValue('task', id, { ...task, repeat, skips: ['x'] }), undefined)
-  assert.equal(readValue('task', id, { ...task, exam: 'yes' }), undefined)
 })
