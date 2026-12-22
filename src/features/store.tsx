@@ -3,7 +3,7 @@ import { ActivityIndicator, Appearance, AppState, StyleSheet, useColorScheme, Vi
 import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
-import { blockToTask, completeInList, dayStart, deleteInList, finishSession, freeToday, healRepeats, isSkipped, occurrenceAt, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { blockToTask, completeInList, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isSkipped, occurrenceAt, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
@@ -163,19 +163,27 @@ function useStoreValue() {
     else router.push({ pathname: '/task/[id]', params: { id: task.id, ...(at === null ? {} : { at: String(at) }) } })
   }, [pendingAction, plan, protectedView, scope, setDone])
 
-  const startFocus = useCallback(async (task: Task) => {
-    const startedAt = Date.now()
-    const plannedSeconds = remainingMinutes(task) * 60
+  // A task whose planned time is already under way: ask whether the timer counts from its start or from now (see FocusStart).
+  const [lateTask, setLateTask] = useState<Task | null>(null)
+  const beginFocus = useCallback(async (task: Task, fromStart: boolean) => {
+    setLateTask(null)
+    const stamp = Date.now()
+    const timer = (fromStart && focusFromStart(task, stamp)) || focusFromNow(task, stamp)
     const ok = await run((latest) => {
       if (latest.session?.taskId === task.id) return latest
       if (latest.session) throw new Error('This would replace the running focus session. End it first.')
       if (!latest.tasks.some((item) => item.id === task.id && !item.doneAt)) throw new Error('This task is already done.')
       const saved = latest.tasks.find((item) => item.id === task.id)
       const at = task.repeat && task.workAt !== null && task.workAt !== saved?.workAt ? { at: task.workAt } : {}
-      return { ...latest, session: { taskId: task.id, plannedSeconds, startedAt, deadline: startedAt + plannedSeconds * 1000, pausedSeconds: plannedSeconds, ...at } }
+      return { ...latest, session: { taskId: task.id, ...timer, ...at } }
     }, 'start')
     if (ok) router.push('/focus')
   }, [run])
+  const busyFocusing = !!plan?.session
+  const startFocus = useCallback(async (task: Task) => {
+    if (!busyFocusing && focusFromStart(task, Date.now())) setLateTask(task)
+    else await beginFocus(task, false)
+  }, [beginFocus, busyFocusing])
 
   const togglePause = useCallback(() => {
     const stamp = Date.now()
@@ -310,7 +318,7 @@ function useStoreValue() {
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
-    setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, deleteTask, skipTask, restore,
+    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, deleteTask, skipTask, restore,
     saveNote, deleteNote }
 }
 

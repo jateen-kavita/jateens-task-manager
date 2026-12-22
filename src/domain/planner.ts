@@ -142,6 +142,23 @@ export function blockToTask(block: Block): Task {
     minutes: Math.min(1440, Math.max(1, Math.round((block.end - block.start) / 60_000))), focusedSeconds: 0, steps: [], busy: true }
 }
 export const remainingMinutes = (task: Task) => Math.max(1, task.minutes - Math.floor(task.focusedSeconds / 60))
+/** A focus timer that starts now with the whole (remaining) length. */
+export function focusFromNow(task: Task, now: number) {
+  const plannedSeconds = remainingMinutes(task) * 60
+  return { plannedSeconds, startedAt: now, deadline: now + plannedSeconds * 1000, pausedSeconds: plannedSeconds }
+}
+/**
+ * The same timer as if it had been started at the task's planned time, so it ends when the task does. Only while the task is
+ * under way and at least a minute late; null otherwise, when there is nothing to choose.
+ */
+export function focusFromStart(task: Task, now: number) {
+  if (task.workAt === null || now - task.workAt < 60_000) return null
+  const end = task.workAt + task.minutes * 60_000
+  if (end - now < 1000) return null
+  // Time already focused on the task is not counted again.
+  const full = focusFromNow(task, now)
+  return { ...full, startedAt: task.workAt, deadline: Math.min(end, full.deadline) }
+}
 export function recommendations(plan: Plan, now: number) {
   const busy = busyTimes(plan)
   const activeBlock = busy.filter((block) => block.start <= now && block.end > now).sort((a,b) => b.end-a.end)[0]
