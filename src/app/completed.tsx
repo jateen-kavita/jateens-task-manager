@@ -54,13 +54,18 @@ export default function Completed() {
               : `${Math.max(1, Math.round((result?.seconds ?? 60) / 60))} min focused`}
           </T>
         </View>
+        {next && <View style={[styles.next, white]} accessible accessibilityLabel={'Up next: ' + next.title + (next.workAt === null ? '' : ', ' + clock(next.workAt))}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T v="labelSm" color={purple} style={{ letterSpacing: 0.6 }}>UP NEXT</T>
+            <T v="title" color="#241E78" numberOfLines={2}>{next.title}</T>
+          </View>
+          <T v="label" color={purple}>{next.workAt === null ? minutesLabel(next.minutes) : clock(next.workAt)}</T>
+        </View>}
         <View style={styles.row}>
           <Button label="View Plan" style={{ ...glassInset, flex: 1 }} onPress={() => { leave(); router.replace('/(tabs)/plan') }} />
           {next ? <Button label="Next Task →" style={{ ...raised, flex: 1 }} onPress={() => { leave(); void startFocus(next) }} />
             : <Button label="All done ✓" style={{ ...raised, flex: 1 }} onPress={() => { leave(); router.replace('/(tabs)/now') }} />}
         </View>
-        {next && <T v="bodySm" color={soft} numberOfLines={2} style={{ textAlign: 'center' }}>
-          Next: {next.title}{next.workAt === null ? '' : ' · ' + clock(next.workAt)}</T>}
       </View>
     </View>
     <Button label="Back to Home" tall color={purple} style={white} onPress={() => { leave(); router.replace('/') }} />
@@ -70,10 +75,11 @@ export default function Completed() {
 const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: 24, paddingBottom: 16 },
   middle: { flex: 1, justifyContent: 'center' },
-  card: { borderRadius: 32, paddingHorizontal: 24, paddingVertical: 48, minHeight: 520, alignItems: 'center', justifyContent: 'center', gap: 24 },
+  card: { borderRadius: 32, paddingHorizontal: 24, paddingVertical: 40, minHeight: 520, alignItems: 'center', justifyContent: 'center', gap: 24 },
   badge: { width: 128, height: 128, borderRadius: 64, padding: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   trophy: { width: '100%', height: '100%', borderRadius: 999 },
   pill: { borderRadius: 999, paddingHorizontal: 22, paddingVertical: 10 },
+  next: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 14 },
   row: { flexDirection: 'row', gap: 10, alignSelf: 'stretch', paddingTop: 4 },
   button: { minHeight: 46, borderRadius: 999, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
 })
