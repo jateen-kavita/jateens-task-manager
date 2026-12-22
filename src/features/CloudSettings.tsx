@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, StyleSheet, View } from 'react-native'
-import { CloudError } from '../data/cloud'
+import { CloudError, passwordLimit } from '../data/cloud'
 import { Field, PrimaryButton, SecondaryButton, T } from '../ui/kit'
 import { useColors } from '../ui/theme'
 import type { useWorkspace } from './useWorkspace'
@@ -19,7 +19,7 @@ const labels: Record<WorkspaceControls['status'], string> = {
 
 const messageFor=(error:unknown) => {
   if (error instanceof CloudError) {
-    if (error.code==='sign-in' || error.code==='invalid') return 'Check your username and password (6 characters each).'
+    if (error.code==='sign-in' || error.code==='invalid') return 'Check your username and password.'
     if (error.code==='throttled') return 'Too many attempts. Try again later.'
     if (error.code==='offline') return 'Could not connect. Check your connection and try again.'
     return 'Cloud sync is unavailable. Try again later.'
@@ -35,6 +35,9 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
   const [working,setWorking]=useState(false)
   const [message,setMessage]=useState('')
   const busy=useRef(false)
+  const [backup,setBackup]=useState<string|null>(null)
+  const {lastBackup}=cloud
+  useEffect(()=>{ if (session) void lastBackup().then(setBackup) },[session,lastBackup])
   const sync=cloud.view?.workspace.sync
   const entries=Object.entries(sync?.pending ?? {})
   const conflicts=entries.filter(([,entry])=>entry.conflict)
@@ -59,7 +62,7 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
       {!session && <Field accessibilityLabel="Username" autoCapitalize="none" autoCorrect={false}
         textContentType="username" maxLength={6} value={username} onChangeText={setUsername}
         editable={!working} placeholder="Username"/>}
-      <Field accessibilityLabel="Password" secureTextEntry maxLength={6} value={password}
+      <Field accessibilityLabel="Password" secureTextEntry maxLength={passwordLimit} value={password}
         onChangeText={setPassword} editable={!working} textContentType="password" placeholder="Password"/>
       <PrimaryButton label={working ? 'Connecting…' : 'Sign in to Daymark'} onPress={()=>{
         const secret=password
@@ -69,6 +72,7 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
       }}/>
     </>}
     {!!session && cloud.status!=='sign-in' && <SecondaryButton icon="sync" tone="primary" label={cloud.status==='syncing' ? 'Syncing…' : 'Sync now'} onPress={cloud.syncNow}/>}
+    {!!backup && <T v="bodySm" color={colors.muted}>Last nightly backup: {new Date(backup+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'})}. Kept for 30 days.</T>}
     {!!session && pending>0 && <T v="bodySm" color={colors.muted}>{pending} {pending===1 ? 'change' : 'changes'} waiting to sync</T>}
     {!!conflicts.length && <T v="titleSm" accessibilityRole="header">Changes to review</T>}
     {conflicts.map(([key,entry])=>{

@@ -6,7 +6,7 @@ import { dueLabel, minutesLabel, progress } from '../ui/format'
 import { Chip, IconTile, Press, PrimaryButton, T } from '../ui/kit'
 import { sleepTint, taskTints, useColors } from '../ui/theme'
 
-export const openTask = (task: Task) => router.push({ pathname: '/task/[id]', params: { id: task.id } })
+export const openTask = (task: Task) => router.push({ pathname: '/task/[id]', params: { id: task.id, ...(task.workAt === null ? {} : { at: String(task.workAt) }) } })
 
 /** The colours a task is drawn in, for the current theme. Sleep is always beige. */
 export function useTint(task: Pick<Task, 'title' | 'color'>) {

@@ -9,6 +9,7 @@ import { Card, Empty, IconTile, Inset, Press, Screen, T, type IconName } from '.
 import { neu, radius, type } from '../../ui/theme'
 import { attachmentLimit, type Attachment } from '../../domain/planner'
 import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { useNoteDraft } from '../../features/useNoteDraft'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
 import { mmss } from '../../ui/format'
 import { searchNotes } from '../../domain/search'
@@ -24,6 +25,12 @@ export default function Notes() {
   const [query, setQuery] = useState('')
   const searching = !!query.trim()
   const shown = searching ? searchNotes(plan, query) : plan.notes
+  useNoteDraft('instant', { title, body, attachments: attached }, !!(title.trim() || body.trim() || attached.length), (saved) => {
+    setTitle(saved.title)
+    setBody(saved.body)
+    setAttached(saved.attachments ?? [])
+    toast('Your unsaved note is back')
+  })
   const add = (items: Attachment[]) => setAttached((list) => [...list, ...items])
   const fail = (error: unknown) => toast(error instanceof Error ? error.message : 'Could not attach that.')
   const voice = useVoiceRecorder((item) => add([item]), toast)

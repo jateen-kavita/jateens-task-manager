@@ -6,6 +6,7 @@ import DateTimePicker from '@react-native-community/datetimepicker'
 import { readPermission, requestPermission } from '../platform/reminders'
 import { useStore } from '../features/store'
 import { CloudSettings } from '../features/CloudSettings'
+import { exportData } from '../features/exportData'
 import { LockSettings } from '../features/LockGate'
 import type { ThemeMode } from '../domain/planner'
 import { Card, Field, NavHeader, PrimaryButton, Row, Screen, SecondaryButton, Segmented, Sheet, T, Toggle } from '../ui/kit'
@@ -26,6 +27,16 @@ export default function Settings() {
     return <Row icon={icon} label={label} last={last} value={value != null ? timeOf(value) : undefined}
       onPress={value != null ? () => { setDraftTime(value); setEditing(key) } : undefined}
       right={<Toggle label={label} value={value != null} onChange={(on) => void setAgenda(key, on ? fallback : null)} />} />
+  }
+  const [exporting, setExporting] = useState(false)
+  const save = async (kind: 'pdf' | 'csv') => {
+    if (exporting) return
+    setExporting(true)
+    try {
+      const { shared, left } = await exportData(plan, kind)
+      if (shared) toast(left ? 'Exported, without ' + left + (left === 1 ? ' photo' : ' photos') : 'Exported')
+    } catch { toast('Could not make the file. Please try again.') }
+    finally { setExporting(false) }
   }
   const section = (title: string) => <T v="label" color={colors.muted} style={{ marginTop: 6 }}>{title}</T>
 
@@ -53,6 +64,17 @@ export default function Settings() {
 
     {section('Cloud sync')}
     <Card style={{ gap: 10 }}><CloudSettings cloud={cloud} /></Card>
+
+    <Card style={{ paddingVertical: 4 }}>
+      <Row icon="restore-from-trash" label="Recently deleted" last value={plan.trash?.length ? String(plan.trash.length) : 'Empty'} onPress={() => router.push('/deleted')} />
+    </Card>
+
+    {section('Export my data')}
+    <Card style={{ paddingVertical: 4 }}>
+      <Row icon="picture-as-pdf" label="Tasks and notes" value={exporting ? 'Preparing…' : 'PDF'} onPress={() => void save('pdf')} />
+      <Row icon="table-chart" label="Tasks for Excel" value={exporting ? 'Preparing…' : 'CSV'} onPress={() => void save('csv')} />
+      <T v="bodySm" color={colors.muted} style={{ paddingVertical: 12 }}>The file isn't locked, so keep it somewhere safe.</T>
+    </Card>
 
     {section('Privacy & Security')}
     <Card style={{ gap: 10 }}><LockSettings close={() => router.back()} /></Card>

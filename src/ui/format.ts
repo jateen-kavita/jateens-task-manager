@@ -17,6 +17,8 @@ export const monthLabel = (value: number) => monthYear.format(value).toUpperCase
 export const dayName = (value: number) => weekdayShort.format(value)
 
 /** Today / Tomorrow / Friday / Wed, Dec 23 */
+/** relativeDay for the middle of a sentence: "today", but still "Friday". */
+export const dayInText = (value: number, now = Date.now()) => relativeDay(value, now).replace(/^(Today|Tomorrow|Yesterday)$/, (day) => day.toLowerCase())
 export function relativeDay(value: number, now = Date.now()) {
   const diff = Math.round((dayStart(value) - dayStart(now)) / 86_400_000)
   if (diff === 0) return 'Today'

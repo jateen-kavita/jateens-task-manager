@@ -8,6 +8,7 @@ import { Card, Inset, NavHeader, Press, Screen, SecondaryButton, T, useDiscardGu
 import { neu, radius, type } from '../../ui/theme'
 import { attachmentLimit, type Attachment, type Note } from '../../domain/planner'
 import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { useNoteDraft } from '../../features/useNoteDraft'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
 import { mmss } from '../../ui/format'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -22,6 +23,10 @@ export default function NoteEditor() {
   const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '')
     || files.map((item) => item.id).join() !== (original?.attachments ?? []).map((item) => item.id).join()
   const guard = useDiscardGuard(dirty, 'Your saved note stays as it was.')
+  useNoteDraft(original?.id ?? 'new', draft, dirty, (saved) => {
+    setDraft((note) => ({ ...note, ...saved }))
+    toast('Your unsaved changes are back')
+  })
   const add = (items: Attachment[]) => setDraft((note) => ({ ...note, attachments: [...(note.attachments ?? []), ...items] }))
   const fail = (error: unknown) => toast(error instanceof Error ? error.message : 'Could not attach that.')
   const voice = useVoiceRecorder((item) => add([item]), toast)
@@ -76,7 +81,7 @@ export default function NoteEditor() {
       <SecondaryButton label="Delete note" icon="delete-outline" tone="danger" onPress={() => Alert.alert('Delete this note?', original.title, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => void deleteNote(original.id).then((ok) => {
-          if (ok) { toast('Note deleted'); guard.leave() } }) }])} />
+          if (ok) guard.leave() }) }])} />
     </View>}
   </Screen>
 }

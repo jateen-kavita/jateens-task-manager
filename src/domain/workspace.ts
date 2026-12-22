@@ -1,7 +1,8 @@
 import { emptyPlan, type Block, type Note, type Plan, type Task } from './planner.ts'
-import { entityKey, readValue, sameValue, type Change, type Entity, type Mutation } from './sync.ts'
+import { entityKey, mergeValues, readValue, sameValue, type Change, type Entity, type Mutation } from './sync.ts'
 
-type Pending = Entity & { flight?: Mutation; conflict?: true }
+/** `base` is the account's version that this edit started from. */
+type Pending = Entity & { flight?: Mutation; conflict?: true; base?: Entity['value'] }
 export type Workspace = {
   plan: Plan
   sync: {
@@ -72,7 +73,7 @@ export function queuePlan(workspace: Workspace, plan: Plan, cloud: boolean): Wor
     if (value===undefined) throw new Error('A task, note or block contains fields that cannot sync.')
     const current=pending[key]
     if (!current?.flight && !current?.conflict && sameValue(workspace.sync.known[key]?.value ?? null,value)) delete pending[key]
-    else pending[key]={ ...current, ...entity, value }
+    else pending[key]={ base:workspace.sync.known[key]?.value, ...current, ...entity, value }
   }
   return {...workspace,plan,sync:{...workspace.sync,pending}}
 }
@@ -99,10 +100,12 @@ export function acceptMutation(workspace: Workspace, sent: Mutation, change: Cha
   const settled=!conflict && !newer && sameValue(entry.value,sent.value)
   const latest=newer ? current : settled ? {...change,value:sent.value} : change
   const known={...workspace.sync.known,[key]:latest}
-  const same=sameValue(entry.value,latest.value)
+  const merged=conflict ? mergeValues(entry.kind,entry.id,entry.base ?? current?.value,entry.value,latest.value) : undefined
+  const value=merged ?? entry.value
+  const same=sameValue(value,latest.value)
   const pending=same ? remove(workspace.sync.pending,key)
-    : {...workspace.sync.pending,[key]:{kind:entry.kind,id:entry.id,value:entry.value,conflict:conflict ? true as const : undefined}}
-  return {...workspace,plan:same ? replaceEntity(workspace.plan,latest) : workspace.plan,
+    : {...workspace.sync.pending,[key]:{kind:entry.kind,id:entry.id,value,base:latest.value,conflict:conflict && !merged ? true as const : undefined}}
+  return {...workspace,plan:same ? replaceEntity(workspace.plan,latest) : merged ? replaceEntity(workspace.plan,{...entry,value:merged}) : workspace.plan,
     sync:{...workspace.sync,known,pending}}
 }
 
@@ -113,6 +116,7 @@ export function acceptChanges(workspace: Workspace, incoming: Change[]): Workspa
   for (const change of incoming) {
     const key=entityKey(change.kind,change.id)
     if (known[key] && known[key].revision>=change.revision) continue
+    const before=known[key]?.value
     known[key]=change
     const entry=pending[key]
     if (entry) {
@@ -120,7 +124,13 @@ export function acceptChanges(workspace: Workspace, incoming: Change[]): Workspa
         delete pending[key]
         plan=replaceEntity(plan,change)
       } else if (!entry.flight) {
-        pending[key]={...entry,conflict:true}
+        const merged=entry.conflict ? undefined : mergeValues(entry.kind,entry.id,entry.base ?? before,entry.value,change.value)
+        if (!merged) pending[key]={...entry,conflict:true}
+        else {
+          plan=replaceEntity(plan,{...entry,value:merged})
+          if (sameValue(merged,change.value)) delete pending[key]
+          else pending[key]={kind:entry.kind,id:entry.id,value:merged,base:change.value}
+        }
       }
     } else plan=replaceEntity(plan,change)
   }
@@ -131,7 +141,7 @@ export function resolveConflict(workspace: Workspace, key: string, choice: 'loca
   const entry=workspace.sync.pending[key]
   if (!entry?.conflict) return workspace
   if (choice==='local') {
-    const pending={...workspace.sync.pending,[key]:{kind:entry.kind,id:entry.id,value:entry.value}}
+    const pending={...workspace.sync.pending,[key]:{kind:entry.kind,id:entry.id,value:entry.value,base:workspace.sync.known[key]?.value}}
     return {...workspace,sync:{...workspace.sync,pending}}
   }
   const cloud=workspace.sync.known[key] ?? {...entry,value:null}

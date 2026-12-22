@@ -31,6 +31,7 @@ function Navigator() {
       <Stack.Screen name="note/[id]" />
       <Stack.Screen name="settings" />
       <Stack.Screen name="notifications" />
+      <Stack.Screen name="deleted" />
     </Stack>
   </>
 }

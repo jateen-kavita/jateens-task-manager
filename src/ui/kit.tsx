@@ -193,9 +193,9 @@ export function Row({ icon, iconColor, label, value, onPress, right, mono = true
   const colors = useColors()
   const body = <View style={[styles.row, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line }]}>
     {icon && <View style={[neu(colors).raised, styles.rowIcon]}><MaterialIcons name={icon} size={18} color={iconColor ?? colors.primary} /></View>}
-    <T v="titleSm" style={{ flex: 1 }}>{label}</T>
+    <T v="titleSm" style={{ flexGrow: 1 }}>{label}</T>
     {value !== undefined && <T v={mono ? 'mono' : 'bodySm'} color={onPress ? colors.primary : colors.muted}
-      style={mono ? { fontSize: 13 } : undefined} numberOfLines={1}>{value}</T>}
+      style={[{ flexShrink: 1, textAlign: 'right' }, mono && { fontSize: 13 }]} numberOfLines={2}>{value}</T>}
     {right}
     {onPress && !right && <MaterialIcons name="chevron-right" size={20} color={colors.faint} />}
   </View>

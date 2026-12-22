@@ -4,6 +4,7 @@ import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { addDays, dayStart, isSleep, missedRepeats, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, weekProgress, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
+import { QuickAdd } from '../../features/QuickAdd'
 import { TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, dayName, minutesLabel, monthLabel, progress, relativeDay, weekStrip } from '../../ui/format'
 import { Card, Chip, DayStrip, Press, PrimaryButton, Screen, T } from '../../ui/kit'
@@ -132,6 +133,7 @@ export default function PlanScreen() {
       </Card> : <T v="bodySm" color={colors.muted}>Try another word. Titles, descriptions and checklist steps are searched.</T>}
     </> : <>
     <DayStrip days={weekStrip(today, 3, 20)} selected={date} today={now} onSelect={setDate} />
+    <QuickAdd day={date} />
 
     {overdue.length > 0 && <Card style={{ gap: 4, paddingVertical: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 6 }}>

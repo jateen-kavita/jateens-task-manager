@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Modal, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { CloudError, credentialLength, validPassword } from '../data/cloud'
+import { CloudError, newPasswordLength, passwordLimit, validNewPassword, validPassword } from '../data/cloud'
 import { play } from '../platform/sounds'
 import { Field, PrimaryButton, SecondaryButton, T } from '../ui/kit'
 import { ThemeContext, useColors } from '../ui/theme'
@@ -16,7 +16,7 @@ const failure = (error: unknown, deleting: boolean) => {
     if (error.code === 'throttled') return 'Too many attempts. Try again later.'
     if (error.code === 'offline') return 'Could not connect. Check your connection and try again.'
     if (error.code === 'sign-in') return 'Sign in again, then try once more.'
-    if (error.code === 'invalid') return `Passwords are exactly ${credentialLength} characters.`
+    if (error.code === 'invalid') return `A new password needs at least ${newPasswordLength} characters.`
   }
   return 'Something went wrong. Try again later.'
 }
@@ -41,13 +41,13 @@ export function AccountActions({ cloud }: { cloud: WorkspaceControls }) {
   async function submit() {
     if (working) return
     if (step === 'password') {
-      if (!validPassword(current)) return setMessage(`Enter your current ${credentialLength}-character password.`)
-      if (!validPassword(next)) return setMessage(`The new password must be exactly ${credentialLength} characters.`)
+      if (!validPassword(current)) return setMessage('Enter your current password.')
+      if (!validNewPassword(next)) return setMessage(`The new password needs at least ${newPasswordLength} characters.`)
       if (next !== confirm) return setMessage('The new passwords don\'t match.')
       if (next === current) return setMessage('Choose a password different from the current one.')
     } else {
       if (!sure) return setMessage('Tick the box to confirm you understand.')
-      if (!validPassword(current)) return setMessage(`Enter your ${credentialLength}-character password.`)
+      if (!validPassword(current)) return setMessage('Enter your password.')
     }
     setWorking(true)
     setMessage('')
@@ -85,13 +85,13 @@ export function AccountActions({ cloud }: { cloud: WorkspaceControls }) {
           </View>
           {deleting
             ? <T v="body" color={colors.muted}>This permanently deletes your account, every task, note, busy block, photo and voice clip on the server, and the copy on this phone. It can't be undone.</T>
-            : <T v="body" color={colors.muted}>Passwords are exactly {credentialLength} characters. Other devices will need the new one.</T>}
-          <Field label={deleting ? 'Password' : 'Current password'} secureTextEntry maxLength={credentialLength} value={current}
+            : <T v="body" color={colors.muted}>Use at least {newPasswordLength} characters. A few words you'll remember work well. Other devices will need the new one.</T>}
+          <Field label={deleting ? 'Password' : 'Current password'} secureTextEntry maxLength={passwordLimit} value={current}
             onChangeText={setCurrent} editable={!working} textContentType="password" autoCapitalize="none" autoCorrect={false} />
           {!deleting && <>
-            <Field label={`New password · ${[...next].length}/${credentialLength}`} secureTextEntry maxLength={credentialLength} value={next}
+            <Field label={`New password · ${[...next].length} of ${newPasswordLength}+`} secureTextEntry maxLength={passwordLimit} value={next}
               onChangeText={setNext} editable={!working} textContentType="newPassword" autoCapitalize="none" autoCorrect={false} />
-            <Field label="Confirm new password" secureTextEntry maxLength={credentialLength} value={confirm}
+            <Field label="Confirm new password" secureTextEntry maxLength={passwordLimit} value={confirm}
               onChangeText={setConfirm} editable={!working} textContentType="newPassword" autoCapitalize="none" autoCorrect={false} />
           </>}
           {deleting && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: sure }} onPress={() => setSure(!sure)} style={styles.check}>
