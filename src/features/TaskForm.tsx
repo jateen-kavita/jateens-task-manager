@@ -11,6 +11,7 @@ import { neu, radius, taskTints, type } from '../ui/theme'
 import { parseSmartCapture } from './capture'
 import { useStore } from './store'
 import { TaskTile } from './TaskBits'
+import { TaskNotes } from './TaskNotes'
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const durations = [5, 10, 15, 25, 30, 45, 60, 90, 120, 180, 240]
@@ -277,6 +278,8 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
         </Press>
       </View>
     </Card>}
+
+    {original && <TaskNotes task={original} />}
 
     <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

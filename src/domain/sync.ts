@@ -34,9 +34,10 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
     const { title, body, updatedAt } = input
     const attachments = readAttachments(input.attachments ?? [])
     if (!attachments || !short(title,160) || !short(body,12_000) || !(title.trim() || body.trim() || attachments.length)
-      || !time(updatedAt)) return
+      || !time(updatedAt) || (input.taskId !== undefined && !isId(input.taskId))) return
     const note: Note = { id, title:title.trim(), body, updatedAt }
     if (attachments.length) note.attachments = attachments
+    if (input.taskId !== undefined) note.taskId = input.taskId as string
     return note
   }
   const { title, area, minutes, priority, workAt, dueAt, doneAt, focusedSeconds, steps } = input

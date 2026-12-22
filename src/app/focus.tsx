@@ -6,6 +6,7 @@ import { MaterialIcons } from '@expo/vector-icons'
 import { comingUp, remainingSeconds } from '../domain/planner'
 import { useStore } from '../features/store'
 import { AddStepRow, StepRow } from '../features/StepRow'
+import { TaskNotes } from '../features/TaskNotes'
 import { TaskRow } from '../features/TaskBits'
 import { dueLabel, minutesLabel, mmss, progress, relativeDateTime } from '../ui/format'
 import { Card, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar, Screen, SecondaryButton, Sheet, SlideAction, T, tapFeedback } from '../ui/kit'
@@ -88,6 +89,8 @@ export default function Focus() {
       {task.steps.map((step) => <StepRow key={step.id} task={task} step={step} />)}
       <AddStepRow task={task} />
     </Card>
+
+    <TaskNotes task={task} />
 
     {next.length > 0 && <>
       <T v="overline" color={colors.muted}>Up next</T>
