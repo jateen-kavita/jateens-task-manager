@@ -6,6 +6,7 @@ import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_7
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { LockGate } from '../features/LockGate'
+import { FocusStart } from '../features/FocusStart'
 import { AuthGate } from '../features/AuthGate'
 import { StoreProvider, useStore } from '../features/store'
 import { registerBackgroundRefresh } from '../platform/background'
@@ -33,6 +34,7 @@ function Navigator() {
       <Stack.Screen name="notifications" />
       <Stack.Screen name="deleted" />
     </Stack>
+    <FocusStart />
   </>
 }
 

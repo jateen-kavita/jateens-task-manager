@@ -305,3 +305,23 @@ test('notes stay with their task: shared by every day of a repeating one, kept w
   const back = restoreDeleted(deleted, 'class')
   assert.equal(notesOf(back, back.tasks.find((task) => task.id === 'class')!).length, 2)
 })
+
+test('a late focus timer can count from the planned start or from now', async () => {
+  const { finishSession, focusFromNow, focusFromStart, remainingSeconds } = await import('../src/domain/planner.ts')
+  const at = (hour: number, minute: number) => new Date(2026, 11, 22, hour, minute).getTime()
+  const task: Task = { id: 'a', title: 'CSAT', area: 'Personal', minutes: 30, priority: 1, workAt: at(19, 0), dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }
+  const begin = { taskId: 'a', ...focusFromStart(task, at(19, 15))! }, fresh = { taskId: 'a', ...focusFromNow(task, at(19, 15)) }
+  assert.deepEqual([begin.deadline, remainingSeconds(begin, at(19, 15))], [at(19, 30), 15 * 60])
+  assert.deepEqual([fresh.deadline, remainingSeconds(fresh, at(19, 15))], [at(19, 45), 30 * 60])
+  const done = (session: typeof begin, now: number) => finishSession({ ...emptyPlan, tasks: [task], session }, now, true).tasks[0].focusedSeconds
+  assert.deepEqual([done(begin, at(19, 30)), done(fresh, at(19, 45))], [1800, 1800])
+  // Nothing to choose on time, before the task, after it, or without a time.
+  for (const now of [at(18, 50), at(19, 0), at(19, 30), at(20, 0)]) assert.equal(focusFromStart(task, now), null)
+  assert.equal(focusFromStart({ ...task, workAt: null }, at(19, 15)), null)
+  // Focused 7:00 to 7:05, stopped, started again at 7:15: those five minutes are not counted twice.
+  const again = { taskId: 'a', ...focusFromStart({ ...task, focusedSeconds: 300 }, at(19, 15))! }
+  assert.equal(300 + again.plannedSeconds - remainingSeconds(again, at(19, 15)), 900)
+  // More was focused than the slot has run: the timer still counts down right away.
+  const ahead = { taskId: 'a', ...focusFromStart({ ...task, focusedSeconds: 1500 }, at(19, 15))! }
+  assert.equal(ahead.deadline, at(19, 20))
+})
