@@ -386,7 +386,7 @@ function advance(tasks: Task[], task: Task, now: number): Task {
   }
   return next
 }
-/** Leaves out one day of a repeating task: it isn't shown, reminded about or counted as missed. */
+/** Leaves out one day of a repeating task: it stays in Plan and Calendar marked as skipped, without reminders and never as missed. */
 export function skipDay(tasks: Task[], id: string, at: number, now: number): Task[] {
   const task = tasks.find((item) => item.id === id)
   if (!task?.repeat || task.workAt === null || isSkipped(task, at)) return tasks
@@ -398,6 +398,24 @@ export const unskip = (task: Task, at: number): Task => {
   const { skips, ...rest } = task
   const left = (skips ?? []).filter((skip) => dayStart(skip) !== dayStart(at))
   return left.length ? { ...rest, skips: left } : rest
+}
+/**
+ * A day that was deleted, not skipped, is kept one millisecond past its midnight. It counts as skipped everywhere (so it doesn't
+ * come back as missed) but is not shown, because deleting is the one thing that takes a task off the plan.
+ */
+const deletedDay = (at: number) => dayStart(at) + 1
+/** Skipped days of repeating tasks in [from, to), at the time they were planned for. */
+export function skippedDays(tasks: Task[], from: number, to: number): { task: Task; at: number }[] {
+  const ids = new Set(tasks.map((task) => task.id))
+  return tasks.flatMap((task) => task.repeat ? (task.skips ?? []).filter((at) => at >= from && at < to && at !== deletedDay(at) && !ids.has(occurrenceId(task.id, at))).map((at) => ({ task, at })) : [])
+}
+/** Brings a skipped day back as an open one. A day before the task's open day becomes the open day again. */
+export function bringBackDay(tasks: Task[], id: string, at: number): Task[] {
+  return tasks.map((task) => {
+    if (task.id !== id || !task.repeat || task.workAt === null || !isSkipped(task, at)) return task
+    const back = unskip(task, at)
+    return at < task.workAt ? { ...back, workAt: at, dueAt: task.dueAt === null ? null : task.dueAt - (task.workAt - at) } : back
+  })
 }
 /** Takes back a skip made a moment ago; `before` is the task as it was. */
 export function undoSkip(tasks: Task[], before: Task, at: number): Task[] {
@@ -422,7 +440,7 @@ export function deleteInList(tasks: Task[], id: string, now: number): Task[] {
   if (!task) return tasks
   const series = seriesOf(tasks, task)
   const left = tasks.filter((item) => item.id !== id)
-  return series ? skipDay(left, series.id, task.workAt!, now) : left
+  return series ? skipDay(left, series.id, deletedDay(task.workAt!), now) : left
 }
 /**
  * Puts right what another app can leave behind: a repeating task marked done as a whole (it would never come back) or still

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addDays, completeInList, dayStart, deleteInList, emptyPlan, healRepeats, missedRepeats, occurrenceAt, repeatsBetween, restoreDeleted,
-  skipDay, undoSkip, undoTick, weekProgress, withTrash, type Task } from '../src/domain/planner.ts'
+import { addDays, bringBackDay, completeInList, dayStart, deleteInList, emptyPlan, healRepeats, missedRepeats, occurrenceAt, repeatsBetween, restoreDeleted,
+  skipDay, skippedDays, undoSkip, undoTick, weekProgress, withTrash, type Task } from '../src/domain/planner.ts'
 import { alertDay, alertLimit, fitAlerts, wantedAlerts } from '../src/domain/alerts.ts'
 
 const now = new Date(2026, 11, 22, 12).getTime() // Tuesday noon
@@ -104,4 +104,27 @@ test('unticking is not a deletion, and the trash forgets after 30 days', () => {
   const note = { id: gym.id, title: 'Shopping', body: '', updatedAt: 1 }
   const plan = withTrash({ ...emptyPlan, notes: [note] }, emptyPlan, now)
   assert.deepEqual(restoreDeleted(plan, note.id).notes, [note])
+})
+
+test('a skipped day stays on the plan as skipped and can come back; only a deleted day leaves', () => {
+  const bath = task('Shower', at(0, 9), daily)
+  const skipped = skipDay([bath], bath.id, at(0, 9), now)
+  assert.deepEqual(skippedDays(skipped, at(0, 0), at(1, 0)).map((item) => [item.task.id, item.at]), [[bath.id, at(0, 9)]])
+  assert.equal(skippedDays(skipped, at(1, 0), at(9, 0)).length, 0)
+  assert.deepEqual(bringBackDay(skipped, bath.id, at(0, 9)), [bath])
+  // Skipped yesterday, brought back later: open on that day, and today still has its own turn.
+  const walk = task('Walk', at(-1, 7), daily)
+  const late = bringBackDay(skipDay([walk], walk.id, at(-1, 7), now), walk.id, at(-1, 7))
+  assert.equal(late[0].workAt, at(-1, 7))
+  assert.deepEqual(repeatsBetween(late[0], at(0, 0), at(2, 0), late), [at(0, 7), at(1, 7)])
+  const ahead = skipDay([bath], bath.id, at(2, 9), now)
+  assert.deepEqual(bringBackDay(ahead, bath.id, at(2, 9)), [bath])
+  // Ticked while skipped: shown once, as done.
+  const ticked = completeInList(skipped, bath.id, now, at(0, 9))
+  assert.equal(skippedDays(ticked, at(0, 0), at(1, 0)).length, 0)
+  // Deleting a ticked day takes it off the plan for good.
+  const done = completeInList([bath], bath.id, now, at(0, 9))
+  const deleted = deleteInList(done, done.find((item) => item.doneAt)!.id, now)
+  assert.equal(skippedDays(deleted, at(0, 0), at(1, 0)).length, 0)
+  assert.equal(missedRepeats(deleted, at(0, 0), at(1, 0), at(3, 12)).filter((item) => item.at === at(0, 9)).length, 0)
 })
