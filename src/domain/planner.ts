@@ -39,7 +39,11 @@ export type Attachment = {
   createdAt: number
   seconds?: number
 }
-export type Note = { id: string; title: string; body: string; updatedAt: number; attachments?: Attachment[] }
+export type Note = {
+  id: string; title: string; body: string; updatedAt: number; attachments?: Attachment[]
+  /** The task this note belongs to. All days of a repeating task share its notes. Kept when the task is deleted, but then not shown. */
+  taskId?: string
+}
 export const attachmentLimit = { count: 12, bytes: 4_000_000 }
 export const attachmentTypes: Record<string, Attachment['kind']> = {
   'image/jpeg': 'image', 'image/png': 'image', 'image/heic': 'image', 'audio/mp4': 'audio',
@@ -50,6 +54,8 @@ export type Session = {
   startedAt: number
   deadline: number | null
   pausedSeconds: number
+  /** The day of a repeating task being worked on, when it isn't the task's open day. */
+  at?: number
 }
 export type ThemeMode = 'system' | 'light' | 'dark'
 /** A deleted task or note that can still be brought back on this phone. */
@@ -177,24 +183,51 @@ export function nextOccurrence(repeat: Repeat, anchor: number, after: number) {
   }
   return candidate
 }
-/** What the Now screen shows: the task happening now, what's next, what was missed and unscheduled tasks. */
+/**
+ * What the Now screen shows: the task happening now, what's next, what was missed and unscheduled tasks. A repeating task shows
+ * today's turn even while a missed earlier day is still open; its `workAt` is then the day it is shown for.
+ */
 export function timeline(plan: Plan, now: number) {
-  const open = plan.tasks.filter((task) => !task.doneAt && !task.busy)
   const ends = (task: Task) => task.workAt! + task.minutes * 60_000
-  const scheduled = open.filter((task) => task.workAt !== null).sort((a, b) => a.workAt! - b.workAt!)
-  const focused = plan.session ? open.find((task) => task.id === plan.session!.taskId) ?? null : null
+  const all = plan.tasks.filter((task) => !task.doneAt)
+  const open = all.filter((task) => !task.busy)
+  // The open day of each task, then the coming days of repeating ones (from yesterday, for a turn that runs past midnight).
+  const days = all.filter((task) => task.workAt !== null).flatMap((task) => [task, ...repeatsBetween(task, now - 86_400_000, now + 7 * 86_400_000, plan.tasks).map((workAt) => ({ ...task, workAt }))])
+    .sort((a, b) => a.workAt! - b.workAt!)
+  const scheduled = days.filter((task) => !task.busy)
+  const session = plan.session
+  const worked = session ? open.find((task) => task.id === session.taskId) : undefined
+  const focused = worked ? session!.at === undefined ? worked : { ...worked, workAt: session!.at } : null
   const current = focused ?? scheduled.find((task) => task.workAt! <= now && now < ends(task)) ?? null
+  const busy = days.find((task) => task.busy && task.workAt! <= now && now < ends(task))
+  const seen = new Set(current ? [current.id] : [])
   return {
     current,
     focused: !!focused,
-    block: busyTimes(plan).find((block) => block.start <= now && now < block.end) ?? null,
-    upcoming: scheduled.filter((task) => task.workAt! > now && task !== current),
-    missed: scheduled.filter((task) => ends(task) <= now && task !== current),
-    anytime: open.filter((task) => task.workAt === null && task !== current),
+    block: busy ? { id: busy.id, title: busy.title, start: busy.workAt!, end: ends(busy) } : plan.blocks.find((block) => block.start <= now && now < block.end) ?? null,
+    upcoming: scheduled.filter((task) => task.workAt! > now && !seen.has(task.id) && !!seen.add(task.id)),
+    missed: open.filter((task) => task.workAt !== null && ends(task) <= now && !(task.id === current?.id && task.workAt === current.workAt)).sort((a, b) => a.workAt! - b.workAt!),
+    anytime: open.filter((task) => task.workAt === null && task.id !== current?.id),
     hasTasks: open.length > 0,
   }
 }
 
+/**
+ * What starts next in the schedule after `now`, soonest first: tasks, busy time and coming days of repeating tasks, a week ahead.
+ * Each task appears once; `except` leaves out the one being worked on.
+ */
+export function comingUp(plan: Plan, now: number, limit: number, except?: string): Task[] {
+  return plan.tasks.filter((task) => task.id !== except && !task.doneAt && task.workAt !== null).flatMap((task) => {
+    const workAt = task.workAt! > now ? task.workAt! : repeatsBetween(task, now + 1, now + 7 * 86_400_000, plan.tasks)[0]
+    return workAt === undefined ? [] : [{ ...task, workAt }]
+  }).sort((a, b) => a.workAt - b.workAt).slice(0, limit)
+}
+/** The task to go on with after finishing one: the one due now, else the next one today, else one without a time. Not busy time or sleep. */
+export function nextTask(plan: Plan, now: number): Task | null {
+  const view = timeline(plan, now)
+  const tonight = addDays(dayStart(now), 1)
+  return [...(view.current ? [view.current] : []), ...view.upcoming.filter((task) => task.workAt! < tonight), ...view.anytime].find((task) => !isSleep(task)) ?? null
+}
 /** Later dates of a repeating task that fall in [from, to), after its current occurrence, without the days already ticked in `tasks`. */
 export function repeatsBetween(task: Task, from: number, to: number, tasks: Task[] = []): number[] {
   if (!task.repeat || task.workAt === null || task.doneAt) return []
@@ -359,6 +392,13 @@ export function undoSkip(tasks: Task[], before: Task, at: number): Task[] {
 /** The repeating task that `copy` is a ticked day of. */
 const seriesOf = (tasks: Task[], copy: Task) => copy.repeat || copy.workAt === null ? undefined
   : tasks.find((item) => item.repeat && occurrenceId(item.id, copy.workAt!) === copy.id)
+/** The id that notes of `task` are linked to: the repeating task itself for one of its ticked days. */
+export const noteTaskId = (tasks: Task[], task: Task) => seriesOf(tasks, task)?.id ?? task.id
+/** Notes linked to a task, newest first. */
+export const notesOf = (plan: Plan, task: Task) => {
+  const id = noteTaskId(plan.tasks, task)
+  return plan.notes.filter((note) => note.taskId === id).sort((a, b) => b.updatedAt - a.updatedAt)
+}
 /** Deletes a task. A deleted ticked day stays left out, instead of coming back as missed. */
 export function deleteInList(tasks: Task[], id: string, now: number): Task[] {
   const task = tasks.find((item) => item.id === id)
@@ -442,6 +482,13 @@ export function finishSession(plan: Plan, now: number, complete: boolean): Plan 
   if (!session) return plan
   const elapsed = session.plannedSeconds - remainingSeconds(session, now)
   const tasks = plan.tasks.map((task) => task.id === session.taskId ? { ...task, focusedSeconds: task.focusedSeconds + elapsed } : task)
+  const worked = plan.tasks.find((task) => task.id === session.taskId)
+  if (complete && worked?.repeat && session.at !== undefined && session.at !== worked.workAt) {
+    // Another day than the open one: the time and the ticked steps belong to that day, and the open day starts clean.
+    const id = occurrenceId(worked.id, session.at)
+    return { ...plan, session: null, tasks: completeInList(plan.tasks, worked.id, now, session.at).map((task) => task.id === id && task.doneAt === now ? { ...task, focusedSeconds: elapsed, steps: worked.steps }
+      : task.id === worked.id ? { ...task, steps: task.steps.map((step) => ({ ...step, done: false })) } : task) }
+  }
   return { ...plan, session: null, tasks: complete ? completeInList(tasks, session.taskId, now) : tasks }
 }
 /** Everything to do on a day: planned tasks and the repeating tasks due then. Busy time and sleep are not work. */

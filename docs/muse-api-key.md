@@ -89,6 +89,11 @@ curl -X POST https://<api host>/v1/tasks/tick -H "Authorization: Bearer <the key
 `date` (YYYY-MM-DD, today when left out) and `timezone` (Asia/Kolkata when left out) are optional. `404` means no open task matches that day.
 `409` with a `tasks` list means several match: ask the owner which one and send its `id`. A skipped day is never shown or counted as missed.
 
+## Notes linked to a task
+
+A note may carry `taskId`, the id of the task it belongs to (for a repeating task, the repeating task's own id). Leave the field out for a
+normal note, and keep it when editing a note that has one.
+
 ## Deploying
 
 Migration `006_api_keys` adds the `api_keys` table (`owner_id`, `name`,
