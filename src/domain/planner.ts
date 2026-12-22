@@ -218,6 +218,12 @@ export function comingUp(plan: Plan, now: number, limit: number, except?: string
     return workAt === undefined ? [] : [{ ...task, workAt }]
   }).sort((a, b) => a.workAt - b.workAt).slice(0, limit)
 }
+/** The task to go on with after finishing one: the one due now, else the next one today, else one without a time. Not busy time or sleep. */
+export function nextTask(plan: Plan, now: number): Task | null {
+  const view = timeline(plan, now)
+  const tonight = addDays(dayStart(now), 1)
+  return [...(view.current ? [view.current] : []), ...view.upcoming.filter((task) => task.workAt! < tonight), ...view.anytime].find((task) => !isSleep(task)) ?? null
+}
 /** Later dates of a repeating task that fall in [from, to), after its current occurrence, without the days already ticked in `tasks`. */
 export function repeatsBetween(task: Task, from: number, to: number, tasks: Task[] = []): number[] {
   if (!task.repeat || task.workAt === null || task.doneAt) return []

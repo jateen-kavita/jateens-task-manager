@@ -5,7 +5,7 @@ import Svg, { Circle } from 'react-native-svg'
 import { MaterialIcons } from '@expo/vector-icons'
 import { comingUp, remainingSeconds } from '../domain/planner'
 import { useStore } from '../features/store'
-import { StepRow } from '../features/StepRow'
+import { AddStepRow, StepRow } from '../features/StepRow'
 import { TaskRow } from '../features/TaskBits'
 import { dueLabel, minutesLabel, mmss, progress, relativeDateTime } from '../ui/format'
 import { Card, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar, Screen, SecondaryButton, Sheet, SlideAction, T, tapFeedback } from '../ui/kit'
@@ -79,14 +79,15 @@ export default function Focus() {
       </View>}
     </Card>
 
-    {p.total > 0 && <Card style={{ gap: 10 }}>
+    <Card style={{ gap: 10 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <T v="titleSm">Checklist</T>
-        <Chip label={p.summary!} tone="primary" />
+        {p.total > 0 && <Chip label={p.summary!} tone="primary" />}
       </View>
-      <ChaseBar value={p.percent} />
+      {p.total > 0 && <ChaseBar value={p.percent} />}
       {task.steps.map((step) => <StepRow key={step.id} task={task} step={step} />)}
-    </Card>}
+      <AddStepRow task={task} />
+    </Card>
 
     {next.length > 0 && <>
       <T v="overline" color={colors.muted}>Up next</T>

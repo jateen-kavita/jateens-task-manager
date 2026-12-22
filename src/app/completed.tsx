@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react'
 import { Animated, Image, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { recommendations } from '../domain/planner'
+import { nextTask } from '../domain/planner'
 import { useStore } from '../features/store'
-import { minutesLabel } from '../ui/format'
+import { clock, minutesLabel } from '../ui/format'
 import { T } from '../ui/kit'
 
 /** The purple "Task Completed!" screen from the Daymark design, shown when a focus session finishes a task. */
@@ -33,7 +33,7 @@ export default function Completed() {
   const { plan, now, result, startFocus } = useStore()
   const pop = useRef(new Animated.Value(0)).current
   useEffect(() => { Animated.spring(pop, { toValue: 1, friction: 5, tension: 110, useNativeDriver: true }).start() }, [pop])
-  const next = recommendations(plan, now).ranked[0]
+  const next = nextTask(plan, now)
   const leave = () => { if (router.canDismiss()) router.dismissAll() }
   const percent = result && result.total > 0 ? Math.round(result.done / result.total * 100) : null
 
@@ -59,6 +59,8 @@ export default function Completed() {
           {next ? <Button label="Next Task →" style={{ ...raised, flex: 1 }} onPress={() => { leave(); void startFocus(next) }} />
             : <Button label="All done ✓" style={{ ...raised, flex: 1 }} onPress={() => { leave(); router.replace('/(tabs)/now') }} />}
         </View>
+        {next && <T v="bodySm" color={soft} numberOfLines={2} style={{ textAlign: 'center' }}>
+          Next: {next.title}{next.workAt === null ? '' : ' · ' + clock(next.workAt)}</T>}
       </View>
     </View>
     <Button label="Back to Home" tall color={purple} style={white} onPress={() => { leave(); router.replace('/') }} />
