@@ -99,17 +99,19 @@ export function IconTile({ area, icon, size = 44, tint, fill }: { area?: Area; i
   </View>
 }
 
-export function Check({ checked, onPress, label }: { checked: boolean; onPress: () => void; label: string }) {
+/** `right` holds buttons that sit inside the row, after the text. */
+export function Check({ checked, onPress, label, right }: { checked: boolean; onPress: () => void; label: string; right?: ReactNode }) {
   const colors = useColors()
   // Checklist ticks are the one selection that plays a sound.
   return <Press onPress={() => { play('tick'); onPress() }} role="checkbox" selected={checked} label={label} haptic="select">
-    <Inset style={styles.checkRow}>
+    <Inset style={[styles.checkRow, !!right && { paddingVertical: 4, paddingRight: 6 }]}>
       <View style={[styles.checkDot, checked ? { backgroundColor: colors.primary, borderColor: colors.primary }
         : { borderColor: colors.faint, backgroundColor: colors.raised }]}>
         {checked && <MaterialIcons name="check" size={15} color={colors.onPrimary} />}
       </View>
       <T v="body" color={checked ? colors.faint : colors.ink}
         style={[{ flex: 1 }, checked && { textDecorationLine: 'line-through' }]}>{label}</T>
+      {right}
     </Inset>
   </Press>
 }
