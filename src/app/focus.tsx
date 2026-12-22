@@ -3,11 +3,12 @@ import { Alert, View } from 'react-native'
 import { router } from 'expo-router'
 import Svg, { Circle } from 'react-native-svg'
 import { MaterialIcons } from '@expo/vector-icons'
-import { recommendations, remainingSeconds } from '../domain/planner'
+import { comingUp, remainingSeconds } from '../domain/planner'
 import { useStore } from '../features/store'
+import { StepRow } from '../features/StepRow'
 import { TaskRow } from '../features/TaskBits'
-import { dueLabel, minutesLabel, mmss, progress } from '../ui/format'
-import { Card, Check, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar, Screen, SecondaryButton, Sheet, SlideAction, T, tapFeedback } from '../ui/kit'
+import { dueLabel, minutesLabel, mmss, progress, relativeDateTime } from '../ui/format'
+import { Card, Chip, Empty, Inset, NavHeader, PrimaryButton, ProgressBar, Screen, SecondaryButton, Sheet, SlideAction, T, tapFeedback } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
 import { Odometer } from '../ui/Odometer'
 import { play } from '../platform/sounds'
@@ -17,7 +18,7 @@ const SIZE = 220
 const STROKE = 22
 
 export default function Focus() {
-  const { plan, colors, togglePause, completeFocus, leaveOpen, toggleStep } = useStore()
+  const { plan, colors, togglePause, completeFocus, leaveOpen } = useStore()
   const [tick, setTick] = useState(Date.now)
   const [ending, setEnding] = useState(false)
   useEffect(() => { const timer = setInterval(() => setTick(Date.now()), 250); return () => clearInterval(timer) }, [])
@@ -40,7 +41,7 @@ export default function Focus() {
   const fraction = session.plannedSeconds ? left / session.plannedSeconds : 0
   const paused = session.deadline === null
   const p = progress(task)
-  const next = recommendations({ ...plan, window: 24 * 60 }, tick).ranked.find((item) => item.id !== task.id)
+  const next = comingUp(plan, tick, 2, task.id)
   const circumference = Math.PI * (SIZE - STROKE)
   const due = dueLabel(task, tick)
 
@@ -84,12 +85,13 @@ export default function Focus() {
         <Chip label={p.summary!} tone="primary" />
       </View>
       <ChaseBar value={p.percent} />
-      {task.steps.map((step) => <Check key={step.id} checked={step.done} label={step.title} onPress={() => void toggleStep(task.id, step.id)} />)}
+      {task.steps.map((step) => <StepRow key={step.id} task={task} step={step} />)}
     </Card>}
 
-    {next && <>
+    {next.length > 0 && <>
       <T v="overline" color={colors.muted}>Up next</T>
-      <Card style={{ paddingVertical: 0 }}><TaskRow task={next} now={tick} last /></Card>
+      <Card style={{ paddingVertical: 0 }}>{next.map((item, i) => <TaskRow key={item.id} task={item} now={tick} last={i === next.length - 1}
+        meta={relativeDateTime(item.workAt!, tick) + ' · ' + minutesLabel(item.minutes)} />)}</Card>
     </>}
 
     <SlideAction label="Mark as done →" icon="check" onPress={markDone} />

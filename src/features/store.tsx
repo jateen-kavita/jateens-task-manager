@@ -210,6 +210,24 @@ function useStoreValue() {
     tasks: latest.tasks.map((item) => item.id === taskId
       ? { ...item, steps: item.steps.map((step) => step.id === stepId ? { ...step, done: !step.done } : step) } : item) })), [run])
 
+  const setSteps = useCallback((taskId: string, change: (steps: Task['steps']) => Task['steps'], sound?: SoundName) => run((latest) => ({ ...latest,
+    tasks: latest.tasks.map((item) => item.id === taskId ? { ...item, steps: change(item.steps) } : item) }), sound), [run])
+  const renameStep = useCallback((taskId: string, stepId: string, title: string) =>
+    setSteps(taskId, (steps) => steps.map((step) => step.id === stepId ? { ...step, title } : step), 'saved'), [setSteps])
+  /** Deletes a checklist step; Undo puts it back in its place. */
+  const deleteStep = useCallback((taskId: string, stepId: string) => {
+    let removed: Task['steps'][number] | undefined, index = 0
+    return setSteps(taskId, (steps) => {
+      index = steps.findIndex((step) => step.id === stepId)
+      removed = steps[index]
+      return steps.filter((step) => step.id !== stepId)
+    }, 'deleted').then((ok) => {
+      if (ok && removed) toast('Step deleted', () => void setSteps(taskId, (steps) => steps.some((step) => step.id === stepId) ? steps
+        : [...steps.slice(0, index), removed!, ...steps.slice(index)], 'pause'))
+      return ok
+    })
+  }, [setSteps, toast])
+
   /** Saves a new or edited task. `original` guards against overwriting a newer synced version. */
   const saveTask = useCallback((task: Task, original: Task | null) => run((latest) => {
     const saved = latest.tasks.find((item) => item.id === task.id)
@@ -283,7 +301,7 @@ function useStoreValue() {
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
-    setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, saveTask, deleteTask, skipTask, restore,
+    setDone, doToday, startFocus, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, deleteStep, saveTask, deleteTask, skipTask, restore,
     saveNote, deleteNote }
 }
 

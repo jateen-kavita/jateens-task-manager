@@ -243,3 +243,13 @@ test('the now line belongs to the task going on', async () => {
   assert.equal(runningAt(day, at(18, 50)), null) // between tasks
   assert.equal(runningAt(day, at(20, 32))!.index, 3) // overlapping: the later one
 })
+
+test('up next follows the schedule: soonest start first, repeating days included, the current task left out', async () => {
+  const { comingUp, emptyPlan } = await import('../src/domain/planner.ts')
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime()
+  const make = (id: string, workAt: number | null, extra = {}) => ({ id, title: id, area: 'Personal' as const, minutes: 30, priority: 1, workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [], ...extra })
+  const plan = { ...emptyPlan, tasks: [make('urgent anytime', null, { priority: 3, dueAt: at(22, 13) }), make('tomorrow', at(23, 9)), make('focus', at(22, 12)), make('class', at(22, 19), { busy: true }),
+    make('gym', at(21, 18), { repeat: { every: 'day' } }), make('done', at(22, 14), { doneAt: at(22, 11) }), make('earlier', at(22, 8))] }
+  assert.deepEqual(comingUp(plan, at(22, 12), 2, 'focus').map((task) => [task.id, task.workAt]), [['gym', at(22, 18)], ['class', at(22, 19)]])
+  assert.deepEqual(comingUp(plan, at(22, 12), 9, 'focus').map((task) => task.id), ['gym', 'class', 'tomorrow'])
+})

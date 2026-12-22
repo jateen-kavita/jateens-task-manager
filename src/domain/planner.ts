@@ -195,6 +195,16 @@ export function timeline(plan: Plan, now: number) {
   }
 }
 
+/**
+ * What starts next in the schedule after `now`, soonest first: tasks, busy time and coming days of repeating tasks, a week ahead.
+ * Each task appears once; `except` leaves out the one being worked on.
+ */
+export function comingUp(plan: Plan, now: number, limit: number, except?: string): Task[] {
+  return plan.tasks.filter((task) => task.id !== except && !task.doneAt && task.workAt !== null).flatMap((task) => {
+    const workAt = task.workAt! > now ? task.workAt! : repeatsBetween(task, now + 1, now + 7 * 86_400_000, plan.tasks)[0]
+    return workAt === undefined ? [] : [{ ...task, workAt }]
+  }).sort((a, b) => a.workAt - b.workAt).slice(0, limit)
+}
 /** Later dates of a repeating task that fall in [from, to), after its current occurrence, without the days already ticked in `tasks`. */
 export function repeatsBetween(task: Task, from: number, to: number, tasks: Task[] = []): number[] {
   if (!task.repeat || task.workAt === null || task.doneAt) return []
