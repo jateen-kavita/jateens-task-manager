@@ -12,10 +12,12 @@ const token = () => randomBytes(32).toString('base64url')
 type Query = (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }>
 const defaultQuery: Query = (text, params) => database().query(text, params)
 export const normalizeUsername = (value: string) => value.trim().toLowerCase()
-/** Usernames and passwords are exactly six characters. */
+/** Usernames are exactly six characters. */
 export const validUsername = (value: string) => /^[a-z0-9_.-]{6}$/.test(value)
+/** Older accounts have six-character passwords, which keep working; a newly chosen one needs at least eight. */
 export const validPassword = (value: unknown): value is string =>
-  typeof value === 'string' && [...value].length === 6 && !/[\u0000-\u001f\u007f]/.test(value)
+  typeof value === 'string' && [...value].length >= 6 && [...value].length <= 72 && !/[\u0000-\u001f\u007f]/.test(value)
+export const validNewPassword = (value: unknown): value is string => validPassword(value) && [...value].length >= 8
 
 export async function hashPassword(password: string) {
   const salt = randomBytes(16)
@@ -29,20 +31,12 @@ async function passwordMatches(password: string, encoded?: string) {
   return timingSafeEqual(key, expected ? Buffer.from(expected, 'hex') : dummyKey) && Boolean(encoded)
 }
 
-async function issueSession(client: PoolClient, ownerId: string, sessionId?: string) {
+async function issueSession(client: PoolClient, ownerId: string) {
   const accessToken = token()
   const refreshToken = token()
-  const parameters = [hash(accessToken), hash(refreshToken)]
-  if (sessionId) {
-    await client.query(
-      `UPDATE auth_sessions SET access_hash=$1, refresh_hash=$2,
-        access_expires_at=now() + interval '15 minutes', refresh_expires_at=now() + interval '30 days'
-        WHERE id=$3`, [...parameters, sessionId])
-  } else {
-    await client.query(
-      `INSERT INTO auth_sessions (access_hash,refresh_hash,owner_id,access_expires_at,refresh_expires_at)
-        VALUES ($1,$2,$3,now() + interval '15 minutes',now() + interval '30 days')`, [...parameters, ownerId])
-  }
+  await client.query(
+    `INSERT INTO auth_sessions (access_hash,refresh_hash,owner_id,access_expires_at,refresh_expires_at)
+      VALUES ($1,$2,$3,now() + interval '15 minutes',now() + interval '30 days')`, [hash(accessToken), hash(refreshToken), ownerId])
   return { accountId:ownerId, accessToken, refreshToken, expiresIn:900 }
 }
 
@@ -131,14 +125,17 @@ export function deleteAccount(ownerId: string, password: string) {
   })
 }
 
-export function refresh(refreshToken: string) {
-  return transaction(async (client) => {
-    const result = await client.query(
-      `SELECT id,owner_id FROM auth_sessions WHERE refresh_hash=$1
-        AND revoked_at IS NULL AND refresh_expires_at>now() FOR UPDATE`, [hash(refreshToken)])
-    const session = result.rows[0]
-    return session ? issueSession(client, session.owner_id, session.id) : null
-  })
+/**
+ * A new access token for a session. The refresh token stays the same: when a new one was handed out each time, a phone that lost
+ * the answer on a bad connection was left with a dead one and had to sign in again.
+ */
+export async function refresh(refreshToken: string, query: Query = defaultQuery) {
+  const accessToken = token()
+  const result = await query(
+    `UPDATE auth_sessions SET access_hash=$2, access_expires_at=now() + interval '15 minutes', refresh_expires_at=now() + interval '30 days'
+      WHERE refresh_hash=$1 AND revoked_at IS NULL AND refresh_expires_at>now() RETURNING owner_id`, [hash(refreshToken), hash(accessToken)])
+  const session = result.rows[0]
+  return session ? { accountId:session.owner_id as string, accessToken, refreshToken, expiresIn:900 } : null
 }
 
 export async function authenticate(request: Request, query: Query = defaultQuery) {
