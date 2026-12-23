@@ -1,4 +1,4 @@
-import { dayStart, missedRepeats, skippedDays, type Plan, type Repeat, type Task } from './planner.ts'
+import { dayStart, isFinished, isSkippedOnce, missedRepeats, skippedDays, type Plan, type Repeat, type Task } from './planner.ts'
 
 const two = (value: number) => String(value).padStart(2, '0')
 /** Local date and time in a form that sorts and that Excel understands. */
@@ -15,7 +15,9 @@ function cell(value: string | number) {
 }
 type Shown = Task & { state?: 'Skipped' | 'Missed' }
 /** Every task, plus the skipped and missed days of repeating ones, so the file says what the plan says. */
-const withDays = (tasks: Task[], now: number): Shown[] => [...tasks,
+const withDays = (tasks: Task[], now: number): Shown[] => [
+  // One with a time comes from skippedDays below.
+  ...tasks.filter((task) => !isSkippedOnce(task) || task.workAt === null).map((task) => isSkippedOnce(task) ? { ...task, state: 'Skipped' as const } : task),
   ...skippedDays(tasks, 0, Infinity).map(({ task, at }) => ({ ...task, workAt: at, state: 'Skipped' as const })),
   ...missedRepeats(tasks, 0, dayStart(now), now).map(({ task, at }) => ({ ...task, workAt: at, state: 'Missed' as const }))]
   .map((task: Shown) => task.state ? { ...task, doneAt: null, dueAt: null, focusedSeconds: 0, steps: [] } : task)
@@ -65,8 +67,8 @@ export function planHtml(plan: Pick<Plan, 'tasks' | 'notes'>, photos: Record<str
     const day = longDay(task.workAt!)
     days.set(day, [...days.get(day) ?? [], task])
   }
-  const anytime = plan.tasks.filter((task) => task.workAt === null)
-  const done = plan.tasks.filter((task) => task.doneAt !== null).length
+  const anytime = withDays(plan.tasks, now).filter((task) => task.workAt === null)
+  const done = plan.tasks.filter(isFinished).length
   const count = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's')
   const notes = [...plan.notes].sort((a, b) => b.updatedAt - a.updatedAt).map((note) => {
     const sounds = (note.attachments ?? []).filter((item) => item.kind === 'audio').length

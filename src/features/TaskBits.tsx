@@ -1,7 +1,7 @@
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
-import { isSleep, remainingMinutes, taskColor, type Task } from '../domain/planner'
+import { isSkippedOnce, isSleep, remainingMinutes, taskColor, type Task } from '../domain/planner'
 import { dueLabel, minutesLabel, progress } from '../ui/format'
 import { Chip, IconTile, Press, PrimaryButton, T, Tick } from '../ui/kit'
 import { sleepTint, taskTints, useColors } from '../ui/theme'
@@ -22,6 +22,7 @@ export function TaskTile({ task, size }: { task: Task; size?: number }) {
 export function TaskRow({ task, now, onStart, onToggle, onToday, meta, last }: { task: Task; now: number; onStart?: () => void; onToggle?: () => void; onToday?: () => void; meta?: string; last?: boolean }) {
   const colors = useColors()
   const p = progress(task)
+  const skipped = isSkippedOnce(task)
   const line = meta ?? [minutesLabel(remainingMinutes(task)), p.total && p.summary, !p.total && dueLabel(task, now)].filter(Boolean).join(' · ')
   return <Press onPress={() => openTask(task)} label={task.title} haptic="select">
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12,
@@ -33,9 +34,9 @@ export function TaskRow({ task, now, onStart, onToggle, onToday, meta, last }: {
         <T v="bodySm" color={colors.muted} numberOfLines={1}>{line}</T>
         {onToday && <View style={{ alignSelf: 'flex-start', marginTop: 4 }}><Chip icon="today" label="Do today" tone="primary" onPress={onToday} /></View>}
       </View>
-      {onToggle ? <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={onToggle} style={{ padding: 6, marginRight: -6 }}>
-        <Tick on={!!task.doneAt} />
-      </Press> : task.doneAt !== null && <Tick on size={24} label="Done" />}
+      {onToggle ? <Press label={skipped ? 'Bring back ' + task.title : task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={onToggle} style={{ padding: 6, marginRight: -6 }}>
+        {skipped ? <MaterialIcons name="undo" size={25} color={colors.primary} /> : <Tick on={!!task.doneAt} />}
+      </Press> : skipped ? <MaterialIcons name="event-busy" size={22} color={colors.warning} accessibilityLabel="Skipped" /> : task.doneAt !== null && <Tick on size={24} label="Done" />}
       {onStart && <PrimaryButton label="Start" compact onPress={onStart} />}
     </View>
   </Press>
@@ -49,6 +50,6 @@ export function TaskChips({ task, now, showDue = true }: { task: Task; now: numb
     <Chip icon="schedule" label={minutesLabel(remainingMinutes(task))} tone="raised" />
     {due && <Chip label={due} tone={due === 'Overdue' ? 'danger' : 'warning'} />}
     {p.total > 0 && <Chip icon="checklist" label={p.summary!} tone="primary" />}
-    {task.doneAt !== null && <Chip icon="check" label="Done" tone="success" />}
+    {isSkippedOnce(task) ? <Chip icon="event-busy" label="Skipped" tone="warning" /> : task.doneAt !== null && <Chip icon="check" label="Done" tone="success" />}
   </View>
 }

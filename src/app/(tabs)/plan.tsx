@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, isSleep, missedRepeats, pastBusy, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, skippedDays, stillRunning, weekProgress, type Task } from '../../domain/planner'
+import { addDays, dayStart, isFinished, isSkippedOnce, isSleep, missedRepeats, pastBusy, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, skippedDays, stillRunning, weekProgress, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { MissedCard } from '../../features/MissedPlanner'
 import { QuickAdd } from '../../features/QuickAdd'
@@ -18,7 +18,7 @@ import { useOpenAtNow } from '../../ui/useOpenAtNow'
 import { searchTasks } from '../../domain/search'
 import { SearchField } from '../../ui/SearchField'
 
-type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean; missed?: boolean; skipped?: boolean } | { at: number; kind: 'now' }
+type Item = { at: number; kind: 'task'; task: Task; upcoming?: boolean; missed?: boolean; skipped?: boolean; /** Skipped as a whole, not one of its days. */ once?: boolean } | { at: number; kind: 'now' }
 
 const weekStart = (day: number) => addDays(dayStart(day), -((new Date(day).getDay() + 6) % 7))
 
@@ -92,7 +92,7 @@ export default function PlanScreen() {
   const end = addDays(date, 1)
   const missed = useMemo(() => missedRepeats(plan.tasks, date, end, today), [plan.tasks, date, end, today])
   const items: Item[] = [
-    ...plan.tasks.filter((task) => task.workAt !== null && task.workAt >= date && task.workAt < end).map((task) => ({ at: task.workAt!, kind: 'task' as const, task })),
+    ...plan.tasks.filter((task) => task.workAt !== null && task.workAt >= date && task.workAt < end && !isSkippedOnce(task)).map((task) => ({ at: task.workAt!, kind: 'task' as const, task })),
     // Started before midnight and still going on.
     ...(isToday ? stillRunning(plan.tasks, now).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at } })) : []),
     // Later occurrences of repeating tasks, so every day they repeat shows them.
@@ -100,7 +100,7 @@ export default function PlanScreen() {
     ...missed.map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at, doneAt: null }, missed: true })),
     ...pastBusy(plan.tasks, date, end, today).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at, doneAt: null } })),
     // Skipped days stay, crossed out.
-    ...skippedDays(plan.tasks, date, end).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at, doneAt: null }, skipped: true })),
+    ...skippedDays(plan.tasks, date, end).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at, doneAt: null }, skipped: true, once: isSkippedOnce(task) && task.workAt === at })),
   ].sort((a, b) => a.at - b.at)
   const scheduled = items.filter((item) => item.kind === 'task' && (!item.task.busy || item.skipped)).length
   // While a task is going on, the now line crosses its card; otherwise it sits between tasks.
@@ -114,6 +114,7 @@ export default function PlanScreen() {
   const weekLabel = weekStart(date) === weekStart(today) ? 'This week' : 'Week of ' + relativeDay(weekStart(date), now)
   const due = plan.tasks.filter((task) => task.dueAt !== null && task.dueAt >= date && task.dueAt < end && (task.workAt === null || dayStart(task.workAt) !== date))
   // Ticked tasks stay in their list, crossed out, below the open ones.
+  const closedText = (task: Task) => (isSkippedOnce(task) ? 'Skipped · ' : 'Done · ') + relativeDay(task.doneAt!, now)
   const doneLast = (a: Task, b: Task) => Number(!!a.doneAt) - Number(!!b.doneAt) || (b.doneAt ?? 0) - (a.doneAt ?? 0)
   // Finished before today: folded away under one row, never removed.
   const anytime = plan.tasks.filter((task) => task.workAt === null && !task.busy).sort(doneLast)
@@ -137,7 +138,7 @@ export default function PlanScreen() {
       <T v="label" color={colors.muted}>{found.length ? found.length + (found.length === 1 ? ' task' : ' tasks') : 'No tasks match'}</T>
       {found.length ? <Card style={{ paddingVertical: 0 }}>
         {found.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === found.length - 1}
-          meta={task.doneAt ? 'Done · ' + relativeDay(task.doneAt, now)
+          meta={task.doneAt ? closedText(task)
             : task.workAt !== null ? relativeDay(task.workAt, now) + ', ' + clock(task.workAt) + ' · ' + minutesLabel(task.minutes)
             : 'Anytime · ' + minutesLabel(task.minutes)} />)}
       </Card> : <T v="bodySm" color={colors.muted}>Try another word. Titles, descriptions and checklist steps are searched.</T>}
@@ -153,7 +154,7 @@ export default function PlanScreen() {
         <T v="label" color={colors.danger}>Carried over from earlier</T>
       </View>
       {overdue.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === overdue.length - 1} onToday={task.doneAt ? undefined : () => void doToday(task)} onToggle={() => void setDone(task, !task.doneAt)}
-        meta={relativeDay(task.workAt!, now) + ', ' + clock(task.workAt!) + ' – ' + clock(task.workAt! + task.minutes * 60_000)} />)}
+        meta={(isSkippedOnce(task) ? 'Skipped · ' : '') + relativeDay(task.workAt!, now) + ', ' + clock(task.workAt!) + ' – ' + clock(task.workAt! + task.minutes * 60_000)} />)}
     </Card>}
 
     <View style={{ gap: 12 }}>
@@ -200,7 +201,7 @@ export default function PlanScreen() {
                   {reminderOffsets(task).length > 0 && !item.skipped && <Chip icon="notifications-none" label={reminderOffsets(task).length > 1 ? String(reminderOffsets(task).length) : reminderOffsets(task)[0] ? reminderOffsets(task)[0] + 'm' : 'At start'} />}
                 </View>
               </View>
-              {(item.skipped || item.missed) && !task.repeat ? null : item.skipped ? <Press label={'Bring back ' + task.title} haptic="select" onPress={() => void bringBack(task, item.at)} style={{ alignSelf: 'center', padding: 4 }}>
+              {(item.skipped || item.missed) && !task.repeat && !item.once ? null : item.skipped ? <Press label={'Bring back ' + task.title} haptic="select" onPress={() => void bringBack(task, item.at)} style={{ alignSelf: 'center', padding: 4 }}>
                 <MaterialIcons name="undo" size={25} color={colors.primary} />
               </Press> : upcoming && !isToday ? <View accessibilityLabel="Repeats on this day" style={{ alignSelf: 'center', padding: 4 }}>
                 <MaterialIcons name="event-repeat" size={24} color={colors.faint} />
@@ -223,23 +224,23 @@ export default function PlanScreen() {
     {due.length > 0 && <>
       <T v="label" color={colors.muted}>Due {isToday ? 'today' : relativeDay(date, now).toLowerCase()}</T>
       <Card style={{ paddingVertical: 0 }}>{due.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === due.length - 1} onToggle={() => void setDone(task, !task.doneAt)}
-        meta={'Due ' + clock(task.dueAt!) + ' · ' + minutesLabel(remainingMinutes(task))} />)}</Card>
+        meta={isSkippedOnce(task) ? 'Skipped' : 'Due ' + clock(task.dueAt!) + ' · ' + minutesLabel(remainingMinutes(task))} />)}</Card>
     </>}
 
     <T v="label" color={colors.muted}>Unscheduled · {openCount}</T>
     {unscheduled.length ? <Card style={{ paddingVertical: 0 }}>
       {unscheduled.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === unscheduled.length - 1} onToggle={() => void setDone(task, !task.doneAt)}
-        meta={task.doneAt ? 'Done · ' + relativeDay(task.doneAt, now) : undefined} />)}
+        meta={task.doneAt ? closedText(task) : undefined} />)}
     </Card> : <T v="bodySm" color={colors.muted}>Every open task has a work block.</T>}
     {oldDone.length > 0 && <Card style={{ paddingVertical: 0 }}>
-      <Press label={(showOld ? 'Hide ' : 'Show ') + oldDone.length + ' finished tasks'} haptic="select" onPress={() => setShowOld(!showOld)}
+      <Press label={(showOld ? 'Hide ' : 'Show ') + oldDone.length + ' closed tasks'} haptic="select" onPress={() => setShowOld(!showOld)}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 }}>
         <Tick on size={22} />
-        <T v="label" style={{ flex: 1 }}>Done · {oldDone.length}</T>
+        <T v="label" style={{ flex: 1 }}>{oldDone.every(isFinished) ? 'Done' : 'Done and skipped'} · {oldDone.length}</T>
         <MaterialIcons name={showOld ? 'expand-less' : 'expand-more'} size={24} color={colors.muted} />
       </Press>
       {showOld && oldDone.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === oldDone.length - 1}
-        onToggle={() => void setDone(task, false)} meta={'Done · ' + relativeDay(task.doneAt!, now)} />)}
+        onToggle={() => void setDone(task, false)} meta={closedText(task)} />)}
     </Card>}
 
     {weeks.length > 0 && <Card style={{ paddingVertical: 0 }}>
