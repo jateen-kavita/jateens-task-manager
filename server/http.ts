@@ -254,7 +254,8 @@ async function downloadAttachment(ownerId: string, id: string) {
 }
 
 /**
- * Deletes stored files that no note uses anymore (or, for a deleted account, all of them).
+ * Deletes stored files that no note has used for 30 days (or, for a deleted account, all of them). Until then a note that is
+ * brought back, from the trash or from a backup, finds its photos and recordings again.
  * Best effort: a failure here never fails the request; the next note change retries.
  */
 async function purgeAttachments(ownerId: string, everything: boolean) {
@@ -266,7 +267,7 @@ async function purgeAttachments(ownerId: string, everything: boolean) {
       return
     }
     const removed = await database().query<{ id: string; object_key: string }>(
-      `SELECT id,object_key FROM note_attachments WHERE owner_id=$1 AND deleted_at IS NOT NULL AND uploaded_at IS NOT NULL`, [ownerId])
+      `SELECT id,object_key FROM note_attachments WHERE owner_id=$1 AND deleted_at < now() - interval '30 days' AND uploaded_at IS NOT NULL`, [ownerId])
     for (const row of removed.rows) {
       await store.delete(row.object_key)
       await database().query('UPDATE note_attachments SET uploaded_at=NULL WHERE owner_id=$1 AND id=$2 AND deleted_at IS NOT NULL', [ownerId, row.id])
