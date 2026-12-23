@@ -1,12 +1,12 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Image, Modal, Pressable, ScrollView, View } from 'react-native'
+import { Image, Pressable, ScrollView, View } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
 import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus,
   useAudioRecorder, useAudioRecorderState } from 'expo-audio'
 import type { Attachment } from '../domain/planner'
 import { mmss } from '../ui/format'
 import { Press, T } from '../ui/kit'
-import { useCovered } from '../ui/cover'
+import { PhotoViewer } from '../ui/PhotoViewer'
 import { neu, radius } from '../ui/theme'
 import { useStore } from './store'
 import { fileFor, importFile, watchAttachments } from './attachments'
@@ -20,11 +20,11 @@ function useDownloads() {
   useEffect(() => watchAttachments(bump), [])
 }
 
-function Photo({ item, onOpen, onRemove }: { item: Attachment; onOpen: (uri: string) => void; onRemove?: () => void }) {
+function Photo({ item, onOpen, onRemove }: { item: Attachment; onOpen: () => void; onRemove?: () => void }) {
   const { colors } = useStore()
   const file = fileFor(item)
   return <View style={{ width: 76, height: 76 }}>
-    <Press label="Open photo" onPress={() => file.exists && onOpen(file.uri)}
+    <Press label="Open photo" onPress={() => file.exists && onOpen()}
       style={[neu(colors).raised, { width: 76, height: 76, borderRadius: radius.md, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }]}>
       {file.exists ? <Image source={{ uri: file.uri }} style={{ width: 76, height: 76 }} />
         : <MaterialIcons name="cloud-download" size={22} color={colors.faint} />}
@@ -73,24 +73,19 @@ function Remove({ onPress }: { onPress: () => void }) {
   </Pressable>
 }
 
-/** A row of photo thumbnails and voice notes. */
+/** A row of photo thumbnails and voice notes. Photos open full screen, where they can be zoomed. */
 export function AttachmentStrip({ items, onRemove }: { items: Attachment[]; onRemove?: (id: string) => void }) {
   useDownloads()
-  const covered = useCovered()
-  const [viewing, setViewing] = useState<string | null>(null)
+  const [viewing, setViewing] = useState<number | null>(null)
   if (!items.length) return null
+  const photos = items.filter((item) => item.kind === 'image' && fileFor(item).exists)
   return <>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 8, paddingHorizontal: 4 }}>
       {items.map((item) => item.kind === 'image'
-        ? <Photo key={item.id} item={item} onOpen={setViewing} onRemove={onRemove && (() => onRemove(item.id))} />
+        ? <Photo key={item.id} item={item} onOpen={() => setViewing(photos.indexOf(item))} onRemove={onRemove && (() => onRemove(item.id))} />
         : <Voice key={item.id} item={item} onRemove={onRemove && (() => onRemove(item.id))} />)}
     </ScrollView>
-    <Modal visible={!!viewing && !covered} transparent animationType="fade" onRequestClose={() => setViewing(null)}>
-      <Pressable accessibilityLabel="Close photo" onPress={() => setViewing(null)}
-        style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.94)', justifyContent: 'center' }}>
-        {viewing && <Image source={{ uri: viewing }} resizeMode="contain" style={{ width: '100%', height: '80%' }} />}
-      </Pressable>
-    </Modal>
+    <PhotoViewer photos={photos.map((item) => fileFor(item).uri)} start={viewing} onClose={() => setViewing(null)} />
   </>
 }
 
