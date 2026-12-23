@@ -37,8 +37,10 @@ const barePattern = /\b(?:at\s+(\d{1,2})(?=\s*$|\s*,|\s+(?:today|aaj|tonight|tom
 const bareRangePattern = /\b(from\s+|at\s+)?(\d{1,2})(?:[:.]([0-5]\d))?\s*(?:-|–|to|till|until)\s*(\d{1,2})(?:[:.]([0-5]\d))?(?=\s*$|\s*,|\s+(?:today|aaj|tonight|tomorrow|tmrw|kal|parso|on|every|daily|roz|weekdays?|mon|tue|wed|thu|fri|sat|sun)\w*)/i
 const countedWords = /\b(?:chapters?|ch|pages?|pg|units?|lessons?|questions?|ques|q|qs|nos?|sections?|topics?|parts?|levels?|sets?|exercises?|ex|episodes?|ep|verses?|steps?|days?|weeks?|years?|ages?|score|ratio|articles?|modules?|videos?|lectures?|rows?|seats?|rooms?|std|marks?)\.?\s*$/i
 const dayPartPattern = /\b(?:in\s+the\s+)?(subah|savere|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\b(?:\s+(?:ko|me|mein))?/i
-/** "tomorrow 11-1 study": a range right after a day, whatever follows it. Only across noon, as "tomorrow 5-10 pages" is no time. */
+/** "tomorrow 11-1 study": a range right after a day, whatever follows it. Not for amounts, as in "tomorrow 5-10 pages". */
 const dayRangePattern = words('(?<=\\b(?:' + dayWords + ')\\s+)(at\\s+|from\\s+)?(\\d{1,2})(?:[:.]([0-5]\\d))?\\s*(?:-|–|to|till|until)\\s*(\\d{1,2})(?:[:.]([0-5]\\d))?')
+const amounts = /^\s*(?:chapters?|ch|pages?|pg|units?|lessons?|questions?|ques|qs?|sections?|topics?|parts?|sets?|exercises?|episodes?|steps?|days?|weeks?|months?|years?|articles?|modules?|videos?|lectures?|marks?|sums?|papers?|tests?|kgs?|kilos?|grams?|gm|g|km|litres?|liters?|l|ml|rs|rupees|k|lakhs?|packets?|boxes|bottles?|pieces?|pcs|copies|people|persons?|friends|clients?|leads?|calls?|times?|rounds?|laps?|reps?|glass(?:es)?|cups?)\b/i
+const buying = /^\s*(?:buy|get|bring|order|eat|drink|pay|send|print|take)\b/i
 /** "24/01" or "24/1/2027": day first, as written in India. */
 const slashPattern = /\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(20\d\d|\d\d))?\b(?!\s*(?:hours?|hrs?|cups?|marks?))/i
 const duePattern = words('(?:due|by)\\s+(' + dayWords + ')')
@@ -105,7 +107,18 @@ export function parseSmartCapture(input: string, now: number, day: number | null
   if (withPart) rest = rest.replace(withPart[0], withPart[1])
   const hint = withPart?.[2] ?? (/\btonight\b/i.test(rest) ? 'night' : morningWords.test(rest) ? 'morning' : undefined)
   const due = take(duePattern)
-  const daily = take(dailyPattern), workdays = daily ? null : take(workdaysPattern), weekly = daily || workdays ? null : take(weeklyPattern) ?? take(weekdayListPattern)
+  // "Gym mon wed" and "mon wed fri" repeat; two days in front of other words ("Mon Tue meeting notes") are part of the name.
+  let dayName: string | null = null
+  const listed = () => {
+    const match = rest.match(weekdayListPattern)
+    if (!match) return null
+    const count = match[1].match(new RegExp('\\b(?:' + weekdayWords + ')\\b', 'gi'))!.length
+    if (count > 2 || /^\s*(?:$|,|\d|at\b|from\b|for\s+\d|in\s+the\b|subah|morning|afternoon|dopahar|evening|shaam|sham|night|raat)/i.test(rest.slice(match.index! + match[0].length))) return take(weekdayListPattern)
+    dayName = match[1]
+    rest = rest.replace(match[1], '\u0002')
+    return null
+  }
+  const daily = take(dailyPattern), workdays = daily ? null : take(workdaysPattern), weekly = daily || workdays ? null : take(weeklyPattern) ?? listed()
   const everyWeek = !daily && !workdays && !weekly && !!take(/\bevery\s+week\b/i)
   const long = take(longPattern)
   const duration = long ? null : take(durationPattern)
@@ -117,7 +130,8 @@ export function parseSmartCapture(input: string, now: number, day: number | null
   const spoken = baje && /baje|tak/i.test(baje[0]) ? [baje[0], 'from', baje[1], baje[2], baje[3], baje[4]] : null
   let bareRange: (string | undefined)[] | null = range || time ? null : spoken ?? rest.match(bareRangePattern) ?? rest.match(dayRangePattern)
   const crossesNoon = !!bareRange && Number(bareRange[2]) >= 7 && Number(bareRange[2]) <= 12 && Number(bareRange[4]) <= 6
-  if (bareRange && !spoken && !crossesNoon && !rest.match(bareRangePattern)) bareRange = null
+  if (bareRange && !spoken && !crossesNoon && !rest.match(bareRangePattern)
+    && (buying.test(rest) || amounts.test(rest.slice(rest.indexOf(bareRange[0]!) + bareRange[0]!.length)))) bareRange = null
   if (bareRange && ((!bareRange[1] && !bareRange[3] && !bareRange[5] && countedWords.test(rest.slice(0, rest.indexOf(bareRange[0]!)))) || Number(bareRange[2]) > 23 || Number(bareRange[4]) > 23
     // "2-1" is a score and "12-1" a date: a plain dash only means a time when it goes forward.
     || (!bareRange[1] && /[-–]/.test(bareRange[0]!) && Number(bareRange[4]) <= Number(bareRange[2])
@@ -182,14 +196,19 @@ export function parseSmartCapture(input: string, now: number, day: number | null
     : weekly ? { every: 'week', days: [...new Set((weekly[1].match(new RegExp(weekdayWords, 'gi')) ?? []).map((name) => weekdays.indexOf(name.toLowerCase().slice(0, 3))))].sort() }
     : everyWeek ? { every: 'week', days: [new Date(date ?? (word ? addDays(now, dayOffset(word[1], now)) : day ?? now)).getDay()] } : undefined
   let workAt: number | null = null
+  let passed: number | null = null
   const given = date ?? (word ? dayStart(addDays(now, dayOffset(word[1], now))) : null)
   if (at !== null || given !== null || repeat) {
     const base = given ?? (day !== null ? dayStart(day) : dayStart(now))
+    // "Today at 8" in the evening is 8 PM: without AM or PM, the half of the day that is still to come.
+    if (at !== null && at < 12 * 60 && !range && !time && !part && base === dayStart(now) && given !== null && !(clock?.[1] ?? '').startsWith('0')
+      && base + at * 60_000 < now && base + (at + 12 * 60) * 60_000 >= now) at += 12 * 60
     const clockMinutes = at ?? (withPart || word?.[1].toLowerCase() === 'tonight' ? partHour(hint!) * 60 : 9 * 60)
     workAt = new Date(base).setHours(Math.floor(clockMinutes / 60), clockMinutes % 60, 0, 0)
     if (workAt < now && given === null) workAt = addDays(workAt, 1)
-    // "Buy milk today" in the evening: the next free half hour, or no time when the day is nearly over.
-    if (workAt < now && at === null && !repeat && base === dayStart(now)) {
+    // "Buy milk today" in the evening, or today at a time that is over: the next half hour, or no time when the day is nearly over.
+    if (at !== null && given !== null && workAt + (minutes ?? 25) * 60_000 <= now && !repeat && base === dayStart(now)) passed = workAt
+    if (workAt < now && (at === null || passed !== null) && !repeat && base === dayStart(now)) {
       const soon = Math.ceil((now + 15 * 60_000) / 1_800_000) * 1_800_000
       workAt = soon <= new Date(now).setHours(22, 30, 0, 0) ? soon : null
     }
@@ -201,7 +220,12 @@ export function parseSmartCapture(input: string, now: number, day: number | null
   }
   const dueAt = due ? new Date(addDays(now, dayOffset(due[1], now))).setHours(due[1].toLowerCase() === 'tonight' ? 21 : 18, 0, 0, 0) : null
   const tidy = (value: string) => value.replace(/\s{2,}/g, ' ').replace(/\s+([,.])/g, '$1').replace(/^[\s,.-]+|[\s,.-]+$/g, '')
+  if (dayName) rest = rest.replace('\u0002', dayName)
+  const note = other && !repeat ? 'Daymark repeats daily or on weekdays. This one is added once.'
+    : passed !== null ? new Date(passed).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ' has already passed today, so '
+      + (workAt === null ? 'it is added without a time.' : 'it moves to the next half hour.')
+    : dayName ? 'Added once. To repeat it, write "every ' + dayName + '".' : undefined
   const title = tidy(tidy(rest).replace(/\s+(at|on|with|for|by|from)$/i, ''))
   return { title: title ? title[0].toUpperCase() + title.slice(1) : '', minutes, workAt, reminder: reminder ? Number(reminder[1]) : null, dueAt, ...(repeat ? { repeat } : {}),
-    ...(other && !repeat ? { note: 'Daymark repeats daily or on weekdays. This one is added once.' } : {}) }
+    ...(note ? { note } : {}) }
 }
