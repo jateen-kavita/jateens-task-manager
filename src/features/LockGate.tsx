@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, AppState, Image, Keyboard, Modal, Pressable, StyleSheet, View } from 'react-native'
+import { StatusBar } from 'expo-status-bar'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { authenticateFaceId, expoGo, getLock, makeLock, storeLock, supportsFaceId, validPin, verifyPin, type LockConfig } from '../platform/appLock'
 import { play } from '../platform/sounds'
@@ -151,6 +152,8 @@ export function LockGate({ children }: { children: ReactNode }) {
       <View style={{ flex: 1 }} accessibilityElementsHidden={showGate} importantForAccessibility={showGate ? 'no-hide-descendants' : 'auto'}>{ready && children}</View>
     </CoverContext.Provider>
     {showGate && <View accessibilityViewIsModal style={[StyleSheet.absoluteFill, { zIndex: 10, backgroundColor: dark.canvas }]}>
+      {/* The lock is always dark, also in the light theme: without this the clock would be black on black. */}
+      <StatusBar style="light" />
       <ThemeContext.Provider value={dark}>
         <SafeAreaView style={styles.gate}>
           {!ready || !locked ? <View style={{ alignItems: 'center', gap: 16 }}>
@@ -193,6 +196,7 @@ export function PinSetup() {
     return true
   }
   return <ThemeContext.Provider value={dark}>
+    <StatusBar style="light" />
     <SafeAreaView style={styles.gate}>
       <PinPad title={first === null ? 'Create your PIN' : 'Confirm your PIN'} message={message} onComplete={complete}
         subtitle={first === null

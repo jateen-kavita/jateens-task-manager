@@ -172,7 +172,11 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
     { text: draft.repeat ? 'Delete every day' : 'Delete', style: 'destructive', onPress: () => void deleteTask(original!).then((ok) => { if (ok) guard.leave() }) },
   ])
 
-  return <Screen header={<NavHeader title={isNew ? 'Add Task' : 'Details'} back={isNew ? 'Cancel' : 'Back'} onBack={close} rightWidth={132}
+  const footer = isNew ? <SlideAction label={saving ? 'Adding…' : draft.busy ? 'Add Busy Time →' : 'Add Task to Schedule →'} onPress={() => void commit()} />
+    : draft.doneAt || draft.busy ? undefined : <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
+      onPress={() => dirty ? void commit((task) => { guard.leave(); void startFocus(task) }) : (guard.leave(), void startFocus(draft))} />
+
+  return <Screen footer={footer} header={<NavHeader title={isNew ? 'Add Task' : 'Details'} back={isNew ? 'Cancel' : 'Back'} onBack={close} rightWidth={132}
     right={!isNew ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Press label="Delete task" onPress={remove} style={[neu(colors).raised, styles.icon]}>
         <MaterialIcons name="delete-outline" size={19} color={colors.danger} />
@@ -363,12 +367,6 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
         })}
       </View>
     </Card>
-
-    {isNew ? <SlideAction label={saving ? 'Adding…' : draft.busy ? 'Add Busy Time →' : 'Add Task to Schedule →'} onPress={() => void commit()} />
-      : <>
-        {!draft.doneAt && !draft.busy && <SlideAction label={'Start ' + minutesLabel(remainingMinutes(draft)) + ' →'}
-          onPress={() => dirty ? void commit((task) => { guard.leave(); void startFocus(task) }) : (guard.leave(), void startFocus(draft))} />}
-      </>}
 
     <DateTimeSheet visible={picker === 'work'} title="Starts on" value={draft.workAt} onClose={() => setPicker(null)}
       onChange={(workAt) => {

@@ -29,7 +29,7 @@ function Navigator() {
       <Stack.Screen name="task/new" options={{ fullScreenGestureEnabled: false }} />
       <Stack.Screen name="task/[id]" options={{ fullScreenGestureEnabled: false }} />
       <Stack.Screen name="focus" options={{ fullScreenGestureEnabled: false }} />
-      <Stack.Screen name="completed" options={{ animation: 'fade_from_bottom', gestureEnabled: false }} />
+      <Stack.Screen name="completed" options={{ statusBarStyle: 'light', animation: 'fade_from_bottom', gestureEnabled: false }} />
       <Stack.Screen name="replan" />
       <Stack.Screen name="note/[id]" />
       <Stack.Screen name="settings" />

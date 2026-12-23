@@ -152,7 +152,7 @@ export default function Calendar() {
                 label={'Add task ' + new Date(at).toLocaleString()} haptic="select"
                 onPress={() => router.push({ pathname: '/task/new', params: { at: String(at > now ? at : '') } })}>
                 <View style={[{ backgroundColor: emptySlot[colors.scheme], borderRadius: radius.md, height: minutes / 60 * ROW - 6, justifyContent: 'center', paddingHorizontal: 8 }]}>
-                  <MaterialIcons name="add" size={14} color={colors.faint} style={{ opacity: past ? 0.25 : 0.6 }} />
+                  <MaterialIcons name="add" size={14} color={colors.faint} style={{ opacity: past ? 0.3 : 0.8 }} />
                 </View>
               </Press>
             }))}
@@ -168,7 +168,7 @@ export default function Calendar() {
                   const sleep = isSleep(span)
                   const { solid, soft, on: color } = sleep ? { solid: colors.faint, soft: colors.inset, on: colors.ink } : tints[span.color]
                   return <Press key={key} label={span.title + ', ' + span.range} onPress={span.onPress}>
-                    <View style={{ height: each, backgroundColor: soft, borderLeftWidth: 3, borderLeftColor: solid, opacity: span.tone !== 'task' && span.tone !== 'block' ? 0.6 : 1, borderStyle: span.tone === 'missed' || span.tone === 'skipped' ? 'dashed' : 'solid', paddingHorizontal: 6,
+                    <View style={{ height: each, backgroundColor: soft, borderLeftWidth: 3, borderLeftColor: solid, opacity: span.tone !== 'task' && span.tone !== 'block' ? 0.8 : 1, borderStyle: span.tone === 'missed' || span.tone === 'skipped' ? 'dashed' : 'solid', paddingHorizontal: 6,
                       paddingVertical: each > 50 ? 6 : 0, borderRadius: each > 50 ? radius.md : radius.xs, overflow: 'hidden', ...(sleep && { boxShadow: colors.shadow.inset, borderLeftWidth: 0, paddingLeft: 9 }), justifyContent: each > 50 ? 'flex-start' : 'center' }}>
                       {tile.titled && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                         {span.tone === 'block' && <MaterialIcons name="lock-outline" size={12} color={color} />}

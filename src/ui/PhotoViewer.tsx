@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Image, Modal, Pressable, ScrollView, useWindowDimensions, View, type GestureResponderEvent, type ScrollViewInstance } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
+import { StatusBar } from 'expo-status-bar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useCovered } from './cover'
 import { T } from './kit'
@@ -38,6 +39,7 @@ export function PhotoViewer({ photos, start, onClose }: { photos: string[]; star
   useEffect(() => { if (start !== null) setPage(start) }, [start])
   return <Modal visible={start !== null && !covered} transparent animationType="fade" onRequestClose={onClose}>
     <View style={{ flex: 1, backgroundColor: '#000' }}>
+      {start !== null && <StatusBar style="light" />}
       <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} contentOffset={{ x: (start ?? 0) * width, y: 0 }} contentInsetAdjustmentBehavior="never"
         onMomentumScrollEnd={(event) => setPage(Math.round(event.nativeEvent.contentOffset.x / width))}>
         {photos.map((uri, i) => <Zoomable key={uri + i} uri={uri} width={width} height={height} />)}

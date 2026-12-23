@@ -1,6 +1,7 @@
 import { useState, type ComponentProps, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View,
   type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
+import { useKeyboardOpen } from './useKeyboardOpen'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { setHaptics, tapFeedback } from './feedback'
 import { useCovered } from './cover'
@@ -142,22 +143,35 @@ export function NavHeader({ back, title, right, rightWidth = 80, onBack }: { bac
   </View>
 }
 
-export function Screen({ children, scroll = true, tabbar = false, header, openAt }: {
+export function Screen({ children, scroll = true, tabbar = false, header, footer, openAt }: {
   children: ReactNode; scroll?: boolean; tabbar?: boolean; header?: ReactNode
+  /** A slide button that stays at the bottom while the screen scrolls under it. */
+  footer?: ReactNode
   /** From useOpenAtNow: lets the screen scroll itself to the current time. */
   openAt?: { scroll: RefObject<ComponentRef<typeof ScrollView> | null>; content: RefObject<ComponentRef<typeof View> | null> }
 }) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  const typing = useKeyboardOpen()
+  // Above the keyboard there is no home indicator to stay clear of.
+  const below = typing ? 8 : Math.max(insets.bottom, 12)
   const pad = { paddingHorizontal: space.page, paddingTop: header ? space.lg : insets.top + 8,
-    paddingBottom: (tabbar ? space.tabbar : 32) + insets.bottom, gap: space.lg }
+    paddingBottom: footer ? space.footer + below : (tabbar ? space.tabbar : 32) + insets.bottom, gap: space.lg }
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: header ? insets.top : 0 }}>
     {header}
+    <View style={{ flex: 1 }}>
     {scroll ? <ScrollView keyboardShouldPersistTaps="handled" ref={openAt?.scroll} showsVerticalScrollIndicator={false}>
       <View ref={openAt?.content} collapsable={false} style={pad}>{children}</View>
     </ScrollView>
       : <View style={[{ flex: 1 }, pad]}>{children}</View>}
+    {!!footer && <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 26, paddingHorizontal: space.page, paddingBottom: below }}>
+      {/* What scrolls under it fades out, and is gone below the middle of the button. */}
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 56, bottom: 0, backgroundColor: colors.canvas }} />
+      <View pointerEvents="none" style={[{ position: 'absolute', left: 0, right: 0, top: 0, height: 56 }, { experimental_backgroundImage: `linear-gradient(180deg, ${colors.canvas}00 0%, ${colors.canvas}D9 50%, ${colors.canvas} 100%)` }]} />
+      <View style={[neu(colors).raised, { borderRadius: radius.full, borderColor: colors.scheme === 'light' ? colors.shadow.edge : colors.line }]}>{footer}</View>
+    </View>}
+    </View>
   </KeyboardAvoidingView>
 }
 
