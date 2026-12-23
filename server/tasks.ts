@@ -34,10 +34,12 @@ function onDay(at: number, date: string, zone: string) {
 const repeatsOn = (task: Task, date: string) => task.repeat!.every === 'day' || task.repeat!.days.includes(new Date(date + 'T00:00:00Z').getUTCDay())
 const skippedOn = (task: Task, date: string, zone: string) => !!task.skips?.some((at) => localDay(at, zone) === date)
 /** When `task` happens on `date`, or null when it doesn't (or that day was already ticked or skipped). */
-export function timeOn(task: Task, date: string, zone: string, ids: ReadonlySet<string>): number | null {
+export function timeOn(task: Task, date: string, zone: string, ids: ReadonlySet<string>, today = date): number | null {
   if (task.workAt === null) return null
   const own = localDay(task.workAt, zone)
   if (own === date) return task.workAt
+  // Before its open day nothing is coming, and a task that starts later has no earlier days at all.
+  if (date < own && (date >= today || (own > today && !task.skips?.length && ![...ids].some((id) => id.startsWith(task.id + '@'))))) return null
   if (!task.repeat || task.doneAt !== null || !repeatsOn(task, date) || skippedOn(task, date, zone)) return null
   const at = onDay(task.workAt, date, zone)
   return ids.has(occurrenceId(task.id, at)) || ids.has(task.id + '@' + date) ? null : at
@@ -73,11 +75,11 @@ export type DayTask = { id: string; title: string; date: string; startsAt: strin
 const describe = (task: Task, date: string, at: number | null): DayTask => ({ id: task.id, title: task.title, date,
   startsAt: at === null ? null : new Date(at).toISOString(), minutes: task.minutes, done: task.doneAt !== null, repeats: !!task.repeat, busy: !!task.busy })
 
-function dayList(records: Map<string, Record>, date: string, zone: string) {
+function dayList(records: Map<string, Record>, date: string, zone: string, now: number) {
   const tasks = [...records.values()].flatMap(({ task }) => task ? [task] : [])
   const ids = takenIds(tasks, zone)
   return tasks.flatMap((task) => {
-    const at = timeOn(task, date, zone, ids)
+    const at = timeOn(task, date, zone, ids, localDay(now, zone))
     return at === null ? [] : [{ task, at }]
   }).sort((a, b) => a.at - b.at)
 }
@@ -86,7 +88,7 @@ export async function listDay(ownerId: string, date: string | null, zone: string
   const day = date ?? localDay(now, zone)
   const records = await load(ownerId, deps)
   const anytime = [...records.values()].flatMap(({ task }) => task && task.workAt === null && task.doneAt === null ? [describe(task, day, null)] : [])
-  return { date: day, timezone: zone, tasks: dayList(records, day, zone).map(({ task, at }) => describe(task, day, at)), anytime }
+  return { date: day, timezone: zone, tasks: dayList(records, day, zone, now).map(({ task, at }) => describe(task, day, at)), anytime }
 }
 
 export type ActionResult = { status: 'done'; task: DayTask } | { status: 'none' } | { status: 'choose'; tasks: DayTask[] } | { status: 'busy' }
@@ -95,7 +97,7 @@ export async function actOnTask(ownerId: string, action: 'tick' | 'skip', find: 
   deps: TaskDeps, now = Date.now()): Promise<ActionResult> {
   const day = date ?? localDay(now, zone)
   const records = await load(ownerId, deps)
-  const open = dayList(records, day, zone).filter(({ task }) => task.doneAt === null)
+  const open = dayList(records, day, zone, now).filter(({ task }) => task.doneAt === null)
   if (action === 'tick') for (const { task } of records.values()) if (task && task.workAt === null && task.doneAt === null) open.push({ task, at: NaN })
   const wanted = find.title?.trim().toLowerCase()
   const exact = open.filter(({ task }) => find.id ? task.id === find.id : task.title.toLowerCase() === wanted)
