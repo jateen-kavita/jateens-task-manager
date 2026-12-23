@@ -2,7 +2,7 @@ import { addDays, dayStart, isSleep, minutesUntilLabel, reminderOffsets, repeats
 import { onBreak, roundEnds, sessionAt } from './rounds.ts'
 
 /** One phone alert. `extra` marks an early warning ("Starts in 10 min") whose task also has a later alert. */
-export type Alert = { key: string; title: string; body: string; at: number; taskId?: string; extra?: boolean }
+export type Alert = { key: string; title: string; body: string; at: number; taskId?: string; extra?: boolean; /** Opens the focus screen. */ focus?: boolean }
 
 const DAY = 86_400_000
 /** iOS keeps at most 64 waiting alerts per app. */
@@ -21,8 +21,10 @@ export function wantedAlerts(plan: Plan, now: number): Alert[] {
     // One alert per reminder: "Starts in 30 min", "Starts in 10 min", "Starting now". Repeating tasks get their coming days too.
     if (task.workAt !== null) {
       const offsets = reminderOffsets(task)
+      // Someone already working on it doesn't need to hear that it starts.
+      const focusing = plan.session?.taskId === task.id ? plan.session.at ?? task.workAt : null
       for (const start of [task.workAt, ...repeatsBetween(task, now, now + 14 * DAY, plan.tasks)]) {
-        offsets.forEach((offset, i) => add('work' + offset + '@' + start, start - offset * 60_000,
+        if (start !== focusing) offsets.forEach((offset, i) => add('work' + offset + '@' + start, start - offset * 60_000,
           offset ? 'Starts in ' + minutesUntilLabel(offset) + '.' : 'Starting now.', i < offsets.length - 1))
       }
     }
@@ -62,7 +64,7 @@ function focusAlerts(plan: Plan, now: number): Alert[] {
     const [title, body] = !next ? ['Focus time is over', name + ': mark it done or plan the rest.']
       : next.kind === 'break' ? ['Time for a break', minutes + '. Well done so far.'] : [resting ? 'Break is over' : 'Focus', 'Next: focus for ' + minutes + '.']
     resting = next?.kind === 'break'
-    return { key: 'focus:' + (next?.kind ?? 'end') + ':' + at, title, body, at }
+    return { key: 'focus:' + (next?.kind ?? 'end') + ':' + at, title, body, at, focus: true }
   })
 }
 

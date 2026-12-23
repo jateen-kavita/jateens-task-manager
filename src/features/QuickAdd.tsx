@@ -48,6 +48,7 @@ export function QuickAdd({ day }: { day: number }) {
     {!!parsed && <View style={{ paddingHorizontal: 14 }}>
       <T v="titleSm" numberOfLines={1}>{parsed.title || 'Name missing'}</T>
       <T v="bodySm" color={colors.primary}>{when}</T>
+      {parsed.note && <T v="bodySm" color={colors.warning}>{parsed.note}</T>}
     </View>}
   </View>
 }

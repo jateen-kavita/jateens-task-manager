@@ -3,7 +3,7 @@ import { HStack, Image, Spacer, Text, VStack } from '@expo/ui/swift-ui'
 import { font, foregroundStyle, lineLimit, padding } from '@expo/ui/swift-ui/modifiers'
 
 export type NextUpProps = {
-  /** "NOW", "UP NEXT", "BUSY" or "ALL CLEAR" */
+  /** "NOW", "FOCUSING", "UP NEXT", "BUSY" or "ALL CLEAR" */
   heading: string
   title: string
   /** "3:00 – 3:30 PM" or "Nothing else today" */

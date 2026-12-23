@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { fitMissed, missedWork, type Missed } from '../domain/planner'
 import { minutesLabel, relativeDateTime } from '../ui/format'
 import { Card, IconTile, Press, PrimaryButton, SecondaryButton, Sheet, T, Tick } from '../ui/kit'
+import { forgetKept, useKept } from '../ui/useKept'
 import { useAppLock } from './LockGate'
 import { useStore } from './store'
 import { TaskTile } from './TaskBits'
@@ -27,6 +28,7 @@ export function MissedCard() {
 /** Shows where each missed task would go before anything moves. */
 export function MissedPlanner() {
   const { planning, setPlanning } = useStore()
+  useEffect(() => { if (!planning) forgetKept('missed:') }, [planning])
   const hidden = useAppLock()?.protectedView ?? false
   return <Sheet visible={planning && !hidden} onClose={() => setPlanning(false)} title="Plan missed work">
     {planning && <Choices />}
@@ -36,9 +38,9 @@ export function MissedPlanner() {
 function Choices() {
   const { plan, colors, planMissed, setPlanning } = useStore()
   // The times stay as shown while this is open.
-  const [stamp] = useState(Date.now)
+  const [stamp] = useKept('missed:stamp', Date.now)
   const items = useMemo(() => missedWork(plan, stamp), [plan, stamp])
-  const [flipped, setFlipped] = useState<Record<string, boolean>>({})
+  const [flipped, setFlipped] = useKept<Record<string, boolean>>('missed:flipped', () => ({}))
   const [saving, setSaving] = useState(false)
   const isOn = (item: Missed) => item.optional === !!flipped[keyOf(item)]
   const chosen = items.filter(isOn)
@@ -53,7 +55,7 @@ function Choices() {
       {items.map((item, i) => {
         const on = isOn(item), time = on ? times[chosen.indexOf(item)] : null
         return <Press key={keyOf(item)} role="checkbox" selected={on} haptic="select" label={item.task.title}
-          onPress={() => setFlipped((current) => ({ ...current, [keyOf(item)]: !current[keyOf(item)] }))}>
+          onPress={() => setFlipped({ ...flipped, [keyOf(item)]: !flipped[keyOf(item)] })}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: i === items.length - 1 ? 0 : 1, borderBottomColor: colors.line }}>
             <TaskTile task={item.task} size={40} />
             <View style={{ flex: 1, gap: 2 }}>

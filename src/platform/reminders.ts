@@ -40,7 +40,7 @@ export function reconcileReminders(plan:Plan,scope:string) {
       if (item.at<=Date.now()) continue
       await Notifications.scheduleNotificationAsync({identifier,
         content:item.taskId ? {title:item.title,body:item.body,categoryIdentifier:'daymark-task',
-          data:{scope,taskId:item.taskId},sound:'default'} : {title:item.title,body:item.body,data:{scope},sound:'default'},
+          data:{scope,taskId:item.taskId},sound:'default'} : {title:item.title,body:item.body,data:item.focus ? {scope,focus:true} : {scope},sound:'default'},
         trigger:{type:Notifications.SchedulableTriggerInputTypes.DATE,date:new Date(item.at)},
       })
     }
@@ -56,11 +56,12 @@ export function watchReminderActions(handler:(action:string,taskId:string,scope:
   const dispatch=(response:Notifications.NotificationResponse | null) => {
     if (!alive || !response) return
     const request=response.notification.request
-    const {scope,taskId}=request.content.data ?? {}
+    const {scope,taskId,focus}=request.content.data ?? {}
+    const target=focus===true ? '' : taskId
     const eventKey=request.identifier+':'+response.actionIdentifier
-    if (!request.identifier.startsWith(prefix) || typeof scope!=='string' || typeof taskId!=='string' || seen.has(eventKey)) return
+    if (!request.identifier.startsWith(prefix) || typeof scope!=='string' || typeof target!=='string' || seen.has(eventKey)) return
     seen.add(eventKey)
-    handler(response.actionIdentifier,taskId,scope==='daymark-local' ? 'local' : scope,alertDay(request.identifier))
+    handler(focus===true ? 'focus' : response.actionIdentifier,target,scope==='daymark-local' ? 'local' : scope,alertDay(request.identifier))
     void Notifications.clearLastNotificationResponseAsync().catch(()=>undefined)
   }
   const subscription=Notifications.addNotificationResponseReceivedListener(dispatch)

@@ -1,8 +1,10 @@
 import { addDays, dayStart, nextOccurrence, type Repeat } from '../domain/planner.ts'
 
-export type Capture = { title: string; minutes: number | null; workAt: number | null; reminder: number | null; dueAt: number | null; repeat?: Repeat }
+export type Capture = { title: string; minutes: number | null; workAt: number | null; reminder: number | null; dueAt: number | null; repeat?: Repeat
+  /** Something that was asked for but can't be done, to say before the task is added. */
+  note?: string }
 
-const dayWords = 'today|aaj|tonight|tomorrow|tmrw|kal|parso|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?'
+const dayWords = 'day\\s+after\\s+tomorrow|today|aaj|tonight|tomorrow|tmrw|kal|parso|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?'
 const weekdayWords = 'mon(?:days?)?|tue(?:s(?:days?)?)?|wed(?:nesdays?)?|thu(?:rs(?:days?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?'
 const monthWords = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?'
 const words = (source: string) => new RegExp('\\b' + source + '\\b', 'i')
@@ -11,16 +13,32 @@ const durationPattern = /\b(\d{1,4}(?:\.\d)?)[- ]?(minutes?|mins?|m|hours?|hrs?|
 const reminderPattern = /,?\s*(?:with\s+)?(?:a\s+)?(\d{1,4})[- ]?(?:minutes?|mins?|m)\s+(?:prior|before)(?:\s+reminder)?/i
 const rangePattern = /\b(?:from\s+|at\s+)?(\d{1,2})(?:[:.]([0-5]\d))?\s*(am|pm)?\s*(?:-|–|to|till|until)\s*(\d{1,2})(?:[:.]([0-5]\d))?\s*(am|pm)\b/i
 const timePattern = /\b(?:at\s+)?(\d{1,2})(?:[:.]([0-5]\d))?\s*(am|pm)\b/i
-const clockPattern = /\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/
-const dayPattern = words('(?:on\\s+)?(' + dayWords + ')')
+const clockPattern = /\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b|\bat\s+([01]?\d|2[0-3])\.([0-5]\d)\b/i
+const dayPattern = words('(?:(?:on|this|next|coming)\\s+)?(' + dayWords + ')')
+const parts = 'subah|savere|morning|dopahar|afternoon|shaam|sham|evening|raat|night'
+/** "tomorrow morning", "kal raat": the part of the day belongs to the day, with or without a time. */
+const dayWithPart = words('(' + dayWords + ')\\s+(' + parts + ')')
+/** "in 2 hours", "after 30 min", "2 ghante baad": a moment counted from now, not a length. */
+const fromNowPattern = /\b(?:in|after)\s+(\d{1,3}(?:\.\d)?|an?|half\s+an)[\s-]*(minutes?|mins?|hours?|hrs?)\b(?!\s*(?:prior|before|of|every|daily))/i
+const baadPattern = /\b(\d{1,3})\s*(minutes?|mins?|ghante|ghanta|hours?)\s+(?:baad|mein|me)\b/i
+/** "7 baje se 8 baje tak". */
+const bajeRangePattern = /\b(\d{1,2})(?:[:.]([0-5]\d))?\s*(?:baje\s+)?se\s+(\d{1,2})(?:[:.]([0-5]\d))?(?:\s*baje)?(?:\s*tak)?\b/i
+/** Repeats that Daymark doesn't have. */
+const otherRepeat = /\b(?:every|har)\s+(?:(?:\d+|alternate|other|second|third|2nd|3rd)\s+\w+|months?|years?|fortnight|mahin\w*|saal)\b|\balternate\s+days?\b/i
+/** Things that happen in the morning, whatever the hour looks like. */
+const morningWords = /\b(?:wake|alarm|uthna|uth)\b/i
+/** When a day is named without a time. */
+const partHour = (part: string) => /subah|savere|morning/i.test(part) ? 9 : /dopahar|afternoon/i.test(part) ? 14 : /shaam|sham|evening/i.test(part) ? 18 : 21
 /** "sun cream", "Sun salutation" and "SAT practice" are not days: these short forms need "on", a time or the end of the line. */
 const notADay = /\b(?<!\b(?:on|this|next|due|by)\s+)(?:sun|SAT|Sun)(?=\s+(?!(?:at|from|morning|afternoon|evening|night|\d)\b)[a-z])/g
 /** "at 5", "at 5:30" and "6 baje", with the part of the day when it is named. */
 const barePattern = /\b(?:at\s+(\d{1,2})(?=\s*$|\s*,|\s+(?:today|aaj|tonight|tomorrow|tmrw|kal|parso|mon|tue|wed|thu|fri|sat|sun|for|with|on|in|every|daily|roz|weekdays?|due|by|subah|shaam|sham|raat|dopahar|\d))|(?:at\s+)?(\d{1,2})(?:[:.]([0-5]\d))?\s*baje\b)/i
 /** "from 10 to 12", or a plain "10 to 12" that isn't about chapters, pages and the like. */
 const bareRangePattern = /\b(from\s+|at\s+)?(\d{1,2})(?:[:.]([0-5]\d))?\s*(?:-|–|to|till|until)\s*(\d{1,2})(?:[:.]([0-5]\d))?(?=\s*$|\s*,|\s+(?:today|aaj|tonight|tomorrow|tmrw|kal|parso|on|every|daily|roz|weekdays?|mon|tue|wed|thu|fri|sat|sun)\w*)/i
-const countedWords = /(?:chapters?|ch|pages?|pg|units?|lessons?|questions?|ques|q|qs|nos?|sections?|topics?|parts?|levels?|sets?|exercises?|ex|episodes?|ep|verses?|steps?|days?|weeks?|years?|ages?|score|ratio|articles?|modules?|videos?|lectures?|rows?|seats?|rooms?|std|marks?)\.?\s*$/i
+const countedWords = /\b(?:chapters?|ch|pages?|pg|units?|lessons?|questions?|ques|q|qs|nos?|sections?|topics?|parts?|levels?|sets?|exercises?|ex|episodes?|ep|verses?|steps?|days?|weeks?|years?|ages?|score|ratio|articles?|modules?|videos?|lectures?|rows?|seats?|rooms?|std|marks?)\.?\s*$/i
 const dayPartPattern = /\b(?:in\s+the\s+)?(subah|savere|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\b(?:\s+(?:ko|me|mein))?/i
+/** "tomorrow 11-1 study": a range right after a day, whatever follows it. Only across noon, as "tomorrow 5-10 pages" is no time. */
+const dayRangePattern = words('(?<=\\b(?:' + dayWords + ')\\s+)(at\\s+|from\\s+)?(\\d{1,2})(?:[:.]([0-5]\\d))?\\s*(?:-|–|to|till|until)\\s*(\\d{1,2})(?:[:.]([0-5]\\d))?')
 /** "24/01" or "24/1/2027": day first, as written in India. */
 const slashPattern = /\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(20\d\d|\d\d))?\b(?!\s*(?:hours?|hrs?|cups?|marks?))/i
 const duePattern = words('(?:due|by)\\s+(' + dayWords + ')')
@@ -30,10 +48,13 @@ const dailyPattern = /\b(?:every\s?day|daily|roz)\b/i
 const workdaysPattern = /\b(?:every\s+)?weekdays?\b/i
 const weeklyPattern = words('every\\s+((?:' + weekdayWords + ')(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*&\\s*|\\s+)(?:' + weekdayWords + '))*)')
 const weekdays = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+/** "mon wed fri": two or more weekdays in a row repeat, also without "every". */
+const weekdayListPattern = words('((?:' + weekdayWords + ')(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*&\\s*|\\s+)(?:' + weekdayWords + '))+)')
 const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 
 function dayOffset(word: string, now: number) {
-  const lower = word.toLowerCase()
+  const lower = word.toLowerCase().replace(/\s+/g, ' ')
+  if (lower === 'day after tomorrow') return 2
   if (['today', 'tonight', 'aaj'].includes(lower)) return 0
   if (['tomorrow', 'tmrw', 'kal'].includes(lower)) return 1
   if (lower === 'parso') return 2
@@ -77,21 +98,37 @@ export function parseSmartCapture(input: string, now: number, day: number | null
     return match
   }
   const reminder = take(reminderPattern)
+  const fromNow = take(fromNowPattern) ?? take(baadPattern)
+  const other = otherRepeat.test(rest)
+  // Read before the times, so that "tomorrow morning 9" and "kal raat 12 baje" know their half of the day.
+  const withPart = rest.match(dayWithPart)
+  if (withPart) rest = rest.replace(withPart[0], withPart[1])
+  const hint = withPart?.[2] ?? (/\btonight\b/i.test(rest) ? 'night' : morningWords.test(rest) ? 'morning' : undefined)
   const due = take(duePattern)
-  const daily = take(dailyPattern), workdays = daily ? null : take(workdaysPattern), weekly = daily || workdays ? null : take(weeklyPattern)
+  const daily = take(dailyPattern), workdays = daily ? null : take(workdaysPattern), weekly = daily || workdays ? null : take(weeklyPattern) ?? take(weekdayListPattern)
+  const everyWeek = !daily && !workdays && !weekly && !!take(/\bevery\s+week\b/i)
   const long = take(longPattern)
   const duration = long ? null : take(durationPattern)
   const range = take(rangePattern)
   const time = range ? null : take(timePattern)
   // Times without AM or PM. The part of the day is only read (and taken out of the title) next to one of these.
-  let bareRange = range || time ? null : rest.match(bareRangePattern)
-  if (bareRange && ((!bareRange[1] && !bareRange[3] && !bareRange[5] && countedWords.test(rest.slice(0, bareRange.index))) || Number(bareRange[2]) > 23 || Number(bareRange[4]) > 23
+  const baje = range || time ? null : rest.match(bajeRangePattern)
+  // The same places as in bareRangePattern: start hour and minute, end hour and minute.
+  const spoken = baje && /baje|tak/i.test(baje[0]) ? [baje[0], 'from', baje[1], baje[2], baje[3], baje[4]] : null
+  let bareRange: (string | undefined)[] | null = range || time ? null : spoken ?? rest.match(bareRangePattern) ?? rest.match(dayRangePattern)
+  const crossesNoon = !!bareRange && Number(bareRange[2]) >= 7 && Number(bareRange[2]) <= 12 && Number(bareRange[4]) <= 6
+  if (bareRange && !spoken && !crossesNoon && !rest.match(bareRangePattern)) bareRange = null
+  if (bareRange && ((!bareRange[1] && !bareRange[3] && !bareRange[5] && countedWords.test(rest.slice(0, rest.indexOf(bareRange[0]!)))) || Number(bareRange[2]) > 23 || Number(bareRange[4]) > 23
     // "2-1" is a score and "12-1" a date: a plain dash only means a time when it goes forward.
-    || (!bareRange[1] && /[-–]/.test(bareRange[0]) && Number(bareRange[4]) <= Number(bareRange[2])))) bareRange = null
-  if (bareRange) rest = rest.replace(bareRange[0], ' ')
+    || (!bareRange[1] && /[-–]/.test(bareRange[0]!) && Number(bareRange[4]) <= Number(bareRange[2])
+      // "tomorrow 11-1" crosses noon on a named day.
+      && !(crossesNoon && (daily || workdays || weekly || dayPattern.test(rest)))))) bareRange = null
+  if (bareRange) rest = rest.replace(bareRange[0]!, ' ')
   const clock = range || time || bareRange ? null : take(clockPattern)
-  const bare = range || time || clock || bareRange ? null : take(barePattern)
-  const part = bare || bareRange ? take(dayPartPattern)?.[1] : undefined
+  const bare = range || time || clock || bareRange ? null : take(barePattern) ?? (withPart ? take(/\b()(\d{1,2})(?:[:.]([0-5]\d))?(?=\s*$|\s*,)/) : null)
+  // "Evening walk 6:30" keeps its name.
+  const opening = clock ? rest.match(/^\s*(\w+)/)?.[1] : undefined
+  const part = (opening && dayPartPattern.test(opening) ? opening : bare || bareRange || clock ? take(dayPartPattern)?.[1] : undefined) ?? hint
   let date: number | null = null
   const named = rest.match(datePattern) ?? rest.match(monthFirstPattern)
   if (named) {
@@ -126,30 +163,45 @@ export function parseSmartCapture(input: string, now: number, day: number | null
       minutes ??= (end - start + 24 * 60) % (24 * 60)
     }
   } else if (bareRange) {
-    const start = likely(bareRange[2], bareRange[3], part)
+    const start = likely(bareRange[2]!, bareRange[3], part)
     let end = Number(bareRange[4]) * 60 + Number(bareRange[5] ?? 0)
     if (start !== null) {
       while (end <= start) end += 12 * 60
       if (end - start < 24 * 60) { at = start; minutes ??= end - start }
     }
-  } else if (bare) at = likely(bare[1] ?? bare[2], bare[3], part)
+  } else if (bare) at = likely(bare[1] || bare[2], bare[3], part)
   else if (time) at = minutesOf(time[1], time[2], time[3])
-  else if (clock) at = Number(clock[1]) * 60 + Number(clock[2])
+  else if (clock) {
+    const [hour, minute] = [clock[1] ?? clock[3], clock[2] ?? clock[4]]
+    // 18:30 and 05:30 say what they mean; 5:30 is the afternoon unless something says otherwise.
+    at = !hour.startsWith('0') && Number(hour) >= 1 && Number(hour) <= 12 && (part || Number(hour) < 7) ? likely(hour, minute, part) : Number(hour) * 60 + Number(minute)
+  }
   if (minutes !== null && (minutes < 1 || minutes > 1440)) minutes = null
 
   const repeat: Repeat | undefined = daily ? { every: 'day' } : workdays ? { every: 'week', days: [1, 2, 3, 4, 5] }
-    : weekly ? { every: 'week', days: [...new Set((weekly[1].match(new RegExp(weekdayWords, 'gi')) ?? []).map((name) => weekdays.indexOf(name.toLowerCase().slice(0, 3))))].sort() } : undefined
+    : weekly ? { every: 'week', days: [...new Set((weekly[1].match(new RegExp(weekdayWords, 'gi')) ?? []).map((name) => weekdays.indexOf(name.toLowerCase().slice(0, 3))))].sort() }
+    : everyWeek ? { every: 'week', days: [new Date(date ?? (word ? addDays(now, dayOffset(word[1], now)) : day ?? now)).getDay()] } : undefined
   let workAt: number | null = null
   const given = date ?? (word ? dayStart(addDays(now, dayOffset(word[1], now))) : null)
   if (at !== null || given !== null || repeat) {
     const base = given ?? (day !== null ? dayStart(day) : dayStart(now))
-    const clockMinutes = at ?? (word?.[1].toLowerCase() === 'tonight' ? 21 * 60 : 9 * 60)
+    const clockMinutes = at ?? (withPart || word?.[1].toLowerCase() === 'tonight' ? partHour(hint!) * 60 : 9 * 60)
     workAt = new Date(base).setHours(Math.floor(clockMinutes / 60), clockMinutes % 60, 0, 0)
     if (workAt < now && given === null) workAt = addDays(workAt, 1)
-    if (repeat?.every === 'week' && !repeat.days.includes(new Date(workAt).getDay())) workAt = nextOccurrence(repeat, workAt, workAt)
+    // "Buy milk today" in the evening: the next free half hour, or no time when the day is nearly over.
+    if (workAt < now && at === null && !repeat && base === dayStart(now)) {
+      const soon = Math.ceil((now + 15 * 60_000) / 1_800_000) * 1_800_000
+      workAt = soon <= new Date(now).setHours(22, 30, 0, 0) ? soon : null
+    }
+    if (workAt !== null && repeat?.every === 'week' && !repeat.days.includes(new Date(workAt).getDay())) workAt = nextOccurrence(repeat, workAt, workAt)
+  }
+  if (fromNow && at === null && !repeat && (given === null || given === dayStart(now))) {
+    const amount = /^half/i.test(fromNow[1]) ? 0.5 : /^a/i.test(fromNow[1]) ? 1 : Number(fromNow[1])
+    workAt = Math.ceil((now + amount * (/^(?:h|g)/i.test(fromNow[2]) ? 60 : 1) * 60_000) / 300_000) * 300_000
   }
   const dueAt = due ? new Date(addDays(now, dayOffset(due[1], now))).setHours(due[1].toLowerCase() === 'tonight' ? 21 : 18, 0, 0, 0) : null
   const tidy = (value: string) => value.replace(/\s{2,}/g, ' ').replace(/\s+([,.])/g, '$1').replace(/^[\s,.-]+|[\s,.-]+$/g, '')
   const title = tidy(tidy(rest).replace(/\s+(at|on|with|for|by|from)$/i, ''))
-  return { title: title ? title[0].toUpperCase() + title.slice(1) : '', minutes, workAt, reminder: reminder ? Number(reminder[1]) : null, dueAt, ...(repeat ? { repeat } : {}) }
+  return { title: title ? title[0].toUpperCase() + title.slice(1) : '', minutes, workAt, reminder: reminder ? Number(reminder[1]) : null, dueAt, ...(repeat ? { repeat } : {}),
+    ...(other && !repeat ? { note: 'Daymark repeats daily or on weekdays. This one is added once.' } : {}) }
 }

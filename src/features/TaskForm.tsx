@@ -3,7 +3,7 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { dayOf, dayStart, isSkipped, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
+import { alignRepeat, dayOf, dayStart, isSkipped, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime, dayInText } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T, Toggle } from '../ui/kit'
@@ -96,7 +96,10 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
     if (!scope) return
     setSaving(true)
     const { description, ...rest } = draft
-    const task: Task = description?.trim() ? { ...rest, title, description: description.trim() } : { ...rest, title }
+    const same = JSON.stringify(draft.repeat) === JSON.stringify(baseline?.repeat)
+    const written: Task = description?.trim() ? { ...rest, title, description: description.trim() } : { ...rest, title }
+    // A date that isn't one of the chosen weekdays moves to the first one that is.
+    const task = isNew || !baseline?.repeat || (same && scope === 'all' && draft.workAt !== viewed) ? alignRepeat(written) : written
     const saved = scope === 'one' ? await changeDay(baseline!, viewed!, task) : await saveTask(task, baseline, viewed) ? task : null
     setSaving(false)
     if (!saved) return
@@ -188,6 +191,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
           placeholder="e.g. 30-minute CSAT practice tomorrow at 10 PM with a 10-minute prior reminder"
           style={[type.title, { color: colors.ink, minHeight: 56 }]} />
       </Inset>
+      {!!parsed?.note && <T v="bodySm" color={colors.warning}>{parsed.note}</T>}
       {!!parsed && <View style={{ gap: 6 }}>
         <T v="labelSm" color={colors.muted}>Title</T>
         <TextInput value={draft.title} onChangeText={(title) => update({ title })} maxLength={160} accessibilityLabel="Task title"

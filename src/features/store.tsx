@@ -4,7 +4,8 @@ import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
 import { focusedIn, changeBreaks, longerBreak, onBreak, sessionAt, skipBreak, type Breaks } from '../domain/rounds'
-import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isSkipped, moveDay, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionTask, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionTask, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { mergeValues } from '../domain/sync'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
@@ -194,6 +195,7 @@ function useStoreValue() {
     if (!plan || protectedView || !pendingAction) return
     setPendingAction(null)
     if (pendingAction.scope !== scope) return
+    if (pendingAction.action === 'focus') { if (plan.session) router.navigate('/focus'); return }
     const task = plan.tasks.find((item) => item.id === pendingAction.taskId && !item.doneAt)
     if (!task) return
     // The alert was about one day of a repeating task, which may not be its oldest open one.
@@ -310,12 +312,17 @@ function useStoreValue() {
   }, [setSteps, toast])
 
   /**
-   * Saves a new or edited task. `original` guards against overwriting a newer synced version. Every day of a repeating task is
+   * Saves a new or edited task. `original` is the version it was edited from. Every day of a repeating task is
    * changed; `day` is the one it was edited on.
    */
-  const saveTask = useCallback((task: Task, original: Task | null, day?: number | null) => run((latest) => {
+  const saveTask = useCallback((edited: Task, original: Task | null, day?: number | null) => run((latest) => {
+    let task = edited
     const saved = latest.tasks.find((item) => item.id === task.id)
-    if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This task changed on another device. Reopen it to see the latest version.')
+    // Changed on another device meanwhile: only what was edited here is put on top of it, so neither side is lost.
+    if (original && saved && JSON.stringify(saved) !== JSON.stringify(original)) {
+      const seen = (item: Task) => item.repeat && day != null ? dayOf(item, day) : item
+      task = rebase(seen(original), task, seen(saved))
+    }
     const snoozes = { ...latest.snoozes }
     if (task.doneAt || saved?.workAt !== task.workAt || String(saved ? reminderOffsets(saved) : []) !== String(reminderOffsets(task))) delete snoozes[task.id]
     // Moving a repeating task onto a day that was left out brings that day back.
@@ -333,9 +340,11 @@ function useStoreValue() {
     let made: Task | null = null
     const ok = await run((latest) => {
       const saved = latest.tasks.find((item) => item.id === original.id)
-      if (JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This task changed on another device. Reopen it to see the latest version.')
+      if (!saved?.repeat) throw new Error('This task no longer repeats. Reopen it to see the latest version.')
+      if (latest.tasks.some((item) => item.doneAt !== null && isCopyOf(item, original.id) && dayStart(item.workAt!) === dayStart(at))) throw new Error('This day is already ticked.')
+      const mine = rebase(dayOf(original, at), next, dayOf(saved, at))
       if (latest.session?.taskId === original.id && (latest.session.at ?? saved!.workAt) === at) throw new Error('This day has a focus session running. End it first.')
-      const tasks = moveDay(latest.tasks, original.id, at, { ...next, focusedSeconds: dayOf(saved!, at).focusedSeconds }, Date.now())
+      const tasks = moveDay(latest.tasks, original.id, at, { ...mine, id: next.id, focusedSeconds: dayOf(saved!, at).focusedSeconds }, Date.now())
       made = tasks[tasks.length - 1]
       return { ...latest, tasks }
     }, 'saved')
@@ -349,12 +358,15 @@ function useStoreValue() {
     return restoreDeleted(latest, id)
   }, 'pause').then((ok) => { if (ok) toast('Brought back'); return ok }), [run, toast])
 
-  const deleteTask = useCallback((task: Task) => run((latest) => ({ ...latest,
-    tasks: deleteInList(latest.tasks, task.id, Date.now()),
-    session: latest.session?.taskId === task.id ? null : latest.session }), 'deleted').then((ok) => {
-      if (ok) toast('Task deleted', () => void restore(task.id))
-      return ok
-    }), [run, toast, restore])
+  const deleteTask = useCallback((task: Task) => run((latest) => {
+    const tasks = deleteInList(latest.tasks, task.id, Date.now())
+    // Deleting every day can take the day being focused on along.
+    const session = latest.session && tasks.some((item) => item.id === latest.session!.taskId) ? latest.session : null
+    return { ...latest, tasks, session }
+  }, 'deleted').then((ok) => {
+    if (ok) toast('Task deleted', () => void restore(task.id))
+    return ok
+  }), [run, toast, restore])
 
   /** Leaves out one day of a repeating task. */
   const skipTask = useCallback((task: Task, at: number) => {
@@ -378,12 +390,22 @@ function useStoreValue() {
   const saveNote = useCallback((note: Note, original: Note | null) => {
     if (!note.title.trim() && !note.body.trim() && !note.attachments?.length) return Promise.resolve(false)
     if (note.attachments && !note.attachments.length) { const { attachments: _, ...rest } = note; note = rest }
+    let copied = false
     return run((latest) => {
       const saved = latest.notes.find((item) => item.id === note.id) ?? null
-      if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This note changed on another device. Reopen it to see the latest version.')
+      if (original && saved && JSON.stringify(saved) !== JSON.stringify(original)) {
+        // Changed on another device meanwhile: joined when the edits don't touch each other, otherwise both are kept.
+        const joined = mergeValues('note', note.id, original, { ...note, updatedAt: Date.now() }, saved) as Note | undefined
+        if (joined) return { ...latest, notes: [{ ...joined, updatedAt: Date.now() }, ...latest.notes.filter((item) => item.id !== note.id)] }
+        copied = true
+        const added = note.attachments?.filter((item) => ![...(saved.attachments ?? []), ...(original.attachments ?? [])].some((other) => other.id === item.id))
+        return { ...latest, notes: [{ ...note, id: randomUUID(), title: ((note.title.trim() || 'Note').slice(0, 148) + ' (my copy)'), updatedAt: Date.now(),
+          // Photos added here move to the copy; the ones the note already had stay where they are.
+          attachments: added?.length ? added : undefined }, ...latest.notes] }
+      }
       return { ...latest, notes: [{ ...note, title: note.title.trim(), updatedAt: Date.now() }, ...latest.notes.filter((item) => item.id !== note.id)] }
-    }, 'note')
-  }, [run])
+    }, 'note').then((ok) => { if (ok && copied) setTimeout(() => toast('It also changed elsewhere, so yours was saved as a copy'), 50); return ok })
+  }, [run, toast])
 
   const deleteNote = useCallback((id: string) => run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) }), 'deleted').then((ok) => {
     if (ok) toast('Note deleted', () => void restore(id))

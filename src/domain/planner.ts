@@ -154,7 +154,11 @@ export function blockToTask(block: Block): Task {
   return { id: block.id, title: block.title, area: 'Personal', priority: 1, workAt: block.start, dueAt: null, doneAt: null,
     minutes: Math.min(1440, Math.max(1, Math.round((block.end - block.start) / 60_000))), focusedSeconds: 0, steps: [], busy: true }
 }
-export const remainingMinutes = (task: Task) => Math.max(1, task.minutes - Math.floor(task.focusedSeconds / 60))
+/** Work left in a task. One that was focused for its whole length and is still open starts over. */
+export const remainingMinutes = (task: Task) => {
+  const left = task.minutes - Math.floor(task.focusedSeconds / 60)
+  return left > 0 ? left : task.minutes
+}
 /** A focus timer that starts now with the whole (remaining) length. */
 export function focusFromNow(task: Task, now: number) {
   const plannedSeconds = remainingMinutes(task) * 60
@@ -297,7 +301,7 @@ export function occurrenceId(id: string, at: number) {
 /** Remembered per item: working out an id is slow, and items are never changed in place. */
 const copyChecks = new WeakMap<Task, Map<string, boolean>>()
 /** Whether `item` is the ticked (or reopened) day of the repeating task `id`. */
-function isCopyOf(item: Task, id: string) {
+export function isCopyOf(item: Task, id: string) {
   if (item.repeat || item.workAt === null) return false
   let checks = copyChecks.get(item)
   if (!checks) copyChecks.set(item, checks = new Map())
@@ -611,7 +615,9 @@ export function deleteInList(tasks: Task[], id: string, now: number): Task[] {
   const task = tasks.find((item) => item.id === id)
   if (!task) return tasks
   const series = seriesOf(tasks, task)
-  const left = tasks.filter((item) => item.id !== id)
+  // Deleting every day takes days that were moved or opened on their own along; days that were done stay.
+  const own = (item: Task) => task.repeat && item.doneAt === null && (isCopyOf(item, id) || movedIds(task).has(item.id))
+  const left = tasks.filter((item) => item.id !== id && !own(item))
   return series ? skipDay(left, series.id, deletedDay(task.workAt!), now) : left
 }
 /**
@@ -671,6 +677,12 @@ export function restoreDeleted(plan: Plan, id: string): Plan {
   const trash = plan.trash!.filter((entry) => entry !== item)
   if (item.kind === 'note') return { ...plan, trash, notes: [item.value, ...plan.notes.filter((note) => note.id !== id)].sort((a, b) => b.updatedAt - a.updatedAt) }
   const others = plan.tasks.filter((task) => task.id !== id)
+  const whole = item.value
+  if (whole.repeat) {
+    // The days that went with it come back with it.
+    const along = trash.flatMap((entry) => entry.kind === 'task' && entry.at === item.at && (isCopyOf(entry.value, id) || movedIds(whole).has(entry.value.id)) ? [entry] : [])
+    return { ...plan, trash: trash.filter((entry) => !along.some((other) => other === entry)), tasks: [...others, whole, ...along.map((entry) => entry.value)] }
+  }
   const series = seriesOf(others, item.value)
   return { ...plan, trash, tasks: [...others.map((task) => task === series ? unskip(task, item.value.workAt!) : task), item.value] }
 }
@@ -754,6 +766,22 @@ export const startTimer = (plan: Plan, timer: ReturnType<typeof focusFromNow>, n
 export const advanceSession = (plan: Plan, now: number): Plan => {
   const session = plan.session && sessionAt(plan.session, now)
   return session === plan.session ? plan : { ...plan, session }
+}
+/** A weekly task whose date is not one of its weekdays starts on the first one that is. */
+export function alignRepeat(task: Task): Task {
+  if (task.repeat?.every !== 'week' || task.workAt === null || isDueOn(task.repeat, task.workAt)) return task
+  const workAt = nextOccurrence(task.repeat, task.workAt, task.workAt)
+  return { ...task, workAt, dueAt: task.dueAt === null ? null : task.dueAt + (workAt - task.workAt) }
+}
+/** What was changed here (`mine`, starting from `base`) put on top of a version that changed elsewhere meanwhile (`theirs`). */
+export function rebase<T extends object>(base: T, mine: T, theirs: T): T {
+  const b = base as Record<string, unknown>, m = mine as Record<string, unknown>, t = theirs as Record<string, unknown>
+  const result: Record<string, unknown> = {}
+  for (const key of new Set([...Object.keys(t), ...Object.keys(m)])) {
+    const value = JSON.stringify(m[key]) === JSON.stringify(b[key]) ? t[key] : m[key]
+    if (value !== undefined) result[key] = value
+  }
+  return result as T
 }
 /** Everything to do on a day: planned tasks and the repeating tasks due then. Busy time and sleep are not work. */
 export function tasksOn(plan: Plan, day: number): { task: Task; at: number }[] {

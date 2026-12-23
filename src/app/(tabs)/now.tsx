@@ -9,7 +9,7 @@ import { useStore } from '../../features/store'
 import { MissedCard } from '../../features/MissedPlanner'
 import { TaskChips, TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, minutesLabel, relativeDateTime, salutation } from '../../ui/format'
-import { Card, Empty, Press, PrimaryButton, ProgressBar, Screen, SecondaryButton, T } from '../../ui/kit'
+import { Card, Chip, Empty, Press, PrimaryButton, ProgressBar, Screen, SecondaryButton, T } from '../../ui/kit'
 import { neu, radius } from '../../ui/theme'
 import { Odometer } from '../../ui/Odometer'
 
@@ -20,7 +20,7 @@ function startsIn(at: number, now: number) {
 }
 
 export default function Now() {
-  const { plan, now, colors, startFocus, setDone, displayName } = useStore()
+  const { plan, now, colors, setPlanning, startFocus, setDone, displayName } = useStore()
   const [tick, setTick] = useState(Date.now)
   const running = !!plan.session && plan.session.deadline !== null
   useEffect(() => {
@@ -73,7 +73,7 @@ export default function Now() {
           <View style={{ flex: 1, gap: 2 }}>
             <T v="labelSm" color={colors.muted}>UP NEXT</T>
             <T v="headline" numberOfLines={2}>{next.title}</T>
-            <T v="mono" color={colors.primary}>{relativeDateTime(next.workAt!, now)} · {startsIn(next.workAt!, now)}</T>
+            <T v="mono" color={colors.primary}>{relativeDateTime(next.workAt!, now)}{next.workAt! - now < 86_370_000 ? ' · ' + startsIn(next.workAt!, now) : ''}</T>
           </View>
         </Press>
         <TaskChips task={next} now={now} />
@@ -91,14 +91,16 @@ export default function Now() {
       <T v="label" color={colors.muted}>Up next</T>
       <Card style={{ paddingVertical: 0 }}>
         {later.map((task, i) => <TaskRow key={task.id} task={task} now={now} last={i === later.length - 1}
-          meta={relativeDateTime(task.workAt!, now) + ' · ' + startsIn(task.workAt!, now) + ' · ' + minutesLabel(task.minutes)} />)}
+          meta={[relativeDateTime(task.workAt!, now), ...(task.workAt! - now < 86_370_000 ? [startsIn(task.workAt!, now)] : []), minutesLabel(task.minutes)].join(' · ')} />)}
       </Card>
     </>}
 
-    <MissedCard />
-
+    {!missed.length && <MissedCard />}
     {missed.length > 0 && <>
-      <T v="label" color={colors.warning}>Missed earlier</T>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <T v="label" color={colors.warning}>Missed earlier{missed.length > 3 ? ' · ' + missed.length : ''}</T>
+        <Chip icon="event-repeat" tone="primary" label="Plan them" onPress={() => setPlanning(true)} />
+      </View>
       <Card style={{ paddingVertical: 0 }}>
         {missed.slice(0, 3).map((task, i, list) => <TaskRow key={task.id} task={task} now={now} last={i === list.length - 1}
           meta={'Was ' + relativeDateTime(task.workAt!, now) + ' · tap to reschedule'} />)}
@@ -146,7 +148,7 @@ function CurrentCard({ task, now, focused, onStart, onDone }: { task: Task; now:
         <MaterialCommunityIcons name={focused ? 'timer-sand' : 'timer-outline'} size={32} color={tint.solid} />
       </View>
     </View>
-    {slot && <ProgressBar value={Math.min(1, (now - task.workAt!) / (task.minutes * 60_000))} />}
+    {slot && <ProgressBar value={(now - task.workAt!) / (task.minutes * 60_000) * 100} />}
     <TaskChips task={task} now={now} />
     <View style={{ flexDirection: 'row', gap: 10 }}>
       <SecondaryButton style={{ flex: 1 }} icon="check" tone="primary" label={task.repeat ? 'Done for now' : 'Mark done'} onPress={onDone} />
