@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { emptyPlan, fitMissed, missedWork, plannedAt, revisionAhead, revisionTasks, type Plan, type Task } from '../src/domain/planner.ts'
+import { emptyPlan, fitMissed, minutesBetween, missedWork, plannedAt, revisionAhead, revisionTasks, type Plan, type Task } from '../src/domain/planner.ts'
 
 const on = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
 let n = 0
@@ -30,4 +30,9 @@ test('missed work keeps a chosen time and the rest goes around it', () => {
   assert.equal(plannedAt(plan, on(23, 14, 30), 60), 'Meeting')
   assert.equal(plannedAt(plan, on(23, 14), 60), null)
   assert.equal(plannedAt({ ...plan, tasks: [task('Gym', on(20, 18), { repeat: { every: 'day' } })] }, on(30, 18, 30), 30), 'Gym')
+})
+test('the duration follows from the start and the end', () => {
+  assert.equal(minutesBetween(on(23, 18), on(23, 19, 17)), 77)
+  assert.equal(minutesBetween(on(23, 23), on(24, 1)), 120)
+  assert.deepEqual([minutesBetween(on(23, 18), on(23, 17)), minutesBetween(on(23, 18), on(26, 18))], [1, 1440])
 })

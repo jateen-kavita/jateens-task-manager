@@ -3,10 +3,9 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { alignRepeat, dayOf, dayStart, isSkipped, isSkippedOnce, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
-import { LengthInput } from '../ui/LengthInput'
+import { alignRepeat, minutesBetween, dayOf, dayStart, isSkipped, isSkippedOnce, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
-import { clock, minutesLabel, progress, relativeDateTime, dayInText } from '../ui/format'
+import { clock, minutesLabel, progress, endLabel, relativeDateTime, dayInText } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T, Toggle } from '../ui/kit'
 import { neu, radius, taskTints, type } from '../ui/theme'
 import { looksLikeStudy, parseSmartCapture } from './capture'
@@ -90,8 +89,8 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
     if (saving) return
     const title = draft.title.trim()
     if (!title) return toast('Give the task a title')
-    if (reminderOffsets(draft).length && draft.workAt === null) return toast('Set a work time for the reminders')
-    if (draft.repeat && draft.workAt === null) return toast('Set a work time for a repeating task')
+    if (reminderOffsets(draft).length && draft.workAt === null) return toast('Set a start time for the reminders')
+    if (draft.repeat && draft.workAt === null) return toast('Set a start time for a repeating task')
     if (draft.busy && draft.workAt === null) return toast('Pick when you\'re busy')
     const scope = await askScope()
     if (!scope) return
@@ -228,16 +227,19 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
     </Card>}
 
     <Card style={{ gap: 4, paddingVertical: 6 }}>
-      <Row icon="event" label={draft.busy ? 'Starts' : 'Work on'} value={blockLabel} onPress={() => setPicker('work')} />
-      {draft.workAt !== null && <Row icon="stop-circle" label="Ends" value={clock(draft.workAt + draft.minutes * 60_000)} onPress={() => setPicker('end')} />}
+      <Row icon="event" label="Starts on" value={blockLabel} onPress={() => setPicker('work')} />
+      {/* The end follows the start and the duration; choosing an end sets the duration. */}
+      <Row icon="stop-circle" label="Ends on" value={draft.workAt === null ? 'Set the start first' : endLabel(draft.workAt, draft.workAt + draft.minutes * 60_000, now)}
+        onPress={() => setPicker(draft.workAt === null ? 'work' : 'end')} />
       {!draft.busy && <Row icon="flag" iconColor={colors.warning} label="Due" value={draft.dueAt === null ? 'No deadline' : relativeDateTime(draft.dueAt, now)} onPress={() => setPicker('due')} />}
       <View style={{ paddingVertical: 10, gap: 10 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T v="titleSm">Duration</T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Press label="Shorter" onPress={() => update({ minutes: Math.min(draft.minutes, Math.max(5, Math.ceil(draft.minutes / 5) * 5 - 5)) }, 'minutes')} style={[neu(colors).raised, { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }]}>
               <MaterialIcons name="remove" size={18} color={colors.ink} /></Press>
-            <LengthInput label="Duration" value={draft.minutes} onChange={(minutes) => update({ minutes }, 'minutes')} />
+            <Inset style={{ borderRadius: radius.full, paddingHorizontal: 12, paddingVertical: 6, minWidth: 74, alignItems: 'center' }}>
+              <T v="mono" style={{ fontSize: 14 }}>{minutesLabel(draft.minutes)}</T></Inset>
             <Press label="Longer" onPress={() => update({ minutes: Math.min(1440, Math.floor(draft.minutes / 5) * 5 + 5) }, 'minutes')} style={[neu(colors).raised, { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }]}>
               <MaterialIcons name="add" size={18} color={colors.ink} /></Press>
           </View>
@@ -265,7 +267,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
           </Press>
         })}
       </View>}
-      {draft.repeat && <T v="bodySm" color={colors.muted}>{draft.workAt === null ? 'Pick a work time above to start the repeat.'
+      {draft.repeat && <T v="bodySm" color={colors.muted}>{draft.workAt === null ? 'Pick a start above to start the repeat.'
         : 'Marking it done moves it to the next ' + (draft.repeat.every === 'day' ? 'day' : 'selected day') + ' with a fresh checklist.'}</T>}
       {canSkip && <SecondaryButton icon="event-busy" label={'Skip ' + dayInText(skipAt!, now)} onPress={skip} />}
       {canSkipOnce && <SecondaryButton icon="event-busy" label="Skip this task" onPress={skipWhole} />}
@@ -282,7 +284,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
         </View>
         {offsets.length > 0 && <T v="labelSm" color={colors.primary}>{offsets.length} set</T>}
       </View>
-      {draft.workAt === null ? <T v="bodySm" color={colors.muted}>Set a work time to get reminders before it starts.</T>
+      {draft.workAt === null ? <T v="bodySm" color={colors.muted}>Set a start time to get reminders before it starts.</T>
         : <>
           <T v="bodySm" color={colors.muted}>Tap as many as you like. Each one alerts you before the task starts.</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -368,7 +370,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
           onPress={() => dirty ? void commit((task) => { guard.leave(); void startFocus(task) }) : (guard.leave(), void startFocus(draft))} />}
       </>}
 
-    <DateTimeSheet visible={picker === 'work'} title="Work on" value={draft.workAt} onClose={() => setPicker(null)}
+    <DateTimeSheet visible={picker === 'work'} title="Starts on" value={draft.workAt} onClose={() => setPicker(null)}
       onChange={(workAt) => {
         setDraft((current) => workAt === null ? withReminders({ ...current, workAt }, [])
           // First time a task gets a time: switch on the default reminders unless they were set by hand.
@@ -376,9 +378,10 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
           : { ...current, workAt })
         setTouched((current) => ({ ...current, work: true }))
       }} />
-    <DateTimeSheet visible={picker === 'end'} title="Ends" value={draft.workAt === null ? null : draft.workAt + draft.minutes * 60_000}
-      allowClear={false} minimum={draft.workAt ?? undefined} onClose={() => setPicker(null)}
-      onChange={(end) => { if (end && draft.workAt !== null) update({ minutes: Math.min(1440, Math.max(5, Math.round((end - draft.workAt) / 60_000))) }, 'minutes') }} />
+    <DateTimeSheet visible={picker === 'end'} title="Ends on" value={draft.workAt === null ? null : draft.workAt + draft.minutes * 60_000}
+      allowClear={false} from={draft.workAt ?? undefined} minimum={draft.workAt === null ? undefined : draft.workAt + 60_000}
+      maximum={draft.workAt === null ? undefined : draft.workAt + 1440 * 60_000} onClose={() => setPicker(null)}
+      onChange={(end) => { if (end && draft.workAt !== null) update({ minutes: minutesBetween(draft.workAt, end) }, 'minutes') }} />
     <DateTimeSheet visible={picker === 'due'} title="Due" value={draft.dueAt} onClose={() => setPicker(null)}
       onChange={(dueAt) => update({ dueAt }, 'due')} />
   </Screen>

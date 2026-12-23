@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { ScrollView, TextInput, View } from 'react-native'
 import DateTimePicker from '@react-native-community/datetimepicker'
 import { MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, defaultRevisionDays, nextGap, revisionLimit, revisionOf, type Revision, type Task } from '../domain/planner'
-import { minutesLabel, relativeDateTime } from '../ui/format'
+import { addDays, dayStart, defaultRevisionDays, minutesBetween, nextGap, revisionLimit, revisionOf, type Revision, type Task } from '../domain/planner'
+import { endLabel, minutesLabel, relativeDateTime } from '../ui/format'
 import { Chip, Inset, Press, PrimaryButton, SecondaryButton, Sheet, T } from '../ui/kit'
-import { LengthInput } from '../ui/LengthInput'
+import { lengths } from '../ui/DateTimeSheet'
 import { neu, radius, type } from '../ui/theme'
 import { forgetKept, useKept } from '../ui/useKept'
 import { useAppLock } from './LockGate'
@@ -52,12 +52,12 @@ function Choice({ task, undo }: { task: Task; undo?: () => void }) {
   const daysTo = (at: number) => Math.round((dayStart(at) - today) / 86_400_000)
   const [rows, setRows] = useKept<Revision[]>('revise:' + task.id + task.workAt, () => (count ? [nextGap(task)] : plan.revisionDays?.length ? plan.revisionDays : defaultRevisionDays)
     .map((days) => ({ at: on(days, task.workAt ?? new Date().setHours(9, 0, 0, 0)), minutes: task.minutes })))
-  // The one row whose time or length is being changed.
-  const [open, setOpen] = useState<{ row: number; what: 'time' | 'length' } | null>(null)
+  // The one row whose start or end is being changed.
+  const [open, setOpen] = useState<{ row: number; what: 'start' | 'end' } | null>(null)
   const [saving, setSaving] = useState(false)
   const times = rows.map((row) => row.at)
   const change = (index: number, patch: Partial<Revision>) => setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row))
-  const toggle = (row: number, what: 'time' | 'length') => setOpen(open?.row === row && open.what === what ? null : { row, what })
+  const toggle = (row: number, what: 'start' | 'end') => setOpen(open?.row === row && open.what === what ? null : { row, what })
   const more = () => {
     const last = Math.max(...times), before = Math.max(today, ...times.filter((time) => time < last))
     setRows([...rows, { at: on(Math.min(revisionLimit.days, daysTo(last) + Math.max(1, daysTo(last) - daysTo(before))), last), minutes: rows[times.indexOf(last)].minutes }])
@@ -85,15 +85,20 @@ function Choice({ task, undo }: { task: Task; undo?: () => void }) {
           </Press>}
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Chip icon="edit-calendar" tone="raised" label={relativeDateTime(at)} selected={open?.row === i && open.what === 'time'} onPress={() => toggle(i, 'time')} />
-          <Chip icon="timer" tone="raised" label={minutesLabel(minutes)} selected={open?.row === i && open.what === 'length'} onPress={() => toggle(i, 'length')} />
+          <Chip icon="edit-calendar" tone="raised" label={relativeDateTime(at)} selected={open?.row === i && open.what === 'start'} onPress={() => toggle(i, 'start')} />
+          <Chip icon="stop-circle" tone="raised" label={'Ends ' + endLabel(at, at + minutes * 60_000)} selected={open?.row === i && open.what === 'end'} onPress={() => toggle(i, 'end')} />
+          <Chip label={minutesLabel(minutes)} />
         </View>
-        {open?.row === i && open.what === 'time' && <DateTimePicker value={new Date(at)} mode="datetime" display="spinner" minimumDate={new Date()}
+        {open?.row === i && open.what === 'start' && <DateTimePicker value={new Date(at)} mode="datetime" display="spinner" minimumDate={new Date()}
           textColor={colors.ink} themeVariant={colors.scheme} onChange={(_, date) => { if (date) change(i, { at: new Date(date).setSeconds(0, 0) }) }} />}
-        {open?.row === i && open.what === 'length' && <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <LengthInput label={'Length of revision ' + numberOf(i)} value={minutes} onChange={(next) => change(i, { minutes: next })} />
-          {rows.some((row) => row.minutes !== minutes) && <Chip tone="primary" label="Use for all" onPress={() => setRows(rows.map((row) => ({ ...row, minutes })))} />}
-        </View>}
+        {open?.row === i && open.what === 'end' && <>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            {lengths.map((length) => <Chip key={length} tone="raised" label={minutesLabel(length)} selected={minutes === length} onPress={() => change(i, { minutes: length })} />)}
+            {rows.some((row) => row.minutes !== minutes) && <Chip tone="primary" label={minutesLabel(minutes) + ' for all'} onPress={() => setRows(rows.map((row) => ({ ...row, minutes })))} />}
+          </View>
+          <DateTimePicker value={new Date(at + minutes * 60_000)} mode="datetime" display="spinner" minimumDate={new Date(at + 60_000)} maximumDate={new Date(at + 1440 * 60_000)}
+            textColor={colors.ink} themeVariant={colors.scheme} onChange={(_, date) => { if (date) change(i, { minutes: minutesBetween(at, new Date(date).setSeconds(0, 0)) }) }} />
+        </>}
       </View>)}
     </ScrollView>
     {rows.length < revisionLimit.count && <Chip icon="add" tone="raised" label="Add another revision" onPress={more} />}

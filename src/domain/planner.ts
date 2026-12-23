@@ -884,6 +884,8 @@ export function revisionTask(task: Task, id: string, workAt: number, minutes = t
     color: taskColor(task), steps: task.steps.map((step) => ({ ...step, done: false })) }
   return withReminders(next, reminderOffsets(task).length ? reminderOffsets(task) : [10, 0])
 }
+/** Minutes from a start to an end, within what a task can last: a minute to a day. */
+export const minutesBetween = (start: number, end: number) => Math.min(1440, Math.max(1, Math.round((end - start) / 60_000)))
 /** One planned revision: when, and for how long. */
 export type Revision = { at: number; minutes: number }
 /** Several revisions of a finished task, numbered in the order of their dates. */

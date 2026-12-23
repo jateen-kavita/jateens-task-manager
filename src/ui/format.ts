@@ -35,6 +35,9 @@ export function relativeDateTime(value: number, now = Date.now()) {
   return day + ', ' + clock(value)
 }
 
+/** When something that starts at `start` ends: only the time on the same day, the day too otherwise. */
+export const endLabel = (start: number, end: number, now = Date.now()) => dayStart(start) === dayStart(end) ? clock(end) : relativeDateTime(end, now)
+
 export const minutesLabel = (minutes: number) => minutes >= 60
   ? Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + (minutes % 60) + 'm' : '') : minutes + ' min'
 
