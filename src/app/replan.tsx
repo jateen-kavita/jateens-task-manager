@@ -3,7 +3,8 @@ import { Alert, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { addDays, dayOf, finishSession, moveDay, remainingMinutes, remainingSeconds, reminderTimes, revertTasks, type Task } from '../domain/planner'
+import { addDays, dayOf, finishSession, moveDay, remainingMinutes, reminderTimes, revertTasks, type Task } from '../domain/planner'
+import { focusedIn, focusLeft } from '../domain/rounds'
 import { useStore } from '../features/store'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime } from '../ui/format'
@@ -18,7 +19,7 @@ export default function Replan() {
     // The day of a repeating task that was worked on.
     return found ? dayOf(found, session.at ?? found.workAt ?? 0) : null
   })
-  const left = session ? Math.max(1, Math.ceil(remainingSeconds(session, Date.now()) / 60)) : task ? remainingMinutes(task) : 0
+  const left = session ? Math.max(1, Math.ceil(focusLeft(session, Date.now()) / 60)) : task ? remainingMinutes(task) : 0
   const [workAt, setWorkAt] = useState(() => {
     const base = task?.workAt ?? new Date().setHours(18, 0, 0, 0)
     const date = new Date(addDays(Date.now(), 1))
@@ -50,7 +51,7 @@ export default function Replan() {
         return { ...ended, tasks: after }
       }
       // Only the day that was worked on moves; it takes its focus time and ticked steps along.
-      const spent = running ? running.plannedSeconds - remainingSeconds(running, stamp) : 0
+      const spent = running ? focusedIn(running, stamp) : 0
       const today = dayOf(saved, at)
       before = latest.tasks
       after = moveDay(before, saved.id, at, { ...today, id: randomUUID(), workAt, focusedSeconds: today.focusedSeconds + spent }, stamp)

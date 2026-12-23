@@ -11,6 +11,7 @@ import { Card, DayStrip, IconTile, Press, Screen, Sheet, T } from '../../ui/kit'
 import { MonthButton } from '../../ui/MonthSheet'
 import { neu, radius, taskTints } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
+import { useDay } from '../../ui/useDay'
 import { useOpenAtNow } from '../../ui/useOpenAtNow'
 
 type Span = { key: string; title: string; tone: 'task' | 'done' | 'block' | 'missed' | 'skipped'; color: TaskColor; range: string; day: number; from: number; to: number; onPress: () => void }
@@ -40,7 +41,7 @@ export default function Calendar() {
   const { plan, now, colors } = useStore()
   const today = dayStart(now)
   const openAt = useOpenAtNow()
-  const [start, setStart] = useState(today)
+  const [start, setStart] = useDay(today)
   // Items with no room in the grid open in a list.
   const [crowd, setCrowd] = useState<Span[]>([])
   const days = [0, 1, 2].map((i) => addDays(start, i))

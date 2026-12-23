@@ -25,7 +25,8 @@ export default function Notifications() {
   }, [check])
 
   // The next alert still to come: a snooze, or the soonest reminder that hasn't fired yet.
-  const alertAt = (task: Task) => plan.snoozes?.[task.id] ?? reminderTimes(task).find((at) => at > now) ?? null
+  const snoozedTo = (task: Task) => (plan.snoozes?.[task.id] ?? 0) > now ? plan.snoozes![task.id] : null
+  const alertAt = (task: Task) => snoozedTo(task) ?? reminderTimes(task).find((at) => at > now) ?? null
   const upcoming = plan.tasks.filter((task) => !task.doneAt).map((task) => {
     // A repeating task may still be open on a missed day: show the day its next alert is about.
     const day = alertAt(task) ? undefined : repeatsBetween(task, now, now + 7 * 86_400_000, plan.tasks).find((workAt) => reminderTimes({ ...task, workAt }).some((at) => at > now))
@@ -80,7 +81,7 @@ export default function Notifications() {
           <T v="titleSm" numberOfLines={1}>{task.title}</T>
           <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
             <Chip icon="notifications-active" label={relativeDateTime(alertAt(task)!, now)} tone="primary" />
-            {plan.snoozes?.[task.id] && <Chip label="Snoozed" tone="warning" />}
+            {snoozedTo(task) && <Chip label="Snoozed" tone="warning" />}
           </View>
         </Press>
         <Press label={'Snooze ' + task.title} onPress={() => setSnoozing(task)} style={[neu(colors).raised, { borderRadius: radius.full, padding: 8 }]}>

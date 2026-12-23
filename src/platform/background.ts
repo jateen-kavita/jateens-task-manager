@@ -22,6 +22,7 @@ if (supported) TaskManager.defineTask(refreshTask, async () => {
     const session = await CloudSession.restore()
     if (!session) return BackgroundTask.BackgroundTaskResult.Success
     let workspace = await readWorkspace(session.scope)
+    const before = JSON.stringify(workspace)
     if (!workspace.sync.bootstrapped) return BackgroundTask.BackgroundTaskResult.Success
     try {
       for (let i = 0; i < 10; i++) {
@@ -33,9 +34,10 @@ if (supported) TaskManager.defineTask(refreshTask, async () => {
     } catch { /* offline: reminders are still topped up from what the phone knows */ }
     // The open app may have saved meanwhile; only write if the cache didn't move under us.
     const latest = await readWorkspace(session.scope)
-    if (latest.sync.cursor <= workspace.sync.cursor && JSON.stringify(latest.sync.pending) === JSON.stringify(workspace.sync.pending)) {
-      await writeWorkspace(session.scope, workspace)
-    }
+    // That includes what only this phone keeps, like a focus session that was just started.
+    const moved = JSON.stringify(latest) !== before
+    if (moved) workspace = latest
+    else await writeWorkspace(session.scope, workspace)
     // The open app saves the repair; here it only keeps the alerts right.
     const plan = { ...workspace.plan, tasks: healRepeats(workspace.plan.tasks, Date.now()) }
     await reconcileReminders(plan, session.scope)

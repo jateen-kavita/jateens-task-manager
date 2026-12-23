@@ -23,7 +23,6 @@ export default function NoteEditor() {
   const files = draft.attachments ?? []
   const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '') || (!!original && draft.taskId !== original.taskId)
     || files.map((item) => item.id).join() !== (original?.attachments ?? []).map((item) => item.id).join()
-  const guard = useDiscardGuard(dirty, 'Your saved note stays as it was.')
   useNoteDraft(original?.id ?? 'new' + (taskId ?? ''), draft, dirty, (saved) => {
     setDraft((note) => ({ ...note, ...saved }))
     toast('Your unsaved changes are back')
@@ -31,6 +30,7 @@ export default function NoteEditor() {
   const add = (items: Attachment[]) => setDraft((note) => ({ ...note, attachments: [...(note.attachments ?? []), ...items] }))
   const fail = (error: unknown) => toast(error instanceof Error ? error.message : 'Could not attach that.')
   const voice = useVoiceRecorder((item) => add([item]), toast)
+  const guard = useDiscardGuard(dirty || voice.recording, voice.recording ? 'You are still recording. Leaving now loses this recording.' : 'Your saved note stays as it was.')
   const room = attachmentLimit.count - files.length
   const remove = (id: string) => setDraft((note) => ({ ...note, attachments: (note.attachments ?? []).filter((item) => item.id !== id) }))
 

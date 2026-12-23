@@ -1,4 +1,5 @@
-import { addDays, dayStart, minutesUntilLabel, reminderOffsets, repeatsBetween, tasksOn, type Plan } from './planner.ts'
+import { addDays, dayStart, isSleep, minutesUntilLabel, reminderOffsets, repeatsBetween, tasksOn, type Plan } from './planner.ts'
+import { onBreak, roundEnds, sessionAt } from './rounds.ts'
 
 /** One phone alert. `extra` marks an early warning ("Starts in 10 min") whose task also has a later alert. */
 export type Alert = { key: string; title: string; body: string; at: number; taskId?: string; extra?: boolean }
@@ -27,7 +28,7 @@ export function wantedAlerts(plan: Plan, now: number): Alert[] {
     }
     if (plan.snoozes?.[task.id]) add('snooze', plan.snoozes[task.id])
   }
-  return [...alerts, ...agenda(plan, now)].sort((a, b) => a.at - b.at)
+  return [...alerts, ...focusAlerts(plan, now), ...agenda(plan, now)].sort((a, b) => a.at - b.at)
 }
 
 /**
@@ -49,6 +50,22 @@ export function alertDay(key: string): number | null {
   return match ? Number(match[1]) : null
 }
 
+/** The end of every focus and break round of the running session, so it is heard while the phone is locked too. */
+function focusAlerts(plan: Plan, now: number): Alert[] {
+  const session = plan.session && sessionAt(plan.session, now)
+  if (!session) return []
+  const task = plan.tasks.find((item) => item.id === session.taskId)
+  const name = plan.hideTitles === false && task ? task.title : 'Your focus session'
+  let resting = onBreak(session)
+  return roundEnds(session, now).map(({ at, next }) => {
+    const minutes = next ? Math.max(1, Math.round(next.seconds / 60)) + ' min' : ''
+    const [title, body] = !next ? ['Focus time is over', name + ': mark it done or plan the rest.']
+      : next.kind === 'break' ? ['Time for a break', minutes + '. Well done so far.'] : [resting ? 'Break is over' : 'Focus', 'Next: focus for ' + minutes + '.']
+    resting = next?.kind === 'break'
+    return { key: 'focus:' + (next?.kind ?? 'end') + ':' + at, title, body, at }
+  })
+}
+
 /** Morning agenda and evening review alerts for the next week (counts only, never task titles). */
 function agenda(plan: Plan, now: number): Alert[] {
   const result: Alert[] = []
@@ -65,7 +82,7 @@ function agenda(plan: Plan, now: number): Alert[] {
     }
     if (plan.eveningAt != null) {
       const at = day + plan.eveningAt * 60_000
-      const done = plan.tasks.filter((task) => task.doneAt !== null && task.doneAt >= day && task.doneAt < next).length
+      const done = plan.tasks.filter((task) => task.doneAt !== null && task.doneAt >= day && task.doneAt < next && !task.busy && !isSleep(task)).length
       const body = offset === 0 ? plural(done, 'task') + ' done today' + (open.length ? ', ' + open.length + ' still open' : '') + '. Plan tomorrow?'
         : 'Review your day and plan tomorrow.'
       if (at > now) result.push({ key: 'agenda:evening:' + at, title: 'Evening review', body, at })

@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store'
 import type { File } from 'expo-file-system'
-import { isId, readChange, sequence, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../domain/sync'
+import type { Note, Task } from '../domain/planner'
+import { isId, isKind, readChange, readValue, sequence, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../domain/sync'
 
 const configured = process.env.EXPO_PUBLIC_API_URL
 const vaultKey = 'daymark.cloud.session.v2'
@@ -215,11 +216,32 @@ export class CloudSession {
 
   /** The day of the newest nightly backup, or null when there is none yet (or the server is older). */
   async lastBackup(): Promise<string | null> {
+    return (await this.backupDays().catch(()=>[]))[0] ?? null
+  }
+
+  /** The days that have a nightly backup, newest first. */
+  async backupDays(): Promise<string[]> {
     const response=await this.authenticated('/v1/backups')
-    if (!response.ok) return null
+    check(response)
     const value=await data(response)
-    const day=object(value) && Array.isArray(value.days) ? value.days[0] : null
-    return typeof day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null
+    return (object(value) && Array.isArray(value.days) ? value.days : []).filter((day): day is string => typeof day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(day))
+  }
+
+  /** The tasks and notes of one nightly backup. */
+  async backup(day:string): Promise<{tasks:Task[];notes:Note[]}> {
+    const response=await this.authenticated('/v1/backups/'+day)
+    check(response)
+    const value=await data(response)
+    if (!object(value) || !Array.isArray(value.items)) throw new CloudError('invalid')
+    const tasks:Task[]=[], notes:Note[]=[]
+    for (const item of value.items as unknown[]) {
+      if (!object(item) || !isKind(item.entity) || !isId(item.record_id)) continue
+      const saved=readValue(item.entity,item.record_id,item.value)
+      if (!saved) continue
+      if (item.entity==='task') tasks.push(saved as Task)
+      else if (item.entity==='note') notes.push(saved as Note)
+    }
+    return {tasks,notes}
   }
 
   /** Uploads an attachment's bytes. Returns false while its note has not reached the server yet. */

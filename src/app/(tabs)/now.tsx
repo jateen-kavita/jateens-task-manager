@@ -3,6 +3,8 @@ import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { dayStart, remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
+import { onBreak, sessionAt } from '../../domain/rounds'
+import { SyncNotice } from '../../features/SyncNotice'
 import { useStore } from '../../features/store'
 import { MissedCard } from '../../features/MissedPlanner'
 import { TaskChips, TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
@@ -26,7 +28,7 @@ export default function Now() {
     const timer = setInterval(() => setTick(Date.now()), 500)
     return () => clearInterval(timer)
   }, [running])
-  const session = plan.session
+  const session = plan.session && sessionAt(plan.session, tick)
   const focusTask = session && plan.tasks.find((task) => task.id === session.taskId)
   const { current, focused, block, upcoming, missed, anytime, hasTasks } = useMemo(() => timeline(plan, now), [plan, now])
   const next = upcoming[0]
@@ -40,13 +42,15 @@ export default function Now() {
       <T v="display" style={{ marginTop: 2 }}>Now</T>
     </View>
 
+    <SyncNotice />
+
     {focusTask && session && <Press label="Return to focus session" onPress={() => router.push('/focus')}>
       <View style={{ backgroundColor: colors.obsidian, borderRadius: radius.full, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8, paddingRight: 16 }}>
         <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#1B1E28', alignItems: 'center', justifyContent: 'center' }}>
           <MaterialIcons name={session.deadline === null ? 'pause' : 'timer'} size={20} color="#8982F9" />
         </View>
         <View style={{ flex: 1 }}>
-          <T v="labelSm" color="#A8ACB8">{session.deadline === null ? 'FOCUS PAUSED' : 'FOCUS RUNNING'}</T>
+          <T v="labelSm" color="#A8ACB8">{session.deadline === null ? 'FOCUS PAUSED' : onBreak(session) ? 'ON A BREAK' : 'FOCUS RUNNING'}</T>
           <T v="titleSm" color="#F4F3EE" numberOfLines={1}>{focusTask.title}</T>
         </View>
         <Odometer seconds={remainingSeconds(session, tick)} size={18} color="#F4F3EE" fade={colors.obsidian} />

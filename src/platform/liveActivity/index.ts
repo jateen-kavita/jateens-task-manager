@@ -1,5 +1,6 @@
 import { Platform } from 'react-native'
 import { remainingSeconds, type Plan } from '../../domain/planner'
+import { onBreak, sessionAt } from '../../domain/rounds'
 import { expoGo } from '../appLock'
 import { clock } from '../../ui/format'
 import type { FocusActivityProps } from './FocusActivity'
@@ -34,7 +35,7 @@ const timerLabel = (seconds: number) => {
 }
 
 function propsFor(plan: Plan, now: number): FocusActivityProps | null {
-  const session = plan.session
+  const session = plan.session && sessionAt(plan.session, now)
   const task = session && plan.tasks.find((item) => item.id === session.taskId)
   if (!session || !task) return null
   const left = remainingSeconds(session, now)
@@ -43,7 +44,7 @@ function propsFor(plan: Plan, now: number): FocusActivityProps | null {
   const paused = session.deadline === null
   const endsAt = session.deadline ?? now + left * 1000
   return {
-    title: hide ? 'Focus session' : task.title,
+    title: onBreak(session) ? 'Break' : hide ? 'Focus session' : task.title,
     startedAt: paused ? now : session.deadline! - session.plannedSeconds * 1000,
     endsAt,
     paused,

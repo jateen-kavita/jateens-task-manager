@@ -19,7 +19,7 @@ export function reconcileReminders(plan:Plan,scope:string) {
   const pending=queue.then(async ()=>{
     const stamp=Date.now()
     // First task with a reminder: ask for permission now, so its alerts can actually show.
-    if (plan.tasks.some((task)=>!task.doneAt && task.workAt!==null && task.workAt>stamp && reminderOffsets(task).length)) await askIfUndecided()
+    if (plan.session?.deadline || plan.tasks.some((task)=>!task.doneAt && task.workAt!==null && task.workAt>stamp && reminderOffsets(task).length)) await askIfUndecided()
     const scopedPrefix=prefix+scope+':'
     const granted=await readPermission()
     const retained=new Map(granted ? fitAlerts(wantedAlerts(plan,stamp),stamp).map((alert)=>[scopedPrefix+alert.key,alert] as const) : [])

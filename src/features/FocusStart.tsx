@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
-import { focusFromNow, focusFromStart, remainingSeconds, type Task } from '../domain/planner'
+import { focusFromNow, focusFromStart, startTimer, type Task } from '../domain/planner'
+import { focusLeft, sessionEnds } from '../domain/rounds'
 import { clock, minutesLabel } from '../ui/format'
 import { Press, Sheet, T, type IconName } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
@@ -16,10 +17,11 @@ export function FocusStart() {
 }
 
 function Choice({ task }: { task: Task }) {
-  const { colors, beginFocus } = useStore()
+  const { plan, colors, beginFocus } = useStore()
   const [tick, setTick] = useState(Date.now)
   useEffect(() => { const timer = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(timer) }, [])
-  const start = focusFromStart(task, tick), fresh = focusFromNow(task, tick)
+  const late = focusFromStart(task, tick)
+  const start = late && { taskId: task.id, ...startTimer(plan, late, tick) }, fresh = { taskId: task.id, ...startTimer(plan, focusFromNow(task, tick), tick) }
   const minutes = (seconds: number) => minutesLabel(Math.max(1, Math.ceil(seconds / 60)))
   const option = (icon: IconName, title: string, detail: string, primary: boolean, fromStart: boolean) => {
     const ink = primary ? colors.onPrimary : colors.ink
@@ -37,7 +39,7 @@ function Choice({ task }: { task: Task }) {
       <T v="titleSm" numberOfLines={2}>{task.title}</T>
       <T v="bodySm" color={colors.muted}>Planned {clock(task.workAt!)} – {clock(task.workAt! + task.minutes * 60_000)}. It's {clock(tick)} now.</T>
     </View>
-    {start && option('history', 'Start from beginning', minutes(remainingSeconds({ taskId: task.id, ...start }, tick)) + ' left · ends ' + clock(start.deadline), true, true)}
-    {option('play-arrow', 'Start from now', 'Full ' + minutes(fresh.plannedSeconds) + ' · ends ' + clock(fresh.deadline), !start, false)}
+    {start && option('history', 'Start from beginning', minutes(focusLeft(start, tick)) + ' of focus left · ends ' + clock(sessionEnds(start, tick)), true, true)}
+    {option('play-arrow', 'Start from now', minutes(focusLeft(fresh, tick)) + ' of focus · ends ' + clock(sessionEnds(fresh, tick)), !start, false)}
   </>
 }

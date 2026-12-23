@@ -6,6 +6,8 @@ import DateTimePicker from '@react-native-community/datetimepicker'
 import { readPermission, requestPermission } from '../platform/reminders'
 import { useStore } from '../features/store'
 import { CloudSettings } from '../features/CloudSettings'
+import { BreaksSheet } from '../features/BreaksSheet'
+import { RestoreBackup } from '../features/RestoreBackup'
 import { exportData } from '../features/exportData'
 import { LockSettings } from '../features/LockGate'
 import type { ThemeMode } from '../domain/planner'
@@ -28,6 +30,8 @@ export default function Settings() {
       onPress={value != null ? () => { setDraftTime(value); setEditing(key) } : undefined}
       right={<Toggle label={label} value={value != null} onChange={(on) => void setAgenda(key, on ? fallback : null)} />} />
   }
+  const [breaks, setBreaksOpen] = useState(false)
+  const [restoring, setRestoring] = useState(false)
   const [exporting, setExporting] = useState(false)
   const save = async (kind: 'pdf' | 'csv') => {
     if (exporting) return
@@ -49,6 +53,13 @@ export default function Settings() {
     <Segmented<ThemeMode> value={plan.theme} onChange={(theme) => void run((latest) => ({ ...latest, theme }))}
       options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} />
 
+    {section('Focus')}
+    <Card style={{ paddingVertical: 4 }}>
+      <Row icon="timelapse" label="Pomodoro breaks" value={plan.pomodoro?.on ? plan.pomodoro.focus + ' / ' + plan.pomodoro.rest + ' min' : 'Off'} last onPress={() => setBreaksOpen(true)} />
+    </Card>
+    <BreaksSheet visible={breaks} onClose={() => setBreaksOpen(false)} />
+    <RestoreBackup visible={restoring} onClose={() => setRestoring(false)} />
+
     {section('Reminders')}
     <Card style={{ paddingVertical: 4 }}>
       <Row icon="notifications-none" label="Notifications & Snooze" onPress={() => router.push('/notifications')} />
@@ -66,7 +77,8 @@ export default function Settings() {
     <Card style={{ gap: 10 }}><CloudSettings cloud={cloud} /></Card>
 
     <Card style={{ paddingVertical: 4 }}>
-      <Row icon="restore-from-trash" label="Recently deleted" last value={plan.trash?.length ? String(plan.trash.length) : 'Empty'} onPress={() => router.push('/deleted')} />
+      <Row icon="restore-from-trash" label="Recently deleted" value={plan.trash?.length ? String(plan.trash.length) : 'Empty'} onPress={() => router.push('/deleted')} />
+      <Row icon="history" label="Restore from backup" last onPress={() => setRestoring(true)} />
     </Card>
 
     {section('Export my data')}

@@ -78,9 +78,10 @@ export function queuePlan(workspace: Workspace, plan: Plan, cloud: boolean): Wor
   return {...workspace,plan,sync:{...workspace.sync,pending}}
 }
 
-export function nextMutation(workspace: Workspace, createId: () => string) {
-  const saved=Object.entries(workspace.sync.pending).find(([,entry])=>!entry.conflict && entry.flight)
-  const selected=saved ?? Object.entries(workspace.sync.pending).find(([,entry])=>!entry.conflict)
+/** `refused` holds the keys of changes the server would not take a moment ago; the others go first. */
+export function nextMutation(workspace: Workspace, createId: () => string, refused: ReadonlySet<string> = new Set()) {
+  const ready=Object.entries(workspace.sync.pending).filter(([key,entry])=>!entry.conflict && !refused.has(key))
+  const selected=ready.find(([,entry])=>entry.flight) ?? ready[0]
   if (!selected) return {workspace,mutation:null}
   const [key,entry]=selected
   if (entry.flight) return {workspace,mutation:entry.flight}

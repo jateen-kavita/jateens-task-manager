@@ -28,7 +28,7 @@ index d157001..edfe4ac 100644
    };
  }
 diff --git a/node_modules/expo-widgets/ios/ExpoWidgets.podspec b/node_modules/expo-widgets/ios/ExpoWidgets.podspec
-index ad96b6a..948bc45 100644
+index 06fafe3..337c0d5 100644
 --- a/node_modules/expo-widgets/ios/ExpoWidgets.podspec
 +++ b/node_modules/expo-widgets/ios/ExpoWidgets.podspec
 @@ -52,6 +52,9 @@ Pod::Spec.new do |s|

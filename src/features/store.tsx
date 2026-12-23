@@ -3,7 +3,8 @@ import { ActivityIndicator, Appearance, AppState, StyleSheet, useColorScheme, Vi
 import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
-import { asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isSkipped, moveDay, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionTask, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { focusedIn, changeBreaks, longerBreak, onBreak, sessionAt, skipBreak, type Breaks } from '../domain/rounds'
+import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isSkipped, moveDay, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionTask, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
@@ -111,7 +112,11 @@ function useStoreValue() {
   // Finished study tasks waiting for "when should you revise this?". They wait a moment, so the tick is seen first.
   const [revise, setRevise] = useState<{ task: Task; undo?: () => void }[]>([])
   const askRevision = useCallback((task: Task, undo?: () => void) => {
-    if (asksRevision(task)) setTimeout(() => setRevise((list) => [...list, { task, undo }]), 900)
+    if (!asksRevision(task)) return () => undefined
+    const item = { task, undo }
+    const timer = setTimeout(() => setRevise((list) => [...list, item]), 900)
+    // Undoing the tick takes the question back too.
+    return () => { clearTimeout(timer); setRevise((list) => list.filter((other) => other !== item)) }
   }, [])
   const closeRevise = useCallback(() => setRevise((list) => list.slice(1)), [])
 
@@ -132,10 +137,11 @@ function useStoreValue() {
       if (ok) {
         tapFeedback(done ? 'success' : 'light')
         if (done) setCheers((count) => count + 1)
-        const undo = done && before && !before.doneAt ? () => void run((latest) => ({ ...latest, tasks: undoTick(latest.tasks, before!, task.workAt) }), 'pause')
+        let forget: () => void = () => undefined
+        const undo = done && before && !before.doneAt ? () => void (forget(), run)((latest) => ({ ...latest, tasks: undoTick(latest.tasks, before!, task.workAt) }), 'pause')
           .then((undone) => { if (undone) toast('Tick undone') }) : undefined
         toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done', undo)
-        if (undo) askRevision({ ...before!, workAt: task.workAt }, undo)
+        if (undo) forget = askRevision({ ...before!, workAt: task.workAt }, undo)
       }
       return ok
     })
@@ -207,9 +213,9 @@ function useStoreValue() {
       if (latest.session?.taskId === task.id) return latest
       if (latest.session) throw new Error('This would replace the running focus session. End it first.')
       if (!latest.tasks.some((item) => item.id === task.id && !item.doneAt)) throw new Error('This task is already done.')
-      const saved = latest.tasks.find((item) => item.id === task.id)
-      const at = task.repeat && task.workAt !== null && task.workAt !== saved?.workAt ? { at: task.workAt } : {}
-      return { ...latest, session: { taskId: task.id, ...timer, ...at } }
+      // The day is always noted: the task may move on meanwhile, when it is ticked on another device.
+      const at = task.repeat && task.workAt !== null ? { at: task.workAt } : {}
+      return { ...latest, session: { taskId: task.id, ...startTimer(latest, timer, stamp), ...at } }
     }, 'start')
     if (ok) router.push('/focus')
   }, [run])
@@ -221,17 +227,41 @@ function useStoreValue() {
 
   const togglePause = useCallback(() => {
     const stamp = Date.now()
-    return run((latest) => !latest.session ? latest : { ...latest, session: latest.session.deadline === null
-      ? { ...latest.session, deadline: stamp + latest.session.pausedSeconds * 1000 }
-      : { ...latest.session, deadline: null, pausedSeconds: remainingSeconds(latest.session, stamp) } }, 'pause')
+    return run((latest) => {
+      if (!latest.session) return latest
+      const session = sessionAt(latest.session, stamp)
+      return { ...latest, session: session.deadline === null ? { ...session, deadline: stamp + session.pausedSeconds * 1000 }
+        : { ...session, deadline: null, pausedSeconds: remainingSeconds(session, stamp) } }
+    }, 'pause')
   }, [run])
+  /** Saves the break lengths, and splits the rest of the running session with them. */
+  const setBreaks = useCallback((breaks: Breaks & { on: boolean }) => run((latest) => ({ ...latest, pomodoro: breaks,
+    session: latest.session && changeBreaks(latest.session, breaks.on ? breaks : null, Date.now()) }), 'saved'), [run])
+  const endBreak = useCallback(() => run((latest) => ({ ...latest, session: latest.session && skipBreak(latest.session, Date.now()) }), 'start'), [run])
+  const addBreak = useCallback((minutes: number) => run((latest) => ({ ...latest, session: latest.session && longerBreak(latest.session, minutes, Date.now()) }), 'pause'), [run])
+
+  // Focus and break rounds follow each other by the clock.
+  const session = plan?.session ?? null
+  useEffect(() => {
+    if (!session?.rounds || session.deadline === null || (session.round ?? 0) >= session.rounds.length - 1) return
+    const follow = () => {
+      const next = sessionAt(session, Date.now())
+      if (next === session) return
+      if (Date.now() - next.startedAt < 5000) play(onBreak(next) ? 'finish' : 'start')
+      void cloud.mutate((latest) => advanceSession(latest, Date.now())).catch(() => undefined)
+    }
+    const wait = session.deadline - Date.now()
+    if (wait <= 0) return follow()
+    const timer = setTimeout(follow, Math.min(wait + 30, 2_000_000_000))
+    return () => clearTimeout(timer)
+  }, [session, now, cloud.mutate])
 
   const completeFocus = useCallback(async () => {
     const session = plan?.session
     const task = session && plan?.tasks.find((item) => item.id === session.taskId)
     if (!session || !task) return
     const stamp = Date.now()
-    const seconds = session.plannedSeconds - remainingSeconds(session, stamp)
+    const seconds = focusedIn(session, stamp)
     const ok = await run((latest) => finishSession(latest, stamp, true), 'done')
     // finishSession completes (or, for repeating tasks, reschedules) the task.
     if (!ok) return
@@ -300,13 +330,16 @@ function useStoreValue() {
   const changeDay = useCallback(async (original: Task, at: number, value: Task) => {
     const { repeat: _, skips: __, ...rest } = value
     const next: Task = { ...rest, id: randomUUID() }
+    let made: Task | null = null
     const ok = await run((latest) => {
       const saved = latest.tasks.find((item) => item.id === original.id)
       if (JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This task changed on another device. Reopen it to see the latest version.')
       if (latest.session?.taskId === original.id && (latest.session.at ?? saved!.workAt) === at) throw new Error('This day has a focus session running. End it first.')
-      return { ...latest, tasks: moveDay(latest.tasks, original.id, at, { ...next, focusedSeconds: dayOf(saved!, at).focusedSeconds }, Date.now()) }
+      const tasks = moveDay(latest.tasks, original.id, at, { ...next, focusedSeconds: dayOf(saved!, at).focusedSeconds }, Date.now())
+      made = tasks[tasks.length - 1]
+      return { ...latest, tasks }
     }, 'saved')
-    return ok ? next : null
+    return ok ? made : null
   }, [run])
 
   /** Brings a deleted task or note back. */
@@ -374,7 +407,7 @@ function useStoreValue() {
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
-    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, changeDay, deleteTask, skipTask, bringBack, restore,
+    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, changeDay, deleteTask, skipTask, bringBack, restore, setBreaks, endBreak, addBreak,
     planning, setPlanning, planMissed, revise, closeRevise, addRevision, stopAsking,
     saveNote, deleteNote }
 }

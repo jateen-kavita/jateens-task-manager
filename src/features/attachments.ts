@@ -89,6 +89,15 @@ export function uploadAgain(items: Attachment[]) {
   }
 }
 
+/** Removes every photo and recording from this phone, when the account leaves it. */
+export function clearAttachments() {
+  try { const directory = folder(); if (directory.exists) directory.delete() } catch { /* nothing stored */ }
+}
+/** Photos and recordings that have not reached the account yet. */
+export const waitingUploads = (plan: Plan) => {
+  try { return plan.notes.flatMap((note) => note.attachments ?? []).filter((item) => fileFor(item).exists && !marker(item.id).exists).length } catch { return 0 }
+}
+
 let transferring = false
 /** Uploads new attachments and downloads missing ones after a sync. */
 export async function transferAttachments(plan: Plan, session: CloudSession) {

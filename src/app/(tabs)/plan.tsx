@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, isSleep, missedRepeats, pastBusy, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, skippedDays, weekProgress, type Task } from '../../domain/planner'
+import { addDays, dayStart, isSleep, missedRepeats, pastBusy, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, skippedDays, stillRunning, weekProgress, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { MissedCard } from '../../features/MissedPlanner'
 import { QuickAdd } from '../../features/QuickAdd'
@@ -12,6 +12,8 @@ import { Card, Chip, DayStrip, Press, PrimaryButton, Screen, T, Tick } from '../
 import { MonthButton } from '../../ui/MonthSheet'
 import { neu, radius } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
+import { SyncNotice } from '../../features/SyncNotice'
+import { useDay } from '../../ui/useDay'
 import { useOpenAtNow } from '../../ui/useOpenAtNow'
 import { searchTasks } from '../../domain/search'
 import { SearchField } from '../../ui/SearchField'
@@ -79,18 +81,20 @@ function NowMark({ share }: { share: number }) {
 
 export default function PlanScreen() {
   const { plan, now, colors, setDone, doToday, bringBack } = useStore()
-  const [date, setDate] = useState(() => dayStart(Date.now()))
   const [query, setQuery] = useState('')
   const [showOld, setShowOld] = useState(false)
   const [showWeek, setShowWeek] = useState(false)
   const found = query.trim() ? searchTasks(plan, query) : null
   const today = dayStart(now)
+  const [date, setDate] = useDay(today)
   const openAt = useOpenAtNow()
   const isToday = date === today
   const end = addDays(date, 1)
   const missed = useMemo(() => missedRepeats(plan.tasks, date, end, today), [plan.tasks, date, end, today])
   const items: Item[] = [
     ...plan.tasks.filter((task) => task.workAt !== null && task.workAt >= date && task.workAt < end).map((task) => ({ at: task.workAt!, kind: 'task' as const, task })),
+    // Started before midnight and still going on.
+    ...(isToday ? stillRunning(plan.tasks, now).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at } })) : []),
     // Later occurrences of repeating tasks, so every day they repeat shows them.
     ...plan.tasks.flatMap((task) => repeatsBetween(task, task.busy ? date : Math.max(date, today), end, plan.tasks).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
     ...missed.map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at, doneAt: null }, missed: true })),
@@ -127,6 +131,7 @@ export default function PlanScreen() {
         {!isToday && <Chip label="Today" tone="raised" onPress={() => setDate(today)} />}
       </View>
     </View>
+    <SyncNotice />
     <SearchField value={query} onChange={setQuery} placeholder="Search tasks" />
     {found ? <>
       <T v="label" color={colors.muted}>{found.length ? found.length + (found.length === 1 ? ' task' : ' tasks') : 'No tasks match'}</T>

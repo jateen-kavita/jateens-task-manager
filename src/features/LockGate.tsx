@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Alert, AppState, Image, Modal, Pressable, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, Alert, AppState, Image, Keyboard, Modal, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { authenticateFaceId, expoGo, getLock, makeLock, storeLock, supportsFaceId, validPin, verifyPin, type LockConfig } from '../platform/appLock'
 import { play } from '../platform/sounds'
 import { PrimaryButton, SecondaryButton, T } from '../ui/kit'
+import { CoverContext, useCovered } from '../ui/cover'
 import { dark, ThemeContext, useColors } from '../ui/theme'
 import { PinPad } from './PinPad'
 
@@ -143,9 +144,13 @@ export function LockGate({ children }: { children: ReactNode }) {
   ])
 
   const showGate = !ready || Boolean(config && (covered || locked))
+  useEffect(() => { if (showGate) Keyboard.dismiss() }, [showGate])
   return <Context.Provider value={controls}>
-    {ready && children}
-    <Modal visible={showGate} animationType="fade" presentationStyle="fullScreen">
+    {/* Not a pop-up itself: iOS shows only one at a time, so an open one would keep the lock screen away. Those close instead. */}
+    <CoverContext.Provider value={showGate}>
+      <View style={{ flex: 1 }} accessibilityElementsHidden={showGate} importantForAccessibility={showGate ? 'no-hide-descendants' : 'auto'}>{ready && children}</View>
+    </CoverContext.Provider>
+    {showGate && <View accessibilityViewIsModal style={[StyleSheet.absoluteFill, { zIndex: 10, backgroundColor: dark.canvas }]}>
       <ThemeContext.Provider value={dark}>
         <SafeAreaView style={styles.gate}>
           {!ready || !locked ? <View style={{ alignItems: 'center', gap: 16 }}>
@@ -159,7 +164,7 @@ export function LockGate({ children }: { children: ReactNode }) {
             </Pressable>} />}
         </SafeAreaView>
       </ThemeContext.Provider>
-    </Modal>
+    </View>}
   </Context.Provider>
 }
 
@@ -204,6 +209,7 @@ export function LockSettings({ close }: { close: () => void }) {
   const [step, setStep] = useState<'current' | 'new' | 'confirm' | null>(null)
   const [fresh, setFresh] = useState('')
   const [message, setMessage] = useState('')
+  const covered = useCovered()
   if (!control?.config) return null
   const { checkPin, setPin, lock, canUseFace } = control
 
@@ -243,7 +249,7 @@ export function LockSettings({ close }: { close: () => void }) {
     </T>
     <SecondaryButton icon="pin" label="Change PIN" onPress={() => { setMessage(''); setStep('current') }} />
     <SecondaryButton icon="lock" label="Lock now" onPress={() => { close(); lock() }} />
-    <Modal visible={step !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setStep(null)}>
+    <Modal visible={step !== null && !covered} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setStep(null)}>
       <ThemeContext.Provider value={colors}>
         <SafeAreaView style={[styles.gate, { backgroundColor: colors.canvas }]}>
           <PinPad message={message} onComplete={complete}
