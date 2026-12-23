@@ -8,7 +8,7 @@ import { MissedCard } from '../../features/MissedPlanner'
 import { QuickAdd } from '../../features/QuickAdd'
 import { TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, dayName, minutesLabel, progress, relativeDay, stripDays } from '../../ui/format'
-import { Card, Chip, DayStrip, Press, PrimaryButton, Screen, T } from '../../ui/kit'
+import { Card, Chip, DayStrip, Press, PrimaryButton, Screen, T, Tick } from '../../ui/kit'
 import { MonthButton } from '../../ui/MonthSheet'
 import { neu, radius } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
@@ -201,7 +201,7 @@ export default function PlanScreen() {
                 <MaterialIcons name="event-repeat" size={24} color={colors.faint} />
               </View> : <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={() => void setDone(task, !task.doneAt)}
                 style={{ alignSelf: 'center', padding: 4 }}>
-                <MaterialIcons name={task.doneAt ? 'check-circle' : 'radio-button-unchecked'} size={26} color={task.doneAt ? colors.success : colors.faint} />
+                <Tick on={!!task.doneAt} />
               </Press>}
             </Card>
             {share !== null && <NowMark share={share} />}
@@ -229,7 +229,7 @@ export default function PlanScreen() {
     {oldDone.length > 0 && <Card style={{ paddingVertical: 0 }}>
       <Press label={(showOld ? 'Hide ' : 'Show ') + oldDone.length + ' finished tasks'} haptic="select" onPress={() => setShowOld(!showOld)}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 }}>
-        <MaterialIcons name="check-circle" size={20} color={colors.success} />
+        <Tick on size={22} />
         <T v="label" style={{ flex: 1 }}>Done · {oldDone.length}</T>
         <MaterialIcons name={showOld ? 'expand-less' : 'expand-more'} size={24} color={colors.muted} />
       </Press>

@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
-import { MaterialIcons } from '@expo/vector-icons'
 import { fitMissed, missedWork, type Missed } from '../domain/planner'
 import { minutesLabel, relativeDateTime } from '../ui/format'
-import { Card, IconTile, Press, PrimaryButton, SecondaryButton, Sheet, T } from '../ui/kit'
+import { Card, IconTile, Press, PrimaryButton, SecondaryButton, Sheet, T, Tick } from '../ui/kit'
 import { useAppLock } from './LockGate'
 import { useStore } from './store'
 import { TaskTile } from './TaskBits'
@@ -63,7 +62,7 @@ function Choices() {
               <T v="bodySm" color={!on ? colors.muted : time === null ? colors.danger : colors.primary}>
                 {!on ? (item.optional ? 'Has its own turn today' : 'Stays missed') : time === null ? 'No free time in the next 7 days' : '→ ' + relativeDateTime(time, stamp)}</T>
             </View>
-            <MaterialIcons name={on ? 'check-box' : 'check-box-outline-blank'} size={26} color={on ? colors.primary : colors.faint} />
+            <Tick on={on} />
           </View>
         </Press>
       })}

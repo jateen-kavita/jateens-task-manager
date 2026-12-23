@@ -4,7 +4,7 @@ import { MaterialIcons } from '@expo/vector-icons'
 import { monthDays, monthMarks, type Task } from '../domain/planner'
 import { monthLabel, shortDate } from './format'
 import { Chip, Press, Sheet, T } from './kit'
-import { neu, radius, taskTints, useColors } from './theme'
+import { neu, taskTints, useColors } from './theme'
 
 const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -55,7 +55,7 @@ function MonthSheet({ visible, selected, tasks, today, onSelect, onClose }: {
           return <Press key={day} haptic="select" selected={active} onPress={() => onSelect(day)}
             label={shortDate(day) + (colours.length ? ', ' + colours.length + (colours.length === 1 ? ' task' : ' tasks') : '')}
             style={{ flex: 1, height: 48, alignItems: 'center', justifyContent: 'center' }}>
-            <View style={[{ width: 40, height: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', gap: 3 }, active && neu(colors).primary, active && { borderRadius: radius.md }]}>
+            <View style={[{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', gap: 2 }, active && neu(colors).pressed]}>
               <T v="label" color={active ? colors.onPrimary : isToday ? colors.primary : colors.ink}>{new Date(day).getDate()}</T>
               <View style={{ flexDirection: 'row', gap: 3, height: 5 }}>
                 {colours.slice(0, 3).map((color: keyof typeof tints, index: number) => <View key={index} style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: active ? colors.onPrimary : tints[color].solid }} />)}
