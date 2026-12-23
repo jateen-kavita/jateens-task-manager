@@ -150,7 +150,8 @@ test('skipped days sync, and bad ones are refused', async () => {
   const task = { id, title: 'Gym', area: 'Personal', minutes: 30, priority: 1, workAt: 1_700_000_000_000, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }
   const repeat = { every: 'day' }
   assert.deepEqual((readValue('task', id, { ...task, repeat, skips: [5, 3, 5] }) as { skips?: number[] }).skips, [3, 5])
-  assert.equal('skips' in (readValue('task', id, { ...task, skips: [5] }) as object), false)
+  // A task that stopped repeating keeps them.
+  assert.deepEqual((readValue('task', id, { ...task, skips: [5] }) as { skips?: number[] }).skips, [5])
   assert.equal(readValue('task', id, { ...task, repeat, skips: ['x'] }), undefined)
 })
 

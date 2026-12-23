@@ -99,16 +99,22 @@ export function IconTile({ area, icon, size = 44, tint, fill }: { area?: Area; i
   </View>
 }
 
+/** A round tick: a pressed-in purple chip when on, a soft hollow when off. */
+export function Tick({ on, size = 28, label }: { on: boolean; size?: number; label?: string }) {
+  const colors = useColors()
+  return <View accessibilityLabel={label} style={[on ? neu(colors).pressed : neu(colors).inset,
+    { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' }, !on && { borderWidth: 1.5, borderColor: colors.faint }]}>
+    {on && <MaterialIcons name="check" size={size * 0.64} color={colors.onPrimary} />}
+  </View>
+}
+
 /** `right` holds buttons that sit inside the row, after the text. */
 export function Check({ checked, onPress, label, right }: { checked: boolean; onPress: () => void; label: string; right?: ReactNode }) {
   const colors = useColors()
   // Checklist ticks are the one selection that plays a sound.
   return <Press onPress={() => { play('tick'); onPress() }} role="checkbox" selected={checked} label={label} haptic="select">
     <Inset style={[styles.checkRow, !!right && { paddingVertical: 4, paddingRight: 6 }]}>
-      <View style={[styles.checkDot, checked ? { backgroundColor: colors.primary, borderColor: colors.primary }
-        : { borderColor: colors.faint, backgroundColor: colors.raised }]}>
-        {checked && <MaterialIcons name="check" size={15} color={colors.onPrimary} />}
-      </View>
+      <Tick on={checked} size={24} />
       <T v="body" color={checked ? colors.faint : colors.ink}
         style={[{ flex: 1 }, checked && { textDecorationLine: 'line-through' }]}>{label}</T>
       {right}
@@ -206,14 +212,14 @@ export function Row({ icon, iconColor, label, value, onPress, right, mono = true
 
 export function DayStrip({ days, selected, onSelect, today }: { days: number[]; selected: number; onSelect: (day: number) => void; today: number }) {
   const colors = useColors()
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.page, flexGrow: 0 }}
+  return <ScrollView key={days[0]} horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.page, flexGrow: 0 }}
     contentContainerStyle={{ paddingHorizontal: space.page, paddingVertical: 8, gap: 8 }}>
     {days.map((day) => {
       const active = day === dayStart(selected)
       const isToday = day === dayStart(today)
       return <Press key={day} onPress={() => onSelect(day)} haptic="select" selected={active} role="tab"
         label={new Date(day).toDateString()}
-        style={[active ? neu(colors).primary : neu(colors).raised, styles.day, active && { borderRadius: radius.md }]}>
+        style={[active ? neu(colors).pressed : neu(colors).raised, styles.day]}>
         <T v="labelSm" color={active ? colors.onPrimary : colors.muted}>{dayName(day)}</T>
         <T v="title" color={active ? colors.onPrimary : isToday ? colors.primary : colors.ink}>{new Date(day).getDate()}</T>
       </Press>
@@ -270,7 +276,6 @@ const styles = StyleSheet.create({
   compact: { minHeight: 36, paddingHorizontal: 14 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, alignSelf: 'flex-start' },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, minHeight: 46, borderRadius: radius.lg },
-  checkDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   navHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.page, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
   backPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, minHeight: 38, borderRadius: radius.full },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

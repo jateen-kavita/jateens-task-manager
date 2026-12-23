@@ -3,14 +3,14 @@ import { ActivityIndicator, Appearance, AppState, StyleSheet, useColorScheme, Vi
 import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
-import { blockToTask, bringBackDay, completeInList, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isSkipped, occurrenceAt, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isSkipped, moveDay, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionTask, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
 import { syncNextUpWidget } from '../platform/widget'
 import { uploadAgain } from './attachments'
 import { play, preloadSounds, setSounds, type SoundName } from '../platform/sounds'
 import { PrimaryButton, setHaptics, tapFeedback } from '../ui/kit'
-import { clock, dayInText } from '../ui/format'
+import { clock, dayInText, relativeDateTime } from '../ui/format'
 import { dark, light, ThemeContext, type Palette } from '../ui/theme'
 import { useAppLock } from './LockGate'
 import { useWorkspace } from './useWorkspace'
@@ -108,6 +108,13 @@ function useStoreValue() {
   const [pendingAction, setPendingAction] = useState<{ action: string; taskId: string; scope: string; at: number | null } | null>(null)
   useEffect(() => watchReminderActions((action, taskId, from, at) => setPendingAction({ action, taskId, scope: from, at })), [])
 
+  // Finished study tasks waiting for "when should you revise this?". They wait a moment, so the tick is seen first.
+  const [revise, setRevise] = useState<{ task: Task; undo?: () => void }[]>([])
+  const askRevision = useCallback((task: Task, undo?: () => void) => {
+    if (asksRevision(task)) setTimeout(() => setRevise((list) => [...list, { task, undo }]), 900)
+  }, [])
+  const closeRevise = useCallback(() => setRevise((list) => list.slice(1)), [])
+
   const setDone = useCallback((task: Task, done: boolean) => {
     let before: Task | undefined
     return run((latest) => {
@@ -125,30 +132,57 @@ function useStoreValue() {
       if (ok) {
         tapFeedback(done ? 'success' : 'light')
         if (done) setCheers((count) => count + 1)
-        toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done',
-          done && before && !before.doneAt ? () => void run((latest) => ({ ...latest, tasks: undoTick(latest.tasks, before!, task.workAt) }), 'pause')
-            .then((undone) => { if (undone) toast('Tick undone') }) : undefined)
+        const undo = done && before && !before.doneAt ? () => void run((latest) => ({ ...latest, tasks: undoTick(latest.tasks, before!, task.workAt) }), 'pause')
+          .then((undone) => { if (undone) toast('Tick undone') }) : undefined
+        toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done', undo)
+        if (undo) askRevision({ ...before!, workAt: task.workAt }, undo)
       }
       return ok
     })
-  }, [run, toast])
+  }, [run, toast, askRevision])
 
-  /** Moves a task into the next free time today. */
+  /** Moves a task into the next free time today. Of a repeating task, only its open day moves. */
   const doToday = useCallback((task: Task) => {
-    let at: number | null = null, previous: number | null = null
+    let at: number | null = null, before: Task[] = [], after: Task[] = []
     return run((latest) => {
       const saved = latest.tasks.find((item) => item.id === task.id)
       at = saved ? freeToday(latest, saved, Date.now()) : null
       if (at === null) throw new Error('This task needs more free time than is left today.')
-      previous = saved!.workAt
-      return { ...latest, tasks: latest.tasks.map((item) => item.id === task.id ? { ...item, workAt: at } : item) }
+      before = latest.tasks
+      after = saved!.repeat && saved!.workAt !== null ? placeMissed(before, [{ task: saved!, at: saved!.workAt, to: at }], randomUUID, Date.now())
+        : before.map((item) => item.id === task.id ? { ...item, workAt: at } : item)
+      return { ...latest, tasks: after }
     }, 'saved').then((ok) => {
-      if (ok) toast('Moved to ' + clock(at!) + ' today', () => void run((latest) => ({ ...latest,
-        tasks: latest.tasks.map((item) => item.id === task.id && item.workAt === at ? { ...item, workAt: previous } : item) }), 'pause')
+      if (ok) toast('Moved to ' + clock(at!) + ' today', () => void run((latest) => ({ ...latest, tasks: revertTasks(latest.tasks, before, after) }), 'pause')
         .then((undone) => { if (undone) toast('Moved back') }))
       return ok
     })
   }, [run, toast])
+
+  /** Moves missed work to the times shown in the planner; one Undo takes all of it back. */
+  const [planning, setPlanning] = useState(false)
+  const planMissed = useCallback((moves: { task: Task; at: number; to: number }[]) => {
+    let before: Task[] = [], after: Task[] = []
+    return run((latest) => {
+      before = latest.tasks
+      after = placeMissed(before, moves, randomUUID, Date.now())
+      return { ...latest, tasks: after }
+    }, 'saved').then((ok) => {
+      if (ok) toast(moves.length + (moves.length === 1 ? ' task' : ' tasks') + ' planned', () => void run((latest) => ({ ...latest,
+        tasks: revertTasks(latest.tasks, before, after) }), 'pause').then((undone) => { if (undone) toast('Moved back') }))
+      return ok
+    })
+  }, [run, toast])
+
+  const addRevision = useCallback((task: Task, at: number) => {
+    const next = revisionTask(task, randomUUID(), at)
+    return run((latest) => ({ ...latest, tasks: [...latest.tasks, next] }), 'created').then((ok) => {
+      if (ok) toast('Revision planned for ' + relativeDateTime(at))
+      return ok
+    })
+  }, [run, toast])
+  const stopAsking = useCallback((task: Task) => run((latest) => ({ ...latest,
+    tasks: latest.tasks.map((item) => item.id === task.id ? { ...item, area: 'Personal' as const } : item) }), 'saved'), [run])
 
   useEffect(() => {
     if (!plan || protectedView || !pendingAction) return
@@ -205,7 +239,8 @@ function useStoreValue() {
     setResult({ taskId: task.id, title: task.title, seconds, minutes: task.minutes,
       done: task.steps.filter((step) => step.done).length, total: task.steps.length })
     router.replace('/completed')
-  }, [plan, run])
+    askRevision({ ...task, workAt: session.at ?? task.workAt })
+  }, [plan, run, askRevision])
 
   // Buttons in the Live Activity / Dynamic Island.
   const activity = useRef({ togglePause, completeFocus })
@@ -244,18 +279,35 @@ function useStoreValue() {
     })
   }, [setSteps, toast])
 
-  /** Saves a new or edited task. `original` guards against overwriting a newer synced version. */
-  const saveTask = useCallback((task: Task, original: Task | null) => run((latest) => {
+  /**
+   * Saves a new or edited task. `original` guards against overwriting a newer synced version. Every day of a repeating task is
+   * changed; `day` is the one it was edited on.
+   */
+  const saveTask = useCallback((task: Task, original: Task | null, day?: number | null) => run((latest) => {
     const saved = latest.tasks.find((item) => item.id === task.id)
     if (original && JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This task changed on another device. Reopen it to see the latest version.')
     const snoozes = { ...latest.snoozes }
     if (task.doneAt || saved?.workAt !== task.workAt || String(saved ? reminderOffsets(saved) : []) !== String(reminderOffsets(task))) delete snoozes[task.id]
     // Moving a repeating task onto a day that was left out brings that day back.
+    if (saved?.repeat && saved.workAt !== null) task = saveSeries(latest.tasks, saved, wholeSeries(saved, day ?? saved.workAt, task), Date.now())
     if (task.workAt !== null && saved?.workAt !== task.workAt && isSkipped(task, task.workAt)) task = unskip(task, task.workAt)
     return { ...latest, snoozes, tasks: saved
-      ? latest.tasks.map((item) => item.id === task.id ? { ...task, focusedSeconds: item.focusedSeconds } : item)
+      ? releaseCopy(latest.tasks, saved, task).map((item) => item.id === task.id ? { ...task, focusedSeconds: item.focusedSeconds } : item)
       : [...latest.tasks, task] }
   }, original ? 'saved' : 'created'), [run])
+
+  /** Changes one day of a repeating task (`at`); it becomes a task of its own and the other days stay as they are. Returns it. */
+  const changeDay = useCallback(async (original: Task, at: number, value: Task) => {
+    const { repeat: _, skips: __, ...rest } = value
+    const next: Task = { ...rest, id: randomUUID() }
+    const ok = await run((latest) => {
+      const saved = latest.tasks.find((item) => item.id === original.id)
+      if (JSON.stringify(saved) !== JSON.stringify(original)) throw new Error('This task changed on another device. Reopen it to see the latest version.')
+      if (latest.session?.taskId === original.id && (latest.session.at ?? saved!.workAt) === at) throw new Error('This day has a focus session running. End it first.')
+      return { ...latest, tasks: moveDay(latest.tasks, original.id, at, { ...next, focusedSeconds: dayOf(saved!, at).focusedSeconds }, Date.now()) }
+    }, 'saved')
+    return ok ? next : null
+  }, [run])
 
   /** Brings a deleted task or note back. */
   const restore = useCallback((id: string) => run((latest) => {
@@ -322,7 +374,8 @@ function useStoreValue() {
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
-    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, deleteTask, skipTask, bringBack, restore,
+    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, changeDay, deleteTask, skipTask, bringBack, restore,
+    planning, setPlanning, planMissed, revise, closeRevise, addRevision, stopAsking,
     saveNote, deleteNote }
 }
 

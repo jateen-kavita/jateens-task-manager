@@ -3,7 +3,7 @@ import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { isSleep, remainingMinutes, taskColor, type Task } from '../domain/planner'
 import { dueLabel, minutesLabel, progress } from '../ui/format'
-import { Chip, IconTile, Press, PrimaryButton, T } from '../ui/kit'
+import { Chip, IconTile, Press, PrimaryButton, T, Tick } from '../ui/kit'
 import { sleepTint, taskTints, useColors } from '../ui/theme'
 
 export const openTask = (task: Task) => router.push({ pathname: '/task/[id]', params: { id: task.id, ...(task.workAt === null ? {} : { at: String(task.workAt) }) } })
@@ -34,8 +34,8 @@ export function TaskRow({ task, now, onStart, onToggle, onToday, meta, last }: {
         {onToday && <View style={{ alignSelf: 'flex-start', marginTop: 4 }}><Chip icon="today" label="Do today" tone="primary" onPress={onToday} /></View>}
       </View>
       {onToggle ? <Press label={task.doneAt ? 'Reopen task' : 'Mark done'} haptic={false} onPress={onToggle} style={{ padding: 6, marginRight: -6 }}>
-        <MaterialIcons name={task.doneAt ? 'check-circle' : 'radio-button-unchecked'} size={26} color={task.doneAt ? colors.success : colors.faint} />
-      </Press> : task.doneAt !== null && <MaterialIcons name="check-circle" size={22} color={colors.success} accessibilityLabel="Done" />}
+        <Tick on={!!task.doneAt} />
+      </Press> : task.doneAt !== null && <Tick on size={24} label="Done" />}
       {onStart && <PrimaryButton label="Start" compact onPress={onStart} />}
     </View>
   </Press>

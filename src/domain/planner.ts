@@ -255,8 +255,8 @@ export function repeatsBetween(task: Task, from: number, to: number, tasks: Task
     if (at >= from && at < to) dates.push(at)
   }
   if (!dates.length || (!tasks.length && !task.skips)) return dates
-  const ids = new Set(tasks.map((item) => item.id))
-  return dates.filter((date) => !ids.has(occurrenceId(task.id, date)) && !isSkipped(task, date))
+  const ticked = tickedDays(tasks, task.id)
+  return dates.filter((date) => !ticked.has(dayStart(date)) && !isSkipped(task, date))
 }
 export const isSkipped = (task: Task, at: number) => !!task.skips?.some((skip) => dayStart(skip) === dayStart(at))
 /** The occurrence an alert at `time` is about: the last one that had started by then, or the open one. */
@@ -281,19 +281,41 @@ export function occurrenceId(id: string, at: number) {
   }
   return [out.slice(0, 8), out.slice(8, 12), '4' + out.slice(13, 16), '8' + out.slice(17, 20), out.slice(20)].join('-')
 }
+/** Remembered per item: working out an id is slow, and items are never changed in place. */
+const copyChecks = new WeakMap<Task, Map<string, boolean>>()
+/** Whether `item` is the ticked (or reopened) day of the repeating task `id`. */
+function isCopyOf(item: Task, id: string) {
+  if (item.repeat || item.workAt === null) return false
+  let checks = copyChecks.get(item)
+  if (!checks) copyChecks.set(item, checks = new Map())
+  let result = checks.get(id)
+  if (result === undefined) checks.set(id, result = item.id === occurrenceId(id, item.workAt))
+  return result
+}
+/** The days of a repeating task that have a copy of their own. Matched by day, so a ticked day still counts after the task's time changed. */
+const tickedDays = (tasks: Task[], id: string) => new Set(tasks.filter((item) => isCopyOf(item, id)).map((item) => dayStart(item.workAt!)))
 /** Which item is going on at `now`, and how far through it is (0 to 1). Of several at once, the one that started last. */
 export function runningAt(items: { from: number; to: number }[], now: number): { index: number; share: number } | null {
   let index = -1
   items.forEach((item, i) => { if (item.from <= now && now < item.to && (index < 0 || item.from >= items[index].from)) index = i })
   return index < 0 ? null : { index, share: (now - items[index].from) / (items[index].to - items[index].from) }
 }
+/**
+ * `skips` holds three kinds of days, told apart by a millisecond that no planned time has: a skipped day at its planned time; a day
+ * that was deleted or moved, one past its midnight, which is not shown; and a day that was missed before the schedule changed, two
+ * past its planned minute, which stays on the plan as missed.
+ */
+const deletedDay = (at: number) => dayStart(at) + 1
+const missedMark = (at: number) => Math.floor(at / 60_000) * 60_000 + 2
+const isDeletedMark = (at: number) => at === deletedDay(at)
+const isMissedMark = (at: number) => at % 60_000 === 2
 /** Days on which a repeating task has a record: its open day, every ticked day and every skipped day. */
 function recordedDays(tasks: Task[], task: Task) {
-  const days = new Map<number, 'open' | 'done' | 'skipped'>([[dayStart(task.workAt!), 'open']])
-  for (const at of task.skips ?? []) days.set(dayStart(at), 'skipped')
+  const days = new Map<number, 'open' | 'done' | 'skipped' | 'missed'>([[dayStart(task.workAt!), 'open']])
+  for (const at of task.skips ?? []) days.set(dayStart(at), isMissedMark(at) ? 'missed' : 'skipped')
   // A one-off task with the same name counts for its day too, unless two repeating tasks share that name.
   const named = tasks.filter((item) => item.repeat && item.title === task.title).length < 2
-  for (const item of tasks) if (!item.repeat && item.workAt !== null && ((named && item.title === task.title) || item.id === occurrenceId(task.id, item.workAt))) {
+  for (const item of tasks) if (!item.repeat && item.workAt !== null && ((named && item.title === task.title) || isCopyOf(item, task.id))) {
     const day = dayStart(item.workAt)
     if (item.doneAt !== null) days.set(day, 'done')
     else if (!days.has(day)) days.set(day, 'open')
@@ -312,6 +334,7 @@ export function weekProgress(tasks: Task[], date: number, now: number): { task: 
     const days = Array.from({ length: 7 }, (_, i): WeekDay => {
       const day = addDays(monday, i)
       if (recorded.get(day) === 'done') return { day, state: 'done' }
+      if (recorded.get(day) === 'missed') return { day, state: 'missed' }
       if (recorded.get(day) === 'skipped') return { day, state: 'off' }
       if (day < first || !isDueOn(task.repeat!, day)) return { day, state: 'off' }
       return { day, state: day < today ? 'missed' : 'open' }
@@ -319,42 +342,115 @@ export function weekProgress(tasks: Task[], date: number, now: number): { task: 
     return { task, days, done: days.filter((item) => item.state === 'done').length, due: days.filter((item) => item.state !== 'off').length }
   }).filter((week) => week.due > 0)
 }
-/** The next free stretch today that fits `task`, from now until sleep (11 PM without one); null when there is none. */
-export function freeToday(plan: Plan, task: Task, now: number): number | null {
-  const midnight = addDays(dayStart(now), 1)
+/** The next free stretch between `from` and that day's sleep (11 PM without one) that fits `task`; null when there is none. */
+function freeOn(plan: Plan, task: Task, from: number): number | null {
+  const midnight = addDays(dayStart(from), 1)
   const length = task.minutes * 60_000
+  // From the day before, for something that runs past midnight.
+  const early = addDays(dayStart(from), -1)
   const taken = [...plan.blocks.map((block) => ({ from: block.start, to: block.end })),
     ...plan.tasks.filter((item) => item.id !== task.id && !item.doneAt && item.workAt !== null)
-      .flatMap((item) => [item.workAt!, ...repeatsBetween(item, now, midnight, plan.tasks)].map((from) => ({ from, to: from + item.minutes * 60_000 })))]
-    .filter((span) => span.to > now && span.from < midnight).sort((a, b) => a.from - b.from)
+      .flatMap((item) => [item.workAt!, ...repeatsBetween(item, early, midnight, plan.tasks)].map((at) => ({ from: at, to: at + item.minutes * 60_000 })))]
+    .filter((span) => span.to > from && span.from < midnight).sort((a, b) => a.from - b.from)
   const sleeps = plan.tasks.filter((item) => isSleep(item) && item.workAt !== null)
-    .flatMap((item) => [item.workAt!, ...repeatsBetween(item, now, midnight, plan.tasks)]).filter((at) => at > now && at < midnight)
-  const end = sleeps.length ? Math.min(...sleeps) : new Date(now).setHours(23, 0, 0, 0)
+    .flatMap((item) => [item.workAt!, ...repeatsBetween(item, early, midnight, plan.tasks)]).filter((at) => at > from && at < midnight)
+  const end = sleeps.length ? Math.min(...sleeps) : new Date(from).setHours(23, 0, 0, 0)
   const step = 5 * 60_000
-  let at = Math.ceil(now / step) * step
+  let at = Math.ceil(from / step) * step
   for (const span of taken) if (span.from < at + length && span.to > at) at = Math.ceil(span.to / step) * step
   return at + length <= end ? at : null
 }
+/** The next free stretch today that fits `task`, from now until sleep; null when there is none. */
+export const freeToday = (plan: Plan, task: Task, now: number) => freeOn(plan, task, now)
+/** Later days are filled from this hour. */
+const morningHour = 8
+
+/** Something missed that can be planned again: a one-off task, or the last missed day (`at`) of a repeating one. */
+export type Missed = { task: Task; at: number; /** Today has a turn of its own, so making this one up is optional. */ optional: boolean }
+/** Open work whose time is over, most urgent first. A repeating task is listed for its last turn only. */
+export function missedWork(plan: Plan, now: number): Missed[] {
+  const today = dayStart(now), tonight = addDays(today, 1)
+  const over = (task: Task, at: number) => at + task.minutes * 60_000 <= now
+  return plan.tasks.flatMap((task): Missed[] => {
+    if (task.busy || isSleep(task) || task.workAt === null || task.doneAt !== null || plan.session?.taskId === task.id) return []
+    if (!task.repeat) return over(task, task.workAt) ? [{ task, at: task.workAt, optional: false }] : []
+    // Only its last turn: older missed days of a daily task are not worth piling up.
+    const week = addDays(today, -7)
+    const turns = [task.workAt, ...repeatsBetween(task, today, tonight, plan.tasks), ...unrecorded(plan.tasks, task, week, today).map((item) => item.at)]
+    for (let day = today; day >= week; day = addDays(day, -1)) {
+      const at = turns.find((turn) => dayStart(turn) === day) ?? onDay(task.workAt, day)
+      if (!isDueOn(task.repeat, day) || !over(task, at)) continue
+      return turns.includes(at) ? [{ task, at, optional: day < today && isDueOn(task.repeat, today) }] : []
+    }
+    return []
+  }).sort((a, b) => (a.task.dueAt ?? Infinity) - (b.task.dueAt ?? Infinity) || Number(a.optional) - Number(b.optional) || a.at - b.at)
+}
+/** A free time for each item, one after another, today first and then the coming week; null when nothing fits. */
+export function fitMissed(plan: Plan, items: Missed[], now: number): (number | null)[] {
+  // Their old times are over, so only the new places count as taken.
+  let filled = plan
+  return items.map(({ task }) => {
+    for (let day = 0; day < 7; day++) {
+      const from = day ? new Date(addDays(now, day)).setHours(morningHour, 0, 0, 0) : now
+      const place: Task = { ...task, id: 'place', workAt: from, repeat: undefined, doneAt: null }
+      const at = freeOn(filled, place, from)
+      if (at === null) continue
+      filled = { ...filled, tasks: [...filled.tasks, { ...place, id: 'taken', workAt: at }] }
+      return at
+    }
+    return null
+  })
+}
+/** Moves missed work to its new times. A repeating task only has that one day moved. */
+export function placeMissed(tasks: Task[], moves: { task: Task; at: number; to: number }[], newId: () => string, now: number): Task[] {
+  return moves.reduce((list, { task, at, to }) => {
+    const saved = list.find((item) => item.id === task.id)
+    if (!saved || saved.doneAt !== null) return list
+    if (!saved.repeat) return list.map((item) => item === saved ? { ...item, workAt: to } : item)
+    return moveDay(list, saved.id, at, { ...dayOf(saved, at), id: newId(), workAt: to }, now)
+  }, tasks)
+}
+/** Items taken away by an undo; they were never really there, so they don't belong in Recently deleted. */
+const unmade = new WeakSet<object>()
+/** Takes back a change to several tasks: whatever is still as the change left it goes back to how it was before. */
+export function revertTasks(latest: Task[], before: Task[], after: Task[]): Task[] {
+  const old = new Map(before.map((task) => [task.id, task])), made = new Map(after.map((task) => [task.id, task]))
+  return latest.flatMap((task) => {
+    const change = made.get(task.id), was = old.get(task.id)
+    if (!change || change === was || JSON.stringify(change) !== JSON.stringify(task)) return [task]
+    if (!was) unmade.add(task)
+    return was ? [was] : []
+  })
+}
+
 /**
  * Days in [from, to) when a repeating task was due but never ticked. Only days that are over count, starting from its first
  * known occurrence. Worked out from the schedule and the done copies, so nothing extra is stored.
  */
 export function missedRepeats(tasks: Task[], from: number, to: number, now: number): { task: Task; at: number }[] {
-  const missed: { task: Task; at: number }[] = []
   const end = Math.min(to, dayStart(now))
-  if (from >= end) return missed
-  for (const task of tasks) {
-    const { repeat, workAt } = task
-    if (!repeat || workAt === null || task.busy) continue
-    const days = recordedDays(tasks, task)
-    const time = new Date(workAt)
-    for (let day = Math.max(dayStart(from), Math.min(...days.keys())); day < end; day = addDays(day, 1)) {
-      if (days.has(day) || !isDueOn(repeat, day)) continue
-      missed.push({ task, at: new Date(day).setHours(time.getHours(), time.getMinutes(), 0, 0) })
-    }
-  }
-  return missed
+  return from >= end ? [] : tasks.filter((task) => !task.busy).flatMap((task) => unrecorded(tasks, task, from, end))
 }
+/** Past days of repeating busy time before its open day. They were held whether or not anything was ticked, so they stay on the plan. */
+export function pastBusy(tasks: Task[], from: number, to: number, now: number): { task: Task; at: number }[] {
+  return tasks.filter((task) => task.busy).flatMap((task) =>
+    unrecorded(tasks, task, from, Math.min(to, dayStart(now), task.repeat ? dayStart(task.workAt!) : Infinity)))
+}
+/** Days in [from, end) that were due without any record, and the days kept as missed when the schedule changed. */
+function unrecorded(tasks: Task[], task: Task, from: number, end: number) {
+  const { repeat, workAt, skips } = task
+  if (from >= end || !(repeat || skips?.some(isMissedMark))) return []
+  const found: { task: Task; at: number }[] = []
+  const days = recordedDays(tasks, task)
+  const ticked = tickedDays(tasks, task.id)
+  for (const mark of skips ?? []) if (isMissedMark(mark) && mark >= from && mark < end && days.get(dayStart(mark)) === 'missed' && !ticked.has(dayStart(mark))) found.push({ task, at: mark - 2 })
+  if (repeat) for (let day = Math.max(dayStart(from), Math.min(...days.keys())); day < end; day = addDays(day, 1)) {
+    if (!days.has(day) && isDueOn(repeat, day)) found.push({ task, at: onDay(workAt!, day) })
+  }
+  return found
+}
+/** The clock time of `at` on another day. */
+const onDay = (at: number, day: number) => { const time = new Date(at); return new Date(day).setHours(time.getHours(), time.getMinutes(), 0, 0) }
 /** A task that is simply sleep ("Sleep", "Sleep early"), not one that mentions it ("Sleep study notes"). It shows the cat and ticks itself. */
 export const isSleep = (task: Pick<Task, 'title'>) => /^\W*(go to )?sleep(ing)?( (time|early|well))?\W*$/i.test(task.title)
 /**
@@ -367,7 +463,7 @@ export function completeInList(tasks: Task[], id: string, now: number, at?: numb
   if (!task.repeat || task.workAt === null) return tasks.map((item) => item.id === id ? completeTask(task, now) : item)
   const day = at ?? task.workAt
   const finishedId = occurrenceId(id, day)
-  if (day !== task.workAt && tasks.some((item) => item.id === finishedId && item.doneAt !== null)) return tasks
+  if (day !== task.workAt && tasks.some((item) => item.doneAt !== null && isCopyOf(item, id) && dayStart(item.workAt!) === dayStart(day))) return tasks
   const { repeat: _repeat, reminders: _, remindBefore: __, skips: ___, ...rest } = task
   // Work recorded so far belongs to the open day; another day starts clean.
   const finished: Task = { ...rest, id: finishedId, workAt: day, doneAt: now, dueAt: task.dueAt === null ? null : task.dueAt + (day - task.workAt),
@@ -379,8 +475,8 @@ export function completeInList(tasks: Task[], id: string, now: number, at?: numb
 /** A repeating task moved on from its open day, past any day that was already ticked or skipped. */
 function advance(tasks: Task[], task: Task, now: number): Task {
   let next = completeTask(task, now)
-  const ids = new Set(tasks.map((item) => item.id))
-  for (let i = 0; i < 400 && (ids.has(occurrenceId(task.id, next.workAt!)) || isSkipped(task, next.workAt!)); i++) {
+  const ticked = tickedDays(tasks, task.id)
+  for (let i = 0; i < 400 && (ticked.has(dayStart(next.workAt!)) || isSkipped(task, next.workAt!)); i++) {
     const workAt = nextOccurrence(task.repeat!, next.workAt!, next.workAt!)
     next = { ...next, workAt, dueAt: next.dueAt === null ? null : next.dueAt + (workAt - next.workAt!) }
   }
@@ -399,23 +495,73 @@ export const unskip = (task: Task, at: number): Task => {
   const left = (skips ?? []).filter((skip) => dayStart(skip) !== dayStart(at))
   return left.length ? { ...rest, skips: left } : rest
 }
-/**
- * A day that was deleted, not skipped, is kept one millisecond past its midnight. It counts as skipped everywhere (so it doesn't
- * come back as missed) but is not shown, because deleting is the one thing that takes a task off the plan.
- */
-const deletedDay = (at: number) => dayStart(at) + 1
-/** Skipped days of repeating tasks in [from, to), at the time they were planned for. */
+/** Skipped days in [from, to), at the time they were planned for. A task that no longer repeats keeps the ones it had. */
 export function skippedDays(tasks: Task[], from: number, to: number): { task: Task; at: number }[] {
-  const ids = new Set(tasks.map((task) => task.id))
-  return tasks.flatMap((task) => task.repeat ? (task.skips ?? []).filter((at) => at >= from && at < to && at !== deletedDay(at) && !ids.has(occurrenceId(task.id, at))).map((at) => ({ task, at })) : [])
+  return tasks.flatMap((task) => {
+    const shown = (task.skips ?? []).filter((at) => at >= from && at < to && !isDeletedMark(at) && !isMissedMark(at))
+    if (!shown.length) return []
+    const ticked = tickedDays(tasks, task.id)
+    return shown.filter((at) => !ticked.has(dayStart(at))).map((at) => ({ task, at }))
+  })
 }
-/** Brings a skipped day back as an open one. A day before the task's open day becomes the open day again. */
+/** Brings a skipped day back as an open one, at the task's current time. A day before the task's open day becomes the open day again. */
 export function bringBackDay(tasks: Task[], id: string, at: number): Task[] {
   return tasks.map((task) => {
     if (task.id !== id || !task.repeat || task.workAt === null || !isSkipped(task, at)) return task
-    const back = unskip(task, at)
-    return at < task.workAt ? { ...back, workAt: at, dueAt: task.dueAt === null ? null : task.dueAt - (task.workAt - at) } : back
+    const back = unskip(task, at), workAt = onDay(task.workAt, at)
+    return workAt < task.workAt ? { ...back, workAt, dueAt: task.dueAt === null ? null : task.dueAt - (task.workAt - workAt) } : back
   })
+}
+/** A repeating task as it is on one of its days: that day's time and deadline. Other days than the open one have no focus time yet. */
+export const dayOf = (task: Task, at: number): Task => !task.repeat || task.workAt === null || at === task.workAt ? task
+  : { ...task, workAt: at, dueAt: task.dueAt === null ? null : task.dueAt + (at - task.workAt), focusedSeconds: 0 }
+/** Changes one day of a repeating task: `value` (with an id of its own) takes that day's place, and the other days stay as they are. */
+export function moveDay(tasks: Task[], id: string, at: number, value: Task, now: number): Task[] {
+  const { repeat: _, skips: __, ...once } = value
+  const open = tasks.map((item) => item.id === id && isSkipped(item, at) ? unskip(item, at) : item)
+  return [...skipDay(open, id, deletedDay(at), now), once]
+}
+/** `next` for every day of the repeating task `saved`, seen from its day `day`: only a new time moves with it, a new date starts it from there. */
+export function wholeSeries(saved: Task, day: number, next: Task): Task {
+  if (!saved.repeat || saved.workAt === null || next.workAt === null || !next.repeat || dayStart(next.workAt) !== dayStart(day) || day === saved.workAt) return next
+  const workAt = onDay(next.workAt, saved.workAt)
+  return { ...next, workAt, dueAt: next.dueAt === null ? null : next.dueAt + (workAt - next.workAt) }
+}
+/**
+ * Saves a changed repeating task without losing days: past days keep what they were (missed under the old schedule stays missed),
+ * and days left out by a later start stay on the plan as skipped.
+ */
+export function saveSeries(tasks: Task[], saved: Task, next: Task, now: number): Task {
+  if (!saved.repeat || saved.workAt === null || next.workAt === null) return next
+  const today = dayStart(now), marks: number[] = []
+  const changed = JSON.stringify(saved.repeat) !== JSON.stringify(next.repeat)
+  const others = tasks.map((item) => item.id === saved.id ? saved : item)
+  let { workAt, dueAt } = next
+  // The open day's weekday was taken out: go to the first day that is still in.
+  if (changed && next.repeat && dayStart(workAt) === dayStart(saved.workAt) && !isDueOn(next.repeat, workAt)) {
+    workAt = nextOccurrence(next.repeat, workAt, Math.max(workAt, today - 1))
+    if (dueAt !== null) dueAt += workAt - next.workAt
+  }
+  const oldDay = dayStart(saved.workAt), newDay = dayStart(workAt)
+  const recorded = recordedDays(others, saved)
+  if (changed) {
+    const missed = unrecorded(others, saved, 0, today)
+    marks.push(...missed.map(({ at }) => missedMark(at)))
+    // Weekdays that are new now were not due back then.
+    if (next.repeat) {
+      const known = new Set([...recorded.keys(), ...missed.map(({ at }) => dayStart(at))])
+      for (let day = Math.max(Math.min(...recorded.keys()), addDays(today, -skipLimit)); day < today; day = addDays(day, 1))
+        if (!known.has(day) && isDueOn(next.repeat, day) && day !== newDay) marks.push(deletedDay(day))
+    }
+  }
+  if (oldDay !== newDay && oldDay < today) marks.push(missedMark(saved.workAt))
+  if (!changed) for (let day = Math.max(oldDay, today), i = 0; day < newDay && i < skipLimit; day = addDays(day, 1), i++)
+    if (isDueOn(saved.repeat, day) && (day === oldDay || !recorded.has(day))) marks.push(onDay(saved.workAt, day))
+  const kept = (next.skips ?? []).filter((at) => dayStart(at) !== newDay)
+  const days = new Set(kept.map(dayStart))
+  const skips = [...kept, ...marks.filter((at) => dayStart(at) !== newDay && !days.has(dayStart(at)))].sort((a, b) => a - b).slice(-skipLimit)
+  const { skips: _, ...rest } = next
+  return { ...rest, workAt, dueAt, ...(skips.length ? { skips } : {}) }
 }
 /** Takes back a skip made a moment ago; `before` is the task as it was. */
 export function undoSkip(tasks: Task[], before: Task, at: number): Task[] {
@@ -426,7 +572,7 @@ export function undoSkip(tasks: Task[], before: Task, at: number): Task[] {
 }
 /** The repeating task that `copy` is a ticked day of. */
 const seriesOf = (tasks: Task[], copy: Task) => copy.repeat || copy.workAt === null ? undefined
-  : tasks.find((item) => item.repeat && occurrenceId(item.id, copy.workAt!) === copy.id)
+  : tasks.find((item) => item.repeat && isCopyOf(copy, item.id))
 /** The id that notes of `task` are linked to: the repeating task itself for one of its ticked days. */
 export const noteTaskId = (tasks: Task[], task: Task) => seriesOf(tasks, task)?.id ?? task.id
 /** Notes linked to a task, newest first. */
@@ -452,7 +598,7 @@ export function healRepeats(tasks: Task[], now: number): Task[] {
     if (!task.repeat || task.workAt === null) continue
     if (task.doneAt !== null) {
       healed = completeInList(healed.map((item) => item.id === task.id ? { ...item, doneAt: null } : item), task.id, task.doneAt, task.workAt)
-    } else if (isSkipped(task, task.workAt) || healed.some((item) => item.id === occurrenceId(task.id, task.workAt!) && item.doneAt !== null)) {
+    } else if (isSkipped(task, task.workAt) || healed.some((item) => item.doneAt !== null && isCopyOf(item, task.id) && dayStart(item.workAt!) === dayStart(task.workAt!))) {
       const others = healed.filter((item) => item.id !== task.id)
       healed = healed.map((item) => item.id === task.id ? advance(others, item, now) : item)
     }
@@ -467,7 +613,7 @@ export function withTrash(before: Plan, after: Plan, now: number): Plan {
   const task = has(after.tasks), note = has(after.notes)
   const gone: Trashed[] = []
   if (after.tasks !== before.tasks) for (const value of before.tasks) {
-    if (task(value.id)) continue
+    if (task(value.id) || unmade.has(value)) continue
     const series = seriesOf(after.tasks, value)
     if (!series || isSkipped(series, value.workAt!)) gone.push({ kind: 'task', value, at: now })
   }
@@ -477,6 +623,21 @@ export function withTrash(before: Plan, after: Plan, now: number): Plan {
   if (!gone.length && kept.length === old.length) return after
   return { ...after, trash: [...gone, ...kept].slice(0, trashSize) }
 }
+/** `after` without snoozed alerts for work that was ticked, skipped, moved or deleted since `before`. */
+export function dropSnoozes(before: Plan, after: Plan, now: number): Plan {
+  if (!after.snoozes || after.tasks === before.tasks) return after
+  const old = new Map(before.tasks.map((task) => [task.id, task])), latest = new Map(after.tasks.map((task) => [task.id, task]))
+  const today = dayStart(now)
+  const kept = Object.entries(after.snoozes).filter(([id]) => {
+    const was = old.get(id), is = latest.get(id)
+    if (!is || is.doneAt !== null) return false
+    if (!was || was === is && !is.repeat) return true
+    return was.workAt === is.workAt && isSkipped(was, now) === isSkipped(is, now) && tickedDays(before.tasks, id).has(today) === tickedDays(after.tasks, id).has(today)
+  })
+  return kept.length === Object.keys(after.snoozes).length ? after : { ...after, snoozes: Object.fromEntries(kept) }
+}
+/** What every change to the plan goes through: snoozes of finished work end, and deleted items go to the trash. */
+export const settle = (before: Plan, after: Plan, now: number) => withTrash(before, dropSnoozes(before, after, now), now)
 /** Brings a deleted task or note back as it was. */
 export function restoreDeleted(plan: Plan, id: string): Plan {
   const item = plan.trash?.find((entry) => entry.value.id === id)
@@ -532,4 +693,51 @@ export function tasksOn(plan: Plan, day: number): { task: Task; at: number }[] {
   return plan.tasks.filter((task) => !task.busy && !isSleep(task) && task.workAt !== null)
     .flatMap((task) => [...(task.workAt! >= from && task.workAt! < to ? [task.workAt!] : []), ...repeatsBetween(task, from, to, plan.tasks)].map((at) => ({ task, at })))
     .sort((a, b) => a.at - b.at)
+}
+
+/** A month as rows of seven days starting on Monday; null for the places outside the month. */
+export function monthDays(month: number): (number | null)[] {
+  const date = new Date(month), year = date.getFullYear(), index = date.getMonth()
+  const before = (new Date(year, index, 1).getDay() + 6) % 7, length = new Date(year, index + 1, 0).getDate()
+  return Array.from({ length: Math.ceil((before + length) / 7) * 7 }, (_, i) => i < before || i >= before + length ? null : new Date(year, index, i - before + 1).getTime())
+}
+/** Colours of the one-off tasks and deadlines on each day of a month. The ticked days of repeating tasks are left out, like the tasks themselves. */
+export function monthMarks(tasks: Task[], month: number): Map<number, TaskColor[]> {
+  const date = new Date(month), from = new Date(date.getFullYear(), date.getMonth(), 1).getTime(), to = new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime()
+  const repeating = tasks.filter((task) => task.repeat)
+  const marks = new Map<number, TaskColor[]>()
+  for (const task of tasks) {
+    if (task.repeat) continue
+    const days = new Set([task.workAt, task.dueAt].filter((at) => at !== null && at >= from && at < to).map((at) => dayStart(at!)))
+    if (!days.size || repeating.some((item) => isCopyOf(task, item.id))) continue
+    for (const day of days) marks.set(day, [...(marks.get(day) ?? []), taskColor(task)])
+  }
+  return marks
+}
+/** Saves a changed one-off task. A ticked day of a repeating task that moves away leaves its own day empty instead of coming back as missed. */
+export function releaseCopy(tasks: Task[], saved: Task, next: Task): Task[] {
+  const series = saved.workAt === next.workAt ? undefined : seriesOf(tasks, saved)
+  return !series || isSkipped(series, saved.workAt!) ? tasks : tasks.map((item) => item !== series ? item
+    : { ...item, skips: [...(item.skips ?? []), deletedDay(saved.workAt!)].sort((a, b) => a - b).slice(-skipLimit) })
+}
+
+/** Days until each revision of a topic: the first after 1, the second after 7, later ones after 21. */
+export const revisionGaps = [1, 7, 21]
+const revisionName = /^Revision (\d+) · (.+)$/
+/** Which revision a task is (0 = the topic itself) and the topic's name. */
+export function revisionOf(title: string) {
+  const match = title.match(revisionName)
+  return match ? { count: Number(match[1]), topic: match[2] } : { count: 0, topic: title }
+}
+/** Finishing a study task asks when to revise it. The old `area` field carries this, so it already syncs everywhere. */
+export const asksRevision = (task: Task) => task.area === 'Study' && !task.busy && !isSleep(task)
+/** The suggested number of days until the next revision of `task`. */
+export const nextGap = (task: Task) => revisionGaps[Math.min(revisionOf(task.title).count, revisionGaps.length - 1)]
+/** The next revision of a finished task, at `workAt`. It is a study task too, so finishing it asks again. */
+export function revisionTask(task: Task, id: string, workAt: number): Task {
+  const { count, topic } = revisionOf(task.title)
+  const { repeat: _, skips: __, ...rest } = task
+  const next: Task = { ...rest, id, title: ('Revision ' + (count + 1) + ' · ' + topic).slice(0, 160).replace(/[\ud800-\udbff]$/, ''), area: 'Study', workAt, dueAt: null, doneAt: null, focusedSeconds: 0,
+    color: taskColor(task), steps: task.steps.map((step) => ({ ...step, done: false })) }
+  return withReminders(next, reminderOffsets(task).length ? reminderOffsets(task) : [10, 0])
 }

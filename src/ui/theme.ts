@@ -93,6 +93,10 @@ export const neu = (colors: Palette) => ({
   raised: { backgroundColor: colors.raised, borderRadius: radius.md, borderWidth: 1, borderColor: colors.shadow.edge,
     boxShadow: colors.shadow.raised } satisfies ViewStyle,
   inset: { backgroundColor: colors.inset, borderRadius: radius.md, boxShadow: colors.shadow.inset } satisfies ViewStyle,
+  /** A selected round chip: purple and pressed into the surface. */
+  pressed: { backgroundColor: colors.primary, borderRadius: radius.full, boxShadow: colors.scheme === 'light'
+    ? 'inset 3px 3px 6px rgba(36,30,120,0.65), inset -2px -2px 5px rgba(170,163,255,0.55), 1px 1px 1px rgba(255,255,255,0.9)'
+    : 'inset 3px 3px 6px rgba(30,24,110,0.7), inset -2px -2px 5px rgba(214,210,255,0.5), 1px 1px 1px rgba(255,255,255,0.06)' } satisfies ViewStyle,
   primary: { backgroundColor: colors.primary, borderRadius: radius.full, boxShadow: colors.shadow.primary,
     experimental_backgroundImage: colors.scheme === 'light'
       ? 'linear-gradient(145deg, #6860D6, #4E46B8)' : 'linear-gradient(145deg, #9A94FF, #7A72EE)' } as ViewStyle,

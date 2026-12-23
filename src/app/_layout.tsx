@@ -7,6 +7,8 @@ import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { LockGate } from '../features/LockGate'
 import { FocusStart } from '../features/FocusStart'
+import { MissedPlanner } from '../features/MissedPlanner'
+import { ReviseLater } from '../features/ReviseLater'
 import { AuthGate } from '../features/AuthGate'
 import { StoreProvider, useStore } from '../features/store'
 import { registerBackgroundRefresh } from '../platform/background'
@@ -35,6 +37,8 @@ function Navigator() {
       <Stack.Screen name="deleted" />
     </Stack>
     <FocusStart />
+    <MissedPlanner />
+    <ReviseLater />
   </>
 }
 

@@ -3,7 +3,7 @@ import * as TaskManager from 'expo-task-manager'
 import Constants from 'expo-constants'
 import { CloudSession } from '../data/cloud'
 import { readWorkspace, writeWorkspace } from '../data/local'
-import { healRepeats, withTrash } from '../domain/planner'
+import { healRepeats, settle } from '../domain/planner'
 import { acceptChanges } from '../domain/workspace'
 import { reconcileReminders } from './reminders'
 import { syncNextUpWidget } from './widget'
@@ -27,7 +27,7 @@ if (supported) TaskManager.defineTask(refreshTask, async () => {
       for (let i = 0; i < 10; i++) {
         const page = await session.changes(workspace.sync.cursor)
         const next = acceptChanges(workspace, page.changes)
-        workspace = { ...next, plan: withTrash(workspace.plan, next.plan, Date.now()), sync: { ...next.sync, cursor: page.cursor } }
+        workspace = { ...next, plan: settle(workspace.plan, next.plan, Date.now()), sync: { ...next.sync, cursor: page.cursor } }
         if (!page.more) break
       }
     } catch { /* offline: reminders are still topped up from what the phone knows */ }

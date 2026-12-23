@@ -75,7 +75,8 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (repeat !== null) task.repeat = readRepeat(repeat)!
   if (busy) task.busy = true
   if (color !== null) task.color = color as Task['color']
-  if (repeat !== null && skips.length) task.skips = [...new Set(skips as number[])].sort((a, b) => a - b)
+  // A task that stopped repeating keeps its skipped and missed days.
+  if (skips.length) task.skips = [...new Set(skips as number[])].sort((a, b) => a - b)
   return task
 }
 
