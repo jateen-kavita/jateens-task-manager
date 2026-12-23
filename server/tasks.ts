@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { occurrenceId, type Task } from '../src/domain/planner.ts'
+import { isFinished, isSkippedOnce, occurrenceId, skipOnce, type Task } from '../src/domain/planner.ts'
 import type { Mutation, MutationResult } from '../src/domain/sync.ts'
 import type { applyMutation, bootstrap } from './sync.ts'
 
@@ -71,9 +71,9 @@ async function load(ownerId: string, deps: TaskDeps) {
   throw new Error('Too many records')
 }
 
-export type DayTask = { id: string; title: string; date: string; startsAt: string | null; minutes: number; done: boolean; repeats: boolean; busy: boolean }
+export type DayTask = { id: string; title: string; date: string; startsAt: string | null; minutes: number; done: boolean; repeats: boolean; busy: boolean; /** Closed without being done. */ skipped: boolean }
 const describe = (task: Task, date: string, at: number | null): DayTask => ({ id: task.id, title: task.title, date,
-  startsAt: at === null ? null : new Date(at).toISOString(), minutes: task.minutes, done: task.doneAt !== null, repeats: !!task.repeat, busy: !!task.busy })
+  startsAt: at === null ? null : new Date(at).toISOString(), minutes: task.minutes, done: isFinished(task), skipped: isSkippedOnce(task), repeats: !!task.repeat, busy: !!task.busy })
 
 function dayList(records: Map<string, Record>, date: string, zone: string, now: number) {
   const tasks = [...records.values()].flatMap(({ task }) => task ? [task] : [])
@@ -98,11 +98,10 @@ export async function actOnTask(ownerId: string, action: 'tick' | 'skip', find: 
   const day = date ?? localDay(now, zone)
   const records = await load(ownerId, deps)
   const open = dayList(records, day, zone, now).filter(({ task }) => task.doneAt === null)
-  if (action === 'tick') for (const { task } of records.values()) if (task && task.workAt === null && task.doneAt === null) open.push({ task, at: NaN })
+  for (const { task } of records.values()) if (task && task.workAt === null && task.doneAt === null) open.push({ task, at: NaN })
   const wanted = find.title?.trim().toLowerCase()
   const exact = open.filter(({ task }) => find.id ? task.id === find.id : task.title.toLowerCase() === wanted)
   const matches = (exact.length || find.id ? exact : open.filter(({ task }) => task.title.toLowerCase().includes(wanted!)))
-    .filter(({ task }) => action === 'tick' || task.repeat)
   if (!matches.length) return { status: 'none' }
   if (matches.length > 1) return { status: 'choose', tasks: matches.map(({ task, at }) => describe(task, day, Number.isNaN(at) ? null : at)) }
   const { task, at } = matches[0]
@@ -112,7 +111,8 @@ export async function actOnTask(ownerId: string, action: 'tick' | 'skip', find: 
     return result !== 'operation-reused' && result.status === 'applied'
   }
   if (!task.repeat || task.workAt === null) {
-    return await write(task.id, { ...task, doneAt: now }) ? { status: 'done', task: describe({ ...task, doneAt: now }, day, task.workAt) } : { status: 'busy' }
+    const closed = action === 'skip' ? skipOnce([task], task.id, now)[0] : { ...task, doneAt: now }
+    return await write(task.id, closed) ? { status: 'done', task: describe(closed, day, task.workAt) } : { status: 'busy' }
   }
   const current = localDay(task.workAt, zone) === day
   const fresh = task.steps.map((step) => ({ ...step, done: false }))
