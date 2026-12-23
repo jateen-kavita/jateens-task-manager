@@ -80,7 +80,7 @@ export default function Focus() {
     else void completeFocus()
   }
 
-  return <Screen header={<NavHeader title="Focus Session" back="Now" />}>
+  return <Screen header={<NavHeader title="Focus Session" back="Now" />} footer={<SlideAction label="Mark as done →" icon="check" onPress={markDone} />}>
     <Card style={{ alignItems: 'center', gap: 6, paddingVertical: 20 }}>
       <T v="overline" color={colors.primary}>{finished ? 'Time is up' : paused ? 'Paused' : resting ? 'Break ' + number + ' of ' + (focuses - 1) : several ? 'Focus ' + number + ' of ' + focuses : 'Current task'}</T>
       <T v="headline" style={{ textAlign: 'center' }}>{resting ? 'Take a break' : task.title}</T>
@@ -130,8 +130,6 @@ export default function Focus() {
       <Card style={{ paddingVertical: 0 }}>{next.map((item, i) => <TaskRow key={item.id} task={item} now={tick} last={i === next.length - 1}
         meta={relativeDateTime(item.workAt!, tick) + ' · ' + minutesLabel(item.minutes)} />)}</Card>
     </>}
-
-    <SlideAction label="Mark as done →" icon="check" onPress={markDone} />
 
     <BreaksSheet visible={breaks} onClose={() => setBreaksOpen(false)} />
     <Sheet visible={ending} onClose={() => setEnding(false)} title="End session">

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Appearance, AppState, StyleSheet, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Appearance, AppState, Settings, StyleSheet, useColorScheme, View } from 'react-native'
 import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
@@ -27,9 +27,13 @@ function useStoreValue() {
   const plan = cloud.view?.workspace.plan ?? null
   const scope = cloud.view?.session?.scope ?? localScope
   const system = useColorScheme()
-  const colors: Palette = plan?.theme === 'dark' || (plan?.theme !== 'light' && system === 'dark') ? dark : light
+  // Until the plan is read, the theme it had last time, so a dark app doesn't open with a light flash.
+  const [last] = useState<Plan['theme']>(() => Settings?.get?.('daymarkTheme'))
+  const chosen = plan ? plan.theme : last
+  const colors: Palette = chosen === 'dark' || (chosen !== 'light' && system === 'dark') ? dark : light
   // iOS draws its own parts (clock, keyboard, glass, alerts) in the phone's theme unless told that the app uses another one.
-  const theme = plan?.theme ?? 'system'
+  const theme = chosen ?? 'system'
+  useEffect(() => { if (plan) Settings?.set?.({ daymarkTheme: plan.theme ?? 'system' }) }, [plan?.theme, !plan])
   useEffect(() => { Appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme) }, [theme])
   const [now, setNow] = useState(Date.now)
   const [toastText, setToastText] = useState<string | null>(null)

@@ -23,7 +23,7 @@ export type Palette = typeof light
 export const dark: Palette = {
   scheme: 'dark',
   canvas: '#1B1E28', raised: '#1F2330', inset: '#161922', low: '#1B1E28', high: '#2A2F40',
-  ink: '#F4F3EE', muted: '#A8ACB8', faint: '#7E8191', line: '#2C3142',
+  ink: '#F4F3EE', muted: '#B4B8C4', faint: '#979BAB', line: '#343A4D',
   primary: '#8982F9', onPrimary: '#13103D', primarySoft: '#262352', onPrimarySoft: '#E5E2FF',
   danger: '#FF8980', dangerSoft: '#3B181C', onDangerSoft: '#FFD6D3',
   warning: '#F5B452', warningSoft: '#362712', onWarningSoft: '#FFE1B5',
@@ -80,7 +80,7 @@ export const taskTints: Record<Palette['scheme'], Record<TaskColor, Tint>> = {
 export const sleepTint: Record<Palette['scheme'], Tint> = { light: tint('#8A7655', '#E6DCC8', '#4A3E29'), dark: tint('#D3C3A3', '#3B362B', '#F1E9D8') }
 
 export const radius = { xs: 6, sm: 8, md: 12, lg: 16, xl: 24, full: 999 }
-export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, page: 16, tabbar: 116 }
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, page: 16, tabbar: 116, footer: 88 }
 
 export const areaTint: Record<Area, string> = { Work: '#4F46E5', Study: '#0D9488', Personal: '#D97706' }
 export const areaIcon: Record<Area, 'briefcase-outline' | 'book-open-page-variant-outline' | 'home-heart'> = {

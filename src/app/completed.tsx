@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Animated, Image, Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 import { router } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { nextTask } from '../domain/planner'
 import { useStore } from '../features/store'
@@ -38,6 +39,7 @@ export default function Completed() {
   const percent = result && result.total > 0 ? Math.round(result.done / result.total * 100) : null
 
   return <SafeAreaView style={[styles.page, { backgroundColor: purple }]}>
+    <StatusBar style="light" />
     <View style={styles.middle}>
       <View style={[styles.card, card]}>
         <Animated.View style={[styles.badge, inset, { opacity: pop, transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] }]}>

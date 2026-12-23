@@ -58,8 +58,8 @@ function Times({ task, share }: { task: Task; share: number | null }) {
   const tint = useTint(task).solid
   const color = isSleep(task) ? colors.muted : tint
   return <View style={{ width: 70, alignSelf: 'stretch', justifyContent: 'space-between', paddingVertical: share !== null ? 0 : task.busy ? 10 : 15 }}>
-    <T v="mono" color={color} style={{ opacity: task.doneAt ? 0.6 : 1 }}>{clock(task.workAt!)}</T>
-    <T v="mono" color={color} style={{ opacity: task.doneAt ? 0.6 : 1 }}>{clock(task.workAt! + task.minutes * 60_000)}</T>
+    <T v="mono" color={color} style={{ opacity: task.doneAt ? 0.8 : 1 }}>{clock(task.workAt!)}</T>
+    <T v="mono" color={color} style={{ opacity: task.doneAt ? 0.8 : 1 }}>{clock(task.workAt! + task.minutes * 60_000)}</T>
     {share !== null && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: EDGE, bottom: EDGE }}>
       <View style={{ position: 'absolute', left: 0, right: 0, top: `${share * 100}%` }}>
         <T v="mono" color={colors.primary} style={{ marginTop: -8, fontWeight: '700' }}>{clock(now)}</T>
@@ -186,7 +186,7 @@ export default function PlanScreen() {
         return <View key={task.id + ':' + item.at} {...row}>
           <Times task={task} share={share} />
           <Press style={{ flex: 1 }} label={task.title} onPress={() => openTask(task)}>
-            <Card style={[{ flexDirection: 'row', gap: 12, padding: 14, minHeight: row.style.minHeight, opacity: task.doneAt || item.missed || item.skipped ? 0.7 : 1 }, isSleep(task) && [neu(colors).inset, { borderRadius: radius.xl, borderColor: 'transparent' }]]}>
+            <Card style={[{ flexDirection: 'row', gap: 12, padding: 14, minHeight: row.style.minHeight, opacity: task.doneAt || item.missed || item.skipped ? 0.9 : 1 }, isSleep(task) && [neu(colors).inset, { borderRadius: radius.xl, borderColor: 'transparent' }]]}>
               {isSleep(task) ? <SleepingCat height={44} /> : <TaskTile task={task} size={40} />}
               <View style={{ flex: 1, gap: 6 }}>
                 <T v="titleSm" color={task.doneAt || item.skipped ? colors.faint : colors.ink} style={task.doneAt || item.skipped ? { textDecorationLine: 'line-through' } : undefined}>{task.title}</T>
