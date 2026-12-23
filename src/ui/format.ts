@@ -38,6 +38,10 @@ export function relativeDateTime(value: number, now = Date.now()) {
 /** When something that starts at `start` ends: only the time on the same day, the day too otherwise. */
 export const endLabel = (start: number, end: number, now = Date.now()) => dayStart(start) === dayStart(end) ? clock(end) : relativeDateTime(end, now)
 
+const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+/** "Daily" or "Mon, Wed, Fri". */
+export const repeatLabel = (repeat: NonNullable<Task['repeat']>) => repeat.every === 'day' ? 'Daily' : repeat.days.map((day) => dayNames[day]).join(', ')
+
 export const minutesLabel = (minutes: number) => minutes >= 60
   ? Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + (minutes % 60) + 'm' : '') : minutes + ' min'
 

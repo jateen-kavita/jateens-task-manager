@@ -4,10 +4,11 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { useStore } from '../../features/store'
 import { clock, shortDate } from '../../ui/format'
-import { Card, Inset, NavHeader, Press, Screen, SecondaryButton, T, useDiscardGuard } from '../../ui/kit'
+import { Card, Chip, Inset, NavHeader, Press, Screen, SecondaryButton, T, useDiscardGuard } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
-import { attachmentLimit, type Attachment, type Note } from '../../domain/planner'
+import { attachmentLimit, noteLinkLimit, noteTasks, withTasks, type Attachment, type Note } from '../../domain/planner'
 import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { LinkTasks } from '../../features/LinkSheets'
 import { TaskTag } from '../../features/TaskNotes'
 import { useNoteDraft } from '../../features/useNoteDraft'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
@@ -21,7 +22,7 @@ export default function NoteEditor() {
   const [original] = useState<Note | null>(() => plan.notes.find((note) => note.id === id) ?? null)
   const [draft, setDraft] = useState<Note>(() => original ?? { id: randomUUID(), title: '', body: '', updatedAt: Date.now(), ...(taskId ? { taskId } : {}) })
   const files = draft.attachments ?? []
-  const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '') || (!!original && draft.taskId !== original.taskId)
+  const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '') || (!!original && noteTasks(draft).join() !== noteTasks(original).join())
     || files.map((item) => item.id).join() !== (original?.attachments ?? []).map((item) => item.id).join()
   useNoteDraft(original?.id ?? 'new' + (taskId ?? ''), draft, dirty, (saved) => {
     setDraft((note) => ({ ...note, ...saved }))
@@ -54,13 +55,19 @@ export default function NoteEditor() {
     </Press>
   }
   const close = () => router.back()
-  const linked = plan.tasks.find((task) => task.id === draft.taskId)
+  const ids = noteTasks(draft)
+  const linked = plan.tasks.filter((task) => ids.includes(task.id))
+  const [linking, setLinking] = useState(false)
 
   return <Screen header={<NavHeader title={original ? 'Note' : 'New Note'} back="Cancel" onBack={close}
     right={<Press label="Save" onPress={save} disabled={!dirty} style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 16, minHeight: 38, justifyContent: 'center' }]}>
       <T v="label" color={colors.primary}>Save</T></Press>} />}>
     {original && <T v="mono" color={colors.muted}>Edited {shortDate(original.updatedAt)} · {clock(original.updatedAt)}</T>}
-    {linked && <TaskTag task={linked} onRemove={() => setDraft(({ taskId: _, ...note }) => note)} />}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      {linked.map((task) => <TaskTag key={task.id} task={task} onRemove={() => setDraft((note) => withTasks(note, noteTasks(note).filter((id) => id !== task.id)))} />)}
+      <Chip icon="link" tone="raised" label={linked.length ? 'Link more' : 'Link to a task'} onPress={() => setLinking(true)} />
+    </View>
+    <LinkTasks visible={linking} ids={ids} onClose={() => setLinking(false)} onChange={(next) => next.length > noteLinkLimit ? toast('A note can be linked to ' + noteLinkLimit + ' tasks') : setDraft((note) => withTasks(note, next))} />
     <Card style={{ gap: 12 }}>
       <TextInput value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} placeholder="Title" autoFocus={!original}
         placeholderTextColor={colors.faint} maxLength={160} accessibilityLabel="Note title" style={[type.headline, { color: colors.ink }]} />

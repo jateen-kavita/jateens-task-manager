@@ -45,7 +45,11 @@ export type Note = {
   id: string; title: string; body: string; updatedAt: number; attachments?: Attachment[]
   /** The task this note belongs to. All days of a repeating task share its notes. Kept when the task is deleted, but then not shown. */
   taskId?: string
+  /** Further tasks the note is linked to (see noteTasks). Apart from `taskId`, so older versions still understand the first link. */
+  alsoTasks?: string[]
 }
+/** Tasks one note can be linked to. */
+export const noteLinkLimit = 50
 export const attachmentLimit = { count: 12, bytes: 4_000_000 }
 export const attachmentTypes: Record<string, Attachment['kind']> = {
   'image/jpeg': 'image', 'image/png': 'image', 'image/heic': 'image', 'audio/mp4': 'audio',
@@ -643,11 +647,30 @@ const seriesOf = (tasks: Task[], copy: Task) => copy.repeat || copy.workAt === n
   : tasks.find((item) => item.repeat && isCopyOf(copy, item.id))
 /** The id that notes of `task` are linked to: the repeating task itself for one of its ticked or moved days. */
 export const noteTaskId = (tasks: Task[], task: Task) => (task.repeat ? undefined : tasks.find((item) => item !== task && (isCopyOf(task, item.id) || movedIds(item).has(task.id))))?.id ?? task.id
-/** Notes linked to a task, newest first. */
-export const notesOf = (plan: Plan, task: Task) => {
-  const id = noteTaskId(plan.tasks, task)
-  return plan.notes.filter((note) => note.taskId === id).sort((a, b) => b.updatedAt - a.updatedAt)
+/** Ids of every task a note is linked to. */
+export const noteTasks = (note: Pick<Note, 'taskId' | 'alsoTasks'>): string[] => [...(note.taskId ? [note.taskId] : []), ...(note.alsoTasks ?? [])]
+/** `note` linked to exactly these tasks. */
+export function withTasks(note: Note, ids: string[]): Note {
+  const { taskId: _, alsoTasks: __, ...rest } = note
+  const [first, ...others] = [...new Set(ids)]
+  return { ...rest, ...(first ? { taskId: first } : {}), ...(others.length ? { alsoTasks: others } : {}) }
 }
+/** Notes linked to a task, newest first. A revision also has the notes of its topic and of the topic's other revisions. */
+export const notesOf = (plan: Plan, task: Task) => {
+  const ids = new Set([noteTaskId(plan.tasks, task)])
+  const { count, topic } = revisionOf(task.title)
+  if (count) for (const other of plan.tasks) if (revisionOf(other.title).topic === topic) ids.add(noteTaskId(plan.tasks, other))
+  return plan.notes.filter((note) => noteTasks(note).some((id) => ids.has(id))).sort((a, b) => b.updatedAt - a.updatedAt)
+}
+/** Links and unlinks notes of one task; the notes themselves stay as they are. */
+export const linkNotes = (notes: Note[], taskId: string, linked: Set<string>, unlinked: Set<string>) => notes.map((note) => {
+  const ids = noteTasks(note)
+  if (linked.has(note.id) && !ids.includes(taskId) && ids.length < noteLinkLimit) return withTasks(note, [...ids, taskId])
+  return unlinked.has(note.id) && ids.includes(taskId) ? withTasks(note, ids.filter((id) => id !== taskId)) : note
+})
+/** Tasks a note can be linked to: open ones, each repeating task once, soonest first. With a search, finished ones too. */
+export const linkableTasks = (tasks: Task[], finished: boolean) => tasks.filter((task) => !isSleep(task) && noteTaskId(tasks, task) === task.id && (finished || task.doneAt === null))
+  .sort((a, b) => Number(a.doneAt !== null) - Number(b.doneAt !== null) || (a.workAt ?? Infinity) - (b.workAt ?? Infinity))
 /** Deletes a task. A deleted ticked day stays left out, instead of coming back as missed. */
 export function deleteInList(tasks: Task[], id: string, now: number): Task[] {
   const task = tasks.find((item) => item.id === id)

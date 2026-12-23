@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
 import { focusedIn, changeBreaks, longerBreak, onBreak, sessionAt, skipBreak, type Breaks } from '../domain/rounds'
-import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, reopen, skipOnce, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionAhead, revisionTasks, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Revision, type Task } from '../domain/planner'
+import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, linkNotes, reopen, skipOnce, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionAhead, revisionTasks, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Revision, type Task } from '../domain/planner'
 import { mergeValues } from '../domain/sync'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
@@ -431,6 +431,10 @@ function useStoreValue() {
     }, 'note').then((ok) => { if (ok && copied) setTimeout(() => toast('It also changed elsewhere, so yours was saved as a copy'), 50); return ok })
   }, [run, toast])
 
+  /** Links the chosen notes to a task and unlinks the others. */
+  const setTaskNotes = useCallback((taskId: string, linked: Set<string>, unlinked: Set<string>) => run((latest) => ({ ...latest,
+    notes: linkNotes(latest.notes, taskId, linked, unlinked) }), 'saved'), [run])
+
   const deleteNote = useCallback((id: string) => run((latest) => ({ ...latest, notes: latest.notes.filter((item) => item.id !== id) }), 'deleted').then((ok) => {
     if (ok) toast('Note deleted', () => void restore(id))
     return ok
@@ -455,7 +459,7 @@ function useStoreValue() {
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
     setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, changeDay, deleteTask, skipTask, bringBack, restore, setBreaks, endBreak, addBreak,
     planning, setPlanning, planMissed, revise, closeRevise, addRevisions, stopAsking,
-    saveNote, deleteNote }
+    saveNote, setTaskNotes, deleteNote }
 }
 
 export type Store = ReturnType<typeof useStoreValue> & { plan: Plan }
