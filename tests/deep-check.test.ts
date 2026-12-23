@@ -100,3 +100,18 @@ test('a weekly task starts on one of its own weekdays', () => {
   assert.equal(alignRepeat(right), right)
   assert.equal(dayStart(addDays(now, 5)), on(28, 0))
 })
+test('quick add: a range in the middle, a time that has passed and weekdays in a name', () => {
+  assert.deepEqual(read('Revise friday 2 to 4 polity'), { title: 'Revise polity', workAt: on(25, 14), minutes: 120 })
+  for (const text of ['Read tomorrow 5 to 10 pages', 'Buy tomorrow 2-3 apples']) assert.equal(read(text).minutes, null)
+  const late = parseSmartCapture('Buy milk today 5pm', now)
+  assert.equal(late.workAt, on(23, 19, 30))
+  assert.match(late.note!, /already passed/)
+  assert.equal(parseSmartCapture('Buy milk today 5pm', on(23, 23)).workAt, null)
+  // Still going on, or still to come.
+  assert.equal(read('Class today 7 to 9pm').workAt, on(23, 19))
+  assert.equal(read('Call today at 8').workAt, on(23, 20))
+  const notes = parseSmartCapture('Mon Tue meeting notes', now)
+  assert.deepEqual([notes.title, notes.workAt, notes.repeat], ['Mon Tue meeting notes', null, undefined])
+  assert.match(notes.note!, /every Mon Tue/)
+  assert.deepEqual(read('Gym mon wed').repeat, { every: 'week', days: [1, 3] })
+})
