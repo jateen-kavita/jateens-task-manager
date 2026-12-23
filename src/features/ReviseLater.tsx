@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import DateTimePicker from '@react-native-community/datetimepicker'
 import { addDays, dayStart, nextGap, revisionOf, type Task } from '../domain/planner'
 import { relativeDateTime } from '../ui/format'
 import { Chip, PrimaryButton, SecondaryButton, Sheet, T } from '../ui/kit'
+import { forgetKept, useKept } from '../ui/useKept'
 import { useAppLock } from './LockGate'
 import { useStore } from './store'
 
@@ -14,6 +15,7 @@ export function ReviseLater() {
   const { revise, closeRevise, lateTask } = useStore()
   const hidden = useAppLock()?.protectedView ?? false
   const next = revise[0]
+  useEffect(() => { if (!next) forgetKept('revise:') }, [next])
   return <Sheet visible={!!next && !hidden && !lateTask} onClose={closeRevise} title={next && revisionOf(next.task.title).count ? 'Revise again?' : 'Plan a revision?'}>
     {next && <Choice key={next.task.id + next.task.workAt} task={next.task} undo={next.undo} />}
   </Sheet>
@@ -26,7 +28,7 @@ function Choice({ task, undo }: { task: Task; undo?: () => void }) {
   const timed = new Date(task.workAt ?? new Date().setHours(9, 0, 0, 0))
   const on = (days: number) => new Date(addDays(today, days)).setHours(timed.getHours(), timed.getMinutes(), 0, 0)
   const suggested = nextGap(task)
-  const [at, setAt] = useState(() => on(suggested))
+  const [at, setAt] = useKept('revise:' + task.id + task.workAt, () => on(suggested))
   const [picking, setPicking] = useState(false)
   const [saving, setSaving] = useState(false)
   const { count, topic } = revisionOf(task.title)

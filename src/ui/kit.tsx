@@ -1,5 +1,5 @@
 import { useState, type ComponentProps, type ComponentRef, type ReactNode, type RefObject } from 'react'
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View,
   type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { setHaptics, tapFeedback } from './feedback'
@@ -125,15 +125,19 @@ export function Check({ checked, onPress, label, right }: { checked: boolean; on
 
 export function NavHeader({ back, title, right, onBack }: { back?: string; title: string; right?: ReactNode; onBack?: () => void }) {
   const colors = useColors()
-  return <View style={[styles.navHeader, { borderBottomColor: colors.line }]}>
-    <View style={{ flex: 1, alignItems: 'flex-start' }}>
+  const { width, fontScale } = useWindowDimensions()
+  // The title sits in the middle of the screen. On a small phone a long one doesn't fit there, and takes what the buttons leave.
+  const side = (back ? 48 + back.length * 9 * fontScale : right ? 90 : 0) + 8
+  const centred = title.length * 9.5 * fontScale <= width - space.page * 2 - side * 2
+  return <View style={[styles.navHeader, { borderBottomColor: colors.line }, !centred && { gap: 8 }]}>
+    <View style={{ flex: centred ? 1 : undefined, alignItems: 'flex-start' }}>
       {back && <Press onPress={onBack ?? (() => router.back())} label={back} style={[neu(colors).raised, styles.backPill]}>
         <MaterialIcons name="arrow-back-ios-new" size={15} color={colors.primary} />
         <T v="label" color={colors.primary}>{back}</T>
       </Press>}
     </View>
-    <T v="title" style={{ textAlign: 'center' }} accessibilityRole="header">{title}</T>
-    <View style={{ flex: 1, alignItems: 'flex-end' }}>{right}</View>
+    <T v="title" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[{ textAlign: 'center' }, !centred && { flex: 1 }]} accessibilityRole="header">{title}</T>
+    <View style={{ flex: centred ? 1 : undefined, alignItems: 'flex-end' }}>{right}</View>
   </View>
 }
 

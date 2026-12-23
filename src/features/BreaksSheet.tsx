@@ -4,6 +4,7 @@ import { MaterialIcons } from '@expo/vector-icons'
 import { breakLimits, changeBreaks, planRounds, sessionEnds, tidyBreaks } from '../domain/rounds'
 import { clock, minutesLabel } from '../ui/format'
 import { Chip, Inset, Press, PrimaryButton, Sheet, T, Toggle } from '../ui/kit'
+import { forgetKept, useKept } from '../ui/useKept'
 import { neu, radius, type } from '../ui/theme'
 import { useStore } from './store'
 
@@ -35,15 +36,16 @@ function Minutes({ label, value, step, limits, onChange }: { label: string; valu
 
 /** Sets the focus and break lengths, for the running session and the ones after it. */
 export function BreaksSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  useEffect(() => { if (!visible) forgetKept('breaks:') }, [visible])
   return <Sheet visible={visible} onClose={onClose} title="Pomodoro breaks">{visible && <Editor onClose={onClose} />}</Sheet>
 }
 
 function Editor({ onClose }: { onClose: () => void }) {
   const { plan, colors, setBreaks } = useStore()
   const saved = plan.pomodoro
-  const [on, setOn] = useState(saved?.on ?? true)
-  const [focus, setFocus] = useState(saved?.focus ?? 50)
-  const [rest, setRest] = useState(saved?.rest ?? 10)
+  const [on, setOn] = useKept('breaks:on', () => saved?.on || !saved)
+  const [focus, setFocus] = useKept('breaks:focus', () => saved?.focus ?? 50)
+  const [rest, setRest] = useKept('breaks:rest', () => saved?.rest ?? 10)
   const [now] = useState(Date.now)
   const breaks = tidyBreaks({ focus, rest })
   const session = plan.session
