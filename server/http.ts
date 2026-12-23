@@ -2,7 +2,7 @@ import { authenticate, authenticateApiKey, changePassword, deleteAccount, extrac
 import { database } from './database.ts'
 import { applyMutation, bootstrap, pullChanges } from './sync.ts'
 import { actOnTask, defaultZone, listDay, validDay, validZone } from './tasks.ts'
-import { deleteBackups, listBackups } from './backup.ts'
+import { deleteBackups, listBackups, readBackup } from './backup.ts'
 import { createHash } from 'node:crypto'
 import { getStore } from '@netlify/blobs'
 import { isId, readMutation, sequence } from '../src/domain/sync.ts'
@@ -159,6 +159,13 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
       const session = await sessionAuth(request)
       if (!session) return json({ error: 'Unauthorized' }, 401)
       return json({ days: await listBackups(session.owner_id) })
+    }
+    const backupDay = /^\/v1\/backups\/([^/]+)$/.exec(path)
+    if (backupDay && request.method === 'GET') {
+      const session = await sessionAuth(request)
+      if (!session) return json({ error: 'Unauthorized' }, 401)
+      const items = validDay(backupDay[1]) ? await readBackup(session.owner_id, backupDay[1]) : null
+      return items ? json({ items }) : json({ error: 'Not found' }, 404)
     }
     if (path === '/v1/tasks' && request.method === 'GET') {
       const owner = await ownerAuth()

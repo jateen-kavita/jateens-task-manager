@@ -149,6 +149,8 @@ export async function pullChanges(ownerId: string, cursor: number): Promise<Chan
     `SELECT entity,record_id,revision,sequence,value FROM sync_changes WHERE owner_id=$1 AND sequence>$2
      ORDER BY sequence LIMIT $3`,[ownerId,cursor,pageSize+1])
   const changes = result.rows.slice(0,pageSize).map(readRow)
+  // Old versions are forgotten after 30 days (see forgetOld): a gap means this cursor is too old to catch up from.
+  if (changes.some((change,i)=>change.sequence!==cursor+i+1)) return null
   if (!changes.length && cursor > 0) {
     const current = await database().query('SELECT high_water FROM sync_cursors WHERE owner_id=$1',[ownerId])
     if (cursor > Number(current.rows[0]?.high_water ?? 0)) return null
