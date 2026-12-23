@@ -3,7 +3,7 @@ import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { freeSlots, layoutTiles, shownEnd, taskTimes } from '../../domain/calendar'
-import { addDays, dayStart, isSleep, missedRepeats, pastBusy, repeatsBetween, skippedDays, taskColor, type TaskColor } from '../../domain/planner'
+import { addDays, dayStart, isSkippedOnce, isSleep, missedRepeats, pastBusy, repeatsBetween, skippedDays, taskColor, type TaskColor } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { openTask } from '../../features/TaskBits'
 import { clock, dayName, stripDays } from '../../ui/format'
@@ -65,6 +65,7 @@ export default function Calendar() {
     add({ key: 's' + task.id + at, title: task.title, color: taskColor(task), tone: 'skipped', onPress: () => openTask({ ...task, workAt: at }) }, at, at + Math.max(task.minutes, 1) * 60_000)
   }
   for (const task of plan.tasks) {
+    if (isSkippedOnce(task)) continue
     const length = Math.max(task.minutes, 1) * 60_000
     const tone = task.busy ? 'block' : 'task'
     if (task.workAt !== null) add({ key: 'w' + task.id, title: task.title, color: taskColor(task), tone: task.doneAt ? 'done' : tone, onPress: () => openTask(task) },

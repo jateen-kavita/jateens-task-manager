@@ -16,7 +16,7 @@ records:
   (a delete is a mutation with `value: null`, the same tombstone the app sends)
 - `GET /v1/tasks?date=<YYYY-MM-DD>` — one day's tasks, repeating ones included (today when `date` is left out)
 - `POST /v1/tasks/tick` — tick one day of a task
-- `POST /v1/tasks/skip` — leave out one day of a repeating task
+- `POST /v1/tasks/skip` — skip a task, or one day of a repeating one
 - `GET /v1/profile` — read the owner's display name
 
 A key cannot change a password, delete the account, sign out a session,
@@ -87,7 +87,7 @@ curl -X POST https://<api host>/v1/tasks/tick -H "Authorization: Bearer <the key
 ```
 
 `date` (YYYY-MM-DD, today when left out) and `timezone` (Asia/Kolkata when left out) are optional. `404` means no open task matches that day.
-`409` with a `tasks` list means several match: ask the owner which one and send its `id`. A skipped day stays on the plan as skipped and never counts as missed.
+`409` with a `tasks` list means several match: ask the owner which one and send its `id`. A skipped task or day stays on the plan as skipped (`skipped: true` in the day's list) and never counts as missed.
 
 ## Notes linked to a task
 

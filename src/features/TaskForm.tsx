@@ -3,7 +3,7 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { alignRepeat, dayOf, dayStart, isSkipped, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
+import { alignRepeat, dayOf, dayStart, isSkipped, isSkippedOnce, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime, dayInText } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T, Toggle } from '../ui/kit'
@@ -149,6 +149,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
     : relativeDateTime(draft.workAt, now)
 
   const toggleDone = () => {
+    if (stored && isSkippedOnce(stored) && !dirty) return void bringBack(stored, null).then((ok) => { if (ok) guard.leave() })
     if (dirty) return void commit((task) => { void setDone(task, !draft.doneAt); guard.leave() })
     void setDone(draft, !draft.doneAt).then((ok) => { if (ok) guard.leave() })
   }
@@ -156,7 +157,15 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
   const skipAt = original?.repeat && !original.doneAt && original.workAt !== null ? day ?? original.workAt : null
   const canSkip = skipAt !== null && !!stored && !isSkipped(stored, skipAt)
   const skipped = skipAt !== null && !!stored && isSkipped(stored, skipAt)
-  const skip = () => { if (skipAt !== null) void skipTask(original!, skipAt).then((ok) => { if (ok) guard.leave() }) }
+  // A task that happens once is skipped as a whole.
+  const canSkipOnce = !!stored && !stored.repeat && !draft.repeat && stored.doneAt === null
+  const skippedOnce = !!stored && isSkippedOnce(stored)
+  const leave = (ok: boolean) => { if (ok) guard.leave() }
+  const skip = () => { if (skipAt !== null) void skipTask(original!, skipAt).then(leave) }
+  const skipWhole = () => {
+    if (dirty) return void commit((task) => { void skipTask(task, null); guard.leave() })
+    void skipTask(original!, null).then(leave)
+  }
   const remove = () => Alert.alert(draft.repeat ? 'Delete this repeating task?' : 'Delete this task?', draft.title, [
     { text: 'Cancel', style: 'cancel' },
     ...(canSkip ? [{ text: 'Skip only ' + dayInText(skipAt!, now), onPress: skip }] : []),
@@ -210,7 +219,8 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
         accessibilityLabel="Task description" placeholder="Add details…" placeholderTextColor={colors.faint}
         style={[type.body, { color: colors.muted, paddingVertical: 2 }]} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {draft.doneAt && <Chip icon="check" label={'Done ' + relativeDateTime(draft.doneAt, now)} tone="success" />}
+        {draft.doneAt && skippedOnce ? <Chip icon="event-busy" label={'Skipped ' + relativeDateTime(draft.doneAt, now)} tone="warning" />
+          : draft.doneAt && <Chip icon="check" label={'Done ' + relativeDateTime(draft.doneAt, now)} tone="success" />}
         {draft.focusedSeconds > 0 && <Chip icon="timer" label={Math.round(draft.focusedSeconds / 60) + ' min focused'} tone="primary" />}
         {draft.dueAt !== null && !draft.doneAt && draft.dueAt < now && <Chip label="Overdue" tone="danger" />}
       </View>
@@ -258,6 +268,8 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
       {draft.repeat && <T v="bodySm" color={colors.muted}>{draft.workAt === null ? 'Pick a work time above to start the repeat.'
         : 'Marking it done moves it to the next ' + (draft.repeat.every === 'day' ? 'day' : 'selected day') + ' with a fresh checklist.'}</T>}
       {canSkip && <SecondaryButton icon="event-busy" label={'Skip ' + dayInText(skipAt!, now)} onPress={skip} />}
+      {canSkipOnce && <SecondaryButton icon="event-busy" label="Skip this task" onPress={skipWhole} />}
+      {skippedOnce && <SecondaryButton icon="undo" tone="primary" label="Skipped. Bring it back" onPress={() => void bringBack(original!, null).then(leave)} />}
       {skipped && <SecondaryButton icon="undo" tone="primary" label={'Skipped. Bring back ' + dayInText(skipAt!, now)}
         onPress={() => void bringBack(original!, skipAt!).then((ok) => { if (ok) guard.leave() })} />}
     </Card>

@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
 import { focusedIn, changeBreaks, longerBreak, onBreak, sessionAt, skipBreak, type Breaks } from '../domain/rounds'
-import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionTask, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, reopen, skipOnce, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionTask, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
 import { mergeValues } from '../domain/sync'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
@@ -132,7 +132,7 @@ function useStoreValue() {
       const ended = done && working ? finishSession(latest, stamp, true) : latest
       const snoozes = { ...ended.snoozes }
       if (open) delete snoozes[task.id]
-      if (!done) return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? { ...item, doneAt: null } : item) }
+      if (!done) return { ...ended, snoozes, tasks: ended.tasks.map((item) => item.id === task.id ? reopen(item) : item) }
       return { ...ended, snoozes, tasks: ended !== latest ? ended.tasks : completeInList(ended.tasks, task.id, stamp, task.workAt ?? undefined) }
     }, done ? 'done' : 'pause').then((ok) => {
       if (ok) {
@@ -326,6 +326,11 @@ function useStoreValue() {
     const snoozes = { ...latest.snoozes }
     if (task.doneAt || saved?.workAt !== task.workAt || String(saved ? reminderOffsets(saved) : []) !== String(reminderOffsets(task))) delete snoozes[task.id]
     // Moving a repeating task onto a day that was left out brings that day back.
+    // Planning a skipped task again, at a new time or as a repeating one, opens it.
+    if (saved && isSkippedOnce(saved) && (task.workAt !== saved.workAt || task.repeat)) {
+      const { skips: _, ...open } = task, { skips } = reopen(saved)
+      task = { ...open, doneAt: null, ...(skips ? { skips } : {}) }
+    }
     if (saved?.repeat && saved.workAt !== null) task = saveSeries(latest.tasks, saved, wholeSeries(saved, day ?? saved.workAt, task), Date.now())
     if (task.workAt !== null && saved?.workAt !== task.workAt && isSkipped(task, task.workAt)) task = unskip(task, task.workAt)
     return { ...latest, snoozes, tasks: saved
@@ -368,9 +373,19 @@ function useStoreValue() {
     return ok
   }), [run, toast, restore])
 
-  /** Leaves out one day of a repeating task. */
-  const skipTask = useCallback((task: Task, at: number) => {
+  /** Skips a task, or one day (`at`) of a repeating one. */
+  const skipTask = useCallback((task: Task, at: number | null) => {
     let before: Task | undefined
+    if (!task.repeat || at === null) return run((latest) => {
+      before = latest.tasks.find((item) => item.id === task.id)
+      if (!before || before.repeat) throw new Error('This task changed. Reopen it to see the latest version.')
+      if (before.doneAt !== null) throw new Error('This task is already closed.')
+      return { ...latest, tasks: skipOnce(latest.tasks, task.id, Date.now()), session: latest.session?.taskId === task.id ? null : latest.session }
+    }, 'saved').then((ok) => {
+      if (ok) toast('Skipped ' + task.title, () => void run((latest) => ({ ...latest, tasks: latest.tasks.map((item) => item.id === task.id && isSkippedOnce(item) ? reopen(item) : item) }), 'pause')
+        .then((undone) => { if (undone) toast('Skip undone') }))
+      return ok
+    })
     return run((latest) => {
       before = latest.tasks.find((item) => item.id === task.id)
       const day = latest.session?.at ?? before?.workAt
@@ -383,8 +398,9 @@ function useStoreValue() {
     })
   }, [run, toast])
 
-  /** Makes a skipped day an open task again. */
-  const bringBack = useCallback((task: Task, at: number) => run((latest) => ({ ...latest, tasks: bringBackDay(latest.tasks, task.id, at) }), 'pause')
+  /** Makes a skipped task, or a skipped day (`at`) of a repeating one, open again. */
+  const bringBack = useCallback((task: Task, at: number | null) => run((latest) => ({ ...latest, tasks: at !== null && task.repeat ? bringBackDay(latest.tasks, task.id, at)
+    : latest.tasks.map((item) => item.id === task.id && isSkippedOnce(item) ? reopen(item) : item) }), 'pause')
     .then((ok) => { if (ok) toast(task.title + ' is back'); return ok }), [run, toast])
 
   const saveNote = useCallback((note: Note, original: Note | null) => {

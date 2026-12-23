@@ -1,4 +1,4 @@
-import { addDays, dayStart, isSleep, minutesUntilLabel, reminderOffsets, repeatsBetween, tasksOn, type Plan } from './planner.ts'
+import { addDays, dayStart, isFinished, isSleep, minutesUntilLabel, reminderOffsets, repeatsBetween, tasksOn, type Plan } from './planner.ts'
 import { onBreak, roundEnds, sessionAt } from './rounds.ts'
 
 /** One phone alert. `extra` marks an early warning ("Starts in 10 min") whose task also has a later alert. */
@@ -84,7 +84,7 @@ function agenda(plan: Plan, now: number): Alert[] {
     }
     if (plan.eveningAt != null) {
       const at = day + plan.eveningAt * 60_000
-      const done = plan.tasks.filter((task) => task.doneAt !== null && task.doneAt >= day && task.doneAt < next && !task.busy && !isSleep(task)).length
+      const done = plan.tasks.filter((task) => isFinished(task) && task.doneAt! >= day && task.doneAt! < next && !task.busy && !isSleep(task)).length
       const body = offset === 0 ? plural(done, 'task') + ' done today' + (open.length ? ', ' + open.length + ' still open' : '') + '. Plan tomorrow?'
         : 'Review your day and plan tomorrow.'
       if (at > now) result.push({ key: 'agenda:evening:' + at, title: 'Evening review', body, at })

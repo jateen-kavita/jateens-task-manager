@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { dayStart, remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
+import { dayStart, isFinished, remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
 import { onBreak, sessionAt } from '../../domain/rounds'
 import { SyncNotice } from '../../features/SyncNotice'
 import { useStore } from '../../features/store'
@@ -32,7 +32,7 @@ export default function Now() {
   const focusTask = session && plan.tasks.find((task) => task.id === session.taskId)
   const { current, focused, block, upcoming, missed, anytime, hasTasks } = useMemo(() => timeline(plan, now), [plan, now])
   const next = upcoming[0]
-  const doneToday = plan.tasks.filter((task) => task.doneAt !== null && task.doneAt >= dayStart(now)).sort((a, b) => b.doneAt! - a.doneAt!)
+  const doneToday = plan.tasks.filter((task) => isFinished(task) && task.doneAt! >= dayStart(now)).sort((a, b) => b.doneAt! - a.doneAt!)
   const later = current || block ? upcoming.slice(0, 4) : upcoming.slice(1, 5)
   const start = (task: Task) => focusTask?.id === task.id ? router.push('/focus') : void startFocus(task)
 

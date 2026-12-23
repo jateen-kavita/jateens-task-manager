@@ -345,7 +345,8 @@ function recordedDays(tasks: Task[], task: Task) {
     const day = dayStart(item.workAt)
     // A day that was moved here doesn't stand in for this day's own turn, only for a turn that was itself moved away.
     if (movedIds(task).has(item.id) && days.get(day) !== 'skipped') continue
-    if (item.doneAt !== null) days.set(day, 'done')
+    if (isSkippedOnce(item)) { if (isCopyOf(item, task.id) || movedIds(task).has(item.id)) days.set(day, 'skipped') }
+    else if (item.doneAt !== null) days.set(day, 'done')
     else if (!days.has(day)) days.set(day, 'open')
   }
   return days
@@ -518,6 +519,27 @@ export function skipDay(tasks: Task[], id: string, at: number, now: number): Tas
   const others = tasks.filter((item) => item.id !== id)
   return tasks.map((item) => item.id !== id ? item : dayStart(at) === dayStart(task.workAt!) ? advance(others, skipped, now) : skipped)
 }
+/**
+ * A task that happens once and was skipped: closed like a finished one, so nothing reminds of it or calls it missed, with its own
+ * time (or, without one, the moment it was closed) among its `skips`.
+ */
+export const isSkippedOnce = (task: Task) => !task.repeat && task.doneAt !== null && !!task.skips?.includes(task.workAt ?? task.doneAt)
+/** Really finished, not skipped. */
+export const isFinished = (task: Task) => task.doneAt !== null && !isSkippedOnce(task)
+/** Skips a task that happens once: it stays where it is, marked as skipped. */
+export function skipOnce(tasks: Task[], id: string, now: number): Task[] {
+  // Whole seconds, so the moment is never taken for one of the other marks in `skips`.
+  const doneAt = now - now % 1000
+  return tasks.map((task) => task.id !== id || task.repeat || task.doneAt !== null ? task
+    : { ...task, doneAt, skips: [...(task.skips ?? []).filter((at) => at !== (task.workAt ?? doneAt)), task.workAt ?? doneAt].sort((a, b) => a - b).slice(-skipLimit) })
+}
+/** A finished or skipped task as an open one again. */
+export function reopen(task: Task): Task {
+  if (!isSkippedOnce(task)) return { ...task, doneAt: null }
+  const { skips, ...rest } = task
+  const left = skips!.filter((at) => at !== (task.workAt ?? task.doneAt))
+  return { ...rest, doneAt: null, ...(left.length ? { skips: left } : {}) }
+}
 export const unskip = (task: Task, at: number): Task => {
   const { skips, ...rest } = task
   const left = (skips ?? []).filter((skip) => dayStart(skip) !== dayStart(at))
@@ -526,7 +548,9 @@ export const unskip = (task: Task, at: number): Task => {
 /** Skipped days in [from, to), at the time they were planned for. A task that no longer repeats keeps the ones it had. */
 export function skippedDays(tasks: Task[], from: number, to: number): { task: Task; at: number }[] {
   return tasks.flatMap((task) => {
-    const shown = (task.skips ?? []).filter((at) => at >= from && at < to && !isDeletedMark(at) && !isMissedMark(at))
+    // The moment a task without a time was skipped is not a day it was planned for.
+    const moment = task.workAt === null && isSkippedOnce(task) ? task.doneAt : null
+    const shown = (task.skips ?? []).filter((at) => at >= from && at < to && at !== moment && !isDeletedMark(at) && !isMissedMark(at))
     if (!shown.length) return []
     const ticked = tickedDays(tasks, task.id)
     return shown.filter((at) => !ticked.has(dayStart(at))).map((at) => ({ task, at }))
@@ -688,12 +712,12 @@ export function restoreDeleted(plan: Plan, id: string): Plan {
 }
 /** Takes back a tick made a moment ago. `before` is the task as it was; the ticked day of a repeating task opens again. */
 export function undoTick(tasks: Task[], before: Task, at: number | null): Task[] {
-  if (!before.repeat || before.workAt === null || at === null) return tasks.map((item) => item.id === before.id ? { ...item, doneAt: null } : item)
+  if (!before.repeat || before.workAt === null || at === null) return tasks.map((item) => item.id === before.id ? reopen(item) : item)
   const finishedId = occurrenceId(before.id, at)
   const finished = tasks.find((item) => item.id === finishedId)
   if (!finished) return tasks
   const series = tasks.find((item) => item.id === before.id)
-  if (!series?.repeat || series.workAt === null) return tasks.map((item) => item === finished ? { ...item, doneAt: null } : item)
+  if (!series?.repeat || series.workAt === null) return tasks.map((item) => item === finished ? reopen(item) : item)
   // Only the tick is taken back: a new name, time or colour given since then stays.
   const workAt = onDay(series.workAt, before.workAt), ticked = new Map(before.steps.map((step) => [step.id, step.done]))
   return tasks.filter((item) => item.id !== finishedId).map((item) => item.id !== before.id || at !== before.workAt ? item : { ...item, workAt,
