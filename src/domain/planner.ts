@@ -86,6 +86,8 @@ export type Plan = {
   haptics?: boolean
   /** Break lengths for focus sessions; `on` says whether new sessions use them. */
   pomodoro?: Breaks & { on: boolean }
+  /** The days after studying a topic on which this person revises it, as chosen last time. */
+  revisionDays?: number[]
   sounds?: boolean
   /** Minutes after midnight for the daily agenda alerts; null or missing turns them off. */
   morningAt?: number | null
@@ -414,11 +416,16 @@ export function missedWork(plan: Plan, now: number): Missed[] {
     return []
   }).sort((a, b) => (a.task.dueAt ?? Infinity) - (b.task.dueAt ?? Infinity) || Number(a.optional) - Number(b.optional) || a.at - b.at)
 }
-/** A free time for each item, one after another, today first and then the coming week; null when nothing fits. */
-export function fitMissed(plan: Plan, items: Missed[], now: number): (number | null)[] {
+/**
+ * A free time for each item, one after another, today first and then the coming week; null when nothing fits. Times in `picked`
+ * were chosen by the person: they stay, and the others go around them.
+ */
+export function fitMissed(plan: Plan, items: Missed[], now: number, picked: (number | undefined)[] = []): (number | null)[] {
   // Their old times are over, so only the new places count as taken.
-  let filled = plan
-  return items.map(({ task }) => {
+  let filled: Plan = { ...plan, tasks: [...plan.tasks, ...items.flatMap(({ task }, i) => picked[i] === undefined ? []
+    : [{ ...task, id: 'picked' + i, workAt: picked[i]!, repeat: undefined, doneAt: null }])] }
+  return items.map(({ task }, i) => {
+    if (picked[i] !== undefined) return picked[i]!
     for (let day = 0; day < 7; day++) {
       const from = day ? new Date(addDays(now, day)).setHours(morningHour, 0, 0, 0) : now
       const place: Task = { ...task, id: 'place', workAt: from, repeat: undefined, doneAt: null }
@@ -429,6 +436,13 @@ export function fitMissed(plan: Plan, items: Missed[], now: number): (number | n
     }
     return null
   })
+}
+/** What is already planned at some point of [at, at + minutes), or null when that time is free. */
+export function plannedAt(plan: Plan, at: number, minutes: number): string | null {
+  const end = at + minutes * 60_000
+  const clash = plan.tasks.find((task) => !task.doneAt && task.workAt !== null
+    && [task.workAt, ...repeatsBetween(task, addDays(dayStart(at), -1), end, plan.tasks)].some((start) => start < end && start + task.minutes * 60_000 > at))
+  return clash?.title ?? plan.blocks.find((block) => block.start < end && block.end > at)?.title ?? null
 }
 /** Moves missed work to its new times. A repeating task only has that one day moved. */
 export function placeMissed(tasks: Task[], moves: { task: Task; at: number; to: number }[], newId: () => string, now: number): Task[] {
@@ -849,15 +863,34 @@ export function revisionOf(title: string) {
   const match = title.match(revisionName)
   return match ? { count: Number(match[1]), topic: match[2] } : { count: 0, topic: title }
 }
+/** Days after studying on which a topic is revised, until someone chooses their own. */
+export const defaultRevisionDays = [1, 10, 25]
+export const revisionLimit = { count: 12, days: 365 }
+/** Whether a later revision of the same topic is already planned, so finishing this one needs no question. */
+export function revisionAhead(tasks: Task[], task: Task) {
+  const { count, topic } = revisionOf(task.title)
+  // The topic itself always asks: studying "Polity" again is new work, whatever is left from last time.
+  return count > 0 && tasks.some((item) => { const other = revisionOf(item.title); return item.id !== task.id && item.doneAt === null && other.count > count && other.topic === topic })
+}
 /** Finishing a study task asks when to revise it. The old `area` field carries this, so it already syncs everywhere. */
 export const asksRevision = (task: Task) => task.area === 'Study' && !task.busy && !isSleep(task)
 /** The suggested number of days until the next revision of `task`. */
 export const nextGap = (task: Task) => revisionGaps[Math.min(revisionOf(task.title).count, revisionGaps.length - 1)]
 /** The next revision of a finished task, at `workAt`. It is a study task too, so finishing it asks again. */
-export function revisionTask(task: Task, id: string, workAt: number): Task {
+export function revisionTask(task: Task, id: string, workAt: number, minutes = task.minutes): Task {
   const { count, topic } = revisionOf(task.title)
   const { repeat: _, skips: __, ...rest } = task
-  const next: Task = { ...rest, id, title: ('Revision ' + (count + 1) + ' · ' + topic).slice(0, 160).replace(/[\ud800-\udbff]$/, ''), area: 'Study', workAt, dueAt: null, doneAt: null, focusedSeconds: 0,
+  const next: Task = { ...rest, id, minutes, title: ('Revision ' + (count + 1) + ' · ' + topic).slice(0, 160).replace(/[\ud800-\udbff]$/, ''), area: 'Study', workAt, dueAt: null, doneAt: null, focusedSeconds: 0,
     color: taskColor(task), steps: task.steps.map((step) => ({ ...step, done: false })) }
   return withReminders(next, reminderOffsets(task).length ? reminderOffsets(task) : [10, 0])
+}
+/** Minutes from a start to an end, within what a task can last: a minute to a day. */
+export const minutesBetween = (start: number, end: number) => Math.min(1440, Math.max(1, Math.round((end - start) / 60_000)))
+/** One planned revision: when, and for how long. */
+export type Revision = { at: number; minutes: number }
+/** Several revisions of a finished task, numbered in the order of their dates. */
+export function revisionTasks(task: Task, planned: Revision[], newId: () => string): Task[] {
+  const made: Task[] = []
+  for (const { at, minutes } of [...planned].sort((a, b) => a.at - b.at)) made.push(revisionTask(made.at(-1) ?? task, newId(), at, minutes))
+  return made
 }

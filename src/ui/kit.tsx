@@ -123,11 +123,12 @@ export function Check({ checked, onPress, label, right }: { checked: boolean; on
   </Press>
 }
 
-export function NavHeader({ back, title, right, onBack }: { back?: string; title: string; right?: ReactNode; onBack?: () => void }) {
+/** `rightWidth` is about how wide `right` is. */
+export function NavHeader({ back, title, right, rightWidth = 80, onBack }: { back?: string; title: string; right?: ReactNode; rightWidth?: number; onBack?: () => void }) {
   const colors = useColors()
   const { width, fontScale } = useWindowDimensions()
   // The title sits in the middle of the screen. On a small phone a long one doesn't fit there, and takes what the buttons leave.
-  const side = (back ? 48 + back.length * 9 * fontScale : right ? 90 : 0) + 8
+  const side = Math.max(back ? 48 + back.length * 9 * fontScale : 0, right ? rightWidth : 0) + 8
   const centred = title.length * 9.5 * fontScale <= width - space.page * 2 - side * 2
   return <View style={[styles.navHeader, { borderBottomColor: colors.line }, !centred && { gap: 8 }]}>
     <View style={{ flex: centred ? 1 : undefined, alignItems: 'flex-start' }}>
