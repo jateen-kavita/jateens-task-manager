@@ -24,8 +24,8 @@ export default function NoteEditor() {
   const files = draft.attachments ?? []
   const dirty = draft.title !== (original?.title ?? '') || draft.body !== (original?.body ?? '') || (!!original && noteTasks(draft).join() !== noteTasks(original).join())
     || files.map((item) => item.id).join() !== (original?.attachments ?? []).map((item) => item.id).join()
-  useNoteDraft(original?.id ?? 'new' + (taskId ?? ''), draft, dirty, (saved) => {
-    setDraft((note) => ({ ...note, ...saved }))
+  useNoteDraft(original?.id ?? 'new' + (taskId ?? ''), { ...draft, links: noteTasks(draft) }, dirty, ({ links, ...saved }) => {
+    setDraft((note) => withTasks({ ...note, ...saved }, links ?? noteTasks(note)))
     toast('Your unsaved changes are back')
   })
   const add = (items: Attachment[]) => setDraft((note) => ({ ...note, attachments: [...(note.attachments ?? []), ...items] }))

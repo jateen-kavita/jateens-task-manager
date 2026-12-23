@@ -7,6 +7,7 @@ import { endLabel, minutesLabel, relativeDateTime } from '../ui/format'
 import { Chip, Inset, Press, PrimaryButton, SecondaryButton, Sheet, T } from '../ui/kit'
 import { lengths } from '../ui/DateTimeSheet'
 import { neu, radius, type } from '../ui/theme'
+import { useKeyboardOpen } from '../ui/useKeyboardOpen'
 import { forgetKept, useKept } from '../ui/useKept'
 import { useAppLock } from './LockGate'
 import { useStore } from './store'
@@ -55,6 +56,8 @@ function Choice({ task, undo }: { task: Task; undo?: () => void }) {
   // The one row whose start or end is being changed.
   const [open, setOpen] = useState<{ row: number; what: 'start' | 'end' } | null>(null)
   const [saving, setSaving] = useState(false)
+  // While a number is typed the list needs the room.
+  const typing = useKeyboardOpen()
   const times = rows.map((row) => row.at)
   const change = (index: number, patch: Partial<Revision>) => setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row))
   const toggle = (row: number, what: 'start' | 'end') => setOpen(open?.row === row && open.what === what ? null : { row, what })
@@ -101,12 +104,12 @@ function Choice({ task, undo }: { task: Task; undo?: () => void }) {
         </>}
       </View>)}
     </ScrollView>
-    {rows.length < revisionLimit.count && <Chip icon="add" tone="raised" label="Add another revision" onPress={more} />}
+    {!typing && rows.length < revisionLimit.count && <Chip icon="add" tone="raised" label="Add another revision" onPress={more} />}
     <PrimaryButton icon="event-available" disabled={saving} label={times.length === 1 ? 'Add for ' + relativeDateTime(times[0]) : 'Add ' + times.length + ' revisions'} onPress={add} />
-    <View style={{ flexDirection: 'row', gap: 10 }}>
+    {!typing && <View style={{ flexDirection: 'row', gap: 10 }}>
       <SecondaryButton label="No revision" style={{ flex: 1 }} onPress={closeRevise} />
       {undo && <SecondaryButton icon="undo" label="Undo tick" style={{ flex: 1 }} onPress={() => { closeRevise(); undo() }} />}
-    </View>
-    {task.repeat && <SecondaryButton compact label="Stop asking for this task" onPress={() => { closeRevise(); void stopAsking(task) }} />}
+    </View>}
+    {!typing && task.repeat && <SecondaryButton compact label="Stop asking for this task" onPress={() => { closeRevise(); void stopAsking(task) }} />}
   </>
 }

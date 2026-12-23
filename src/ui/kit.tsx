@@ -246,7 +246,8 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
   const covered = useCovered()
   return <Modal visible={visible && !covered} transparent animationType="fade" onRequestClose={onClose}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-      <Pressable accessibilityLabel="Close" onPress={onClose} style={{ flex: 1, backgroundColor: colors.scrim }} />
+      <Pressable accessibilityLabel="Close" onPress={onClose} style={{ flex: 1, minHeight: insets.top + 12, backgroundColor: colors.scrim }} />
+      {/* On a short screen, or with the keyboard open, the list inside the sheet gets shorter, so its buttons stay in view. */}
       <View style={[styles.sheet, { backgroundColor: colors.canvas, paddingBottom: insets.bottom + 20, boxShadow: colors.shadow.card }]}>
         <Inset style={styles.handle} />
         <View style={styles.sectionRow}>
@@ -289,7 +290,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8 },
   rowIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   day: { width: 50, height: 58, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  sheet: { borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.page, paddingTop: 10, gap: 14 },
+  sheet: { flexShrink: 1, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.page, paddingTop: 10, gap: 14 },
   handle: { width: 44, height: 6, borderRadius: 3, alignSelf: 'center', marginBottom: 4 },
   close: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 })
