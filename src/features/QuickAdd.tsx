@@ -6,7 +6,7 @@ import { dayStart, withReminders, type Task } from '../domain/planner'
 import { clock, minutesLabel, relativeDay } from '../ui/format'
 import { Inset, Press, T } from '../ui/kit'
 import { neu, radius, type } from '../ui/theme'
-import { parseSmartCapture } from './capture'
+import { looksLikeStudy, parseSmartCapture } from './capture'
 import { useStore } from './store'
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -26,7 +26,7 @@ export function QuickAdd({ day }: { day: number }) {
     if (!parsed.title) return toast('Add a name for the task')
     setSaving(true)
     const { title, workAt, dueAt, reminder, repeat } = parsed
-    const task: Task = withReminders({ id: randomUUID(), title: title.slice(0, 160), area: 'Personal', minutes, priority: 1, workAt, dueAt, doneAt: null,
+    const task: Task = withReminders({ id: randomUUID(), title: title.slice(0, 160), area: !repeat && looksLikeStudy(title) ? 'Study' : 'Personal', minutes, priority: 1, workAt, dueAt, doneAt: null,
       focusedSeconds: 0, steps: [], ...(repeat ? { repeat } : {}) }, workAt === null ? [] : reminder !== null ? [reminder] : [10, 0])
     const ok = await saveTask(task, null)
     setSaving(false)

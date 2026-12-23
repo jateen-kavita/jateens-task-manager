@@ -16,7 +16,7 @@ const dayPattern = words('(?:on\\s+)?(' + dayWords + ')')
 /** "sun cream", "Sun salutation" and "SAT practice" are not days: these short forms need "on", a time or the end of the line. */
 const notADay = /\b(?<!\b(?:on|this|next|due|by)\s+)(?:sun|SAT|Sun)(?=\s+(?!(?:at|from|morning|afternoon|evening|night|\d)\b)[a-z])/g
 /** "at 5", "at 5:30" and "6 baje", with the part of the day when it is named. */
-const barePattern = /\b(?:at\s+(\d{1,2})(?![:.]?\d)(?!\s*(?:%|st|nd|rd|th|places?|pages?|min|hours?|hrs?))|(?:at\s+)?(\d{1,2})(?:[:.]([0-5]\d))?\s*baje)\b/i
+const barePattern = /\b(?:at\s+(\d{1,2})(?=\s*$|\s*,|\s+(?:today|aaj|tonight|tomorrow|tmrw|kal|parso|mon|tue|wed|thu|fri|sat|sun|for|with|on|in|every|daily|roz|weekdays?|due|by|subah|shaam|sham|raat|dopahar|\d))|(?:at\s+)?(\d{1,2})(?:[:.]([0-5]\d))?\s*baje\b)/i
 /** "from 10 to 12", or a plain "10 to 12" that isn't about chapters, pages and the like. */
 const bareRangePattern = /\b(from\s+|at\s+)?(\d{1,2})(?:[:.]([0-5]\d))?\s*(?:-|–|to|till|until)\s*(\d{1,2})(?:[:.]([0-5]\d))?(?=\s*$|\s*,|\s+(?:today|aaj|tonight|tomorrow|tmrw|kal|parso|on|every|daily|roz|weekdays?|mon|tue|wed|thu|fri|sat|sun)\w*)/i
 const countedWords = /(?:chapters?|ch|pages?|pg|units?|lessons?|questions?|ques|q|qs|nos?|sections?|topics?|parts?|levels?|sets?|exercises?|ex|episodes?|ep|verses?|steps?|days?|weeks?|years?|ages?|score|ratio|articles?|modules?|videos?|lectures?|rows?|seats?|rooms?|std|marks?)\.?\s*$/i

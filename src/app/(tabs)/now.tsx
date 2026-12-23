@@ -4,6 +4,7 @@ import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { dayStart, remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
+import { MissedCard } from '../../features/MissedPlanner'
 import { TaskChips, TaskRow, TaskTile, openTask, useTint } from '../../features/TaskBits'
 import { clock, minutesLabel, relativeDateTime, salutation } from '../../ui/format'
 import { Card, Empty, Press, PrimaryButton, ProgressBar, Screen, SecondaryButton, T } from '../../ui/kit'
@@ -89,6 +90,8 @@ export default function Now() {
           meta={relativeDateTime(task.workAt!, now) + ' · ' + startsIn(task.workAt!, now) + ' · ' + minutesLabel(task.minutes)} />)}
       </Card>
     </>}
+
+    <MissedCard />
 
     {missed.length > 0 && <>
       <T v="label" color={colors.warning}>Missed earlier</T>

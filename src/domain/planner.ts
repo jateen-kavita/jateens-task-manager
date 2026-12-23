@@ -695,6 +695,32 @@ export function tasksOn(plan: Plan, day: number): { task: Task; at: number }[] {
     .sort((a, b) => a.at - b.at)
 }
 
+/** A month as rows of seven days starting on Monday; null for the places outside the month. */
+export function monthDays(month: number): (number | null)[] {
+  const date = new Date(month), year = date.getFullYear(), index = date.getMonth()
+  const before = (new Date(year, index, 1).getDay() + 6) % 7, length = new Date(year, index + 1, 0).getDate()
+  return Array.from({ length: Math.ceil((before + length) / 7) * 7 }, (_, i) => i < before || i >= before + length ? null : new Date(year, index, i - before + 1).getTime())
+}
+/** Colours of the one-off tasks and deadlines on each day of a month. The ticked days of repeating tasks are left out, like the tasks themselves. */
+export function monthMarks(tasks: Task[], month: number): Map<number, TaskColor[]> {
+  const date = new Date(month), from = new Date(date.getFullYear(), date.getMonth(), 1).getTime(), to = new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime()
+  const repeating = tasks.filter((task) => task.repeat)
+  const marks = new Map<number, TaskColor[]>()
+  for (const task of tasks) {
+    if (task.repeat) continue
+    const days = new Set([task.workAt, task.dueAt].filter((at) => at !== null && at >= from && at < to).map((at) => dayStart(at!)))
+    if (!days.size || repeating.some((item) => isCopyOf(task, item.id))) continue
+    for (const day of days) marks.set(day, [...(marks.get(day) ?? []), taskColor(task)])
+  }
+  return marks
+}
+/** Saves a changed one-off task. A ticked day of a repeating task that moves away leaves its own day empty instead of coming back as missed. */
+export function releaseCopy(tasks: Task[], saved: Task, next: Task): Task[] {
+  const series = saved.workAt === next.workAt ? undefined : seriesOf(tasks, saved)
+  return !series || isSkipped(series, saved.workAt!) ? tasks : tasks.map((item) => item !== series ? item
+    : { ...item, skips: [...(item.skips ?? []), deletedDay(saved.workAt!)].sort((a, b) => a - b).slice(-skipLimit) })
+}
+
 /** Days until each revision of a topic: the first after 1, the second after 7, later ones after 21. */
 export const revisionGaps = [1, 7, 21]
 const revisionName = /^Revision (\d+) · (.+)$/
@@ -711,7 +737,7 @@ export const nextGap = (task: Task) => revisionGaps[Math.min(revisionOf(task.tit
 export function revisionTask(task: Task, id: string, workAt: number): Task {
   const { count, topic } = revisionOf(task.title)
   const { repeat: _, skips: __, ...rest } = task
-  const next: Task = { ...rest, id, title: ('Revision ' + (count + 1) + ' · ' + topic).slice(0, 160), area: 'Study', workAt, dueAt: null, doneAt: null, focusedSeconds: 0,
+  const next: Task = { ...rest, id, title: ('Revision ' + (count + 1) + ' · ' + topic).slice(0, 160).replace(/[\ud800-\udbff]$/, ''), area: 'Study', workAt, dueAt: null, doneAt: null, focusedSeconds: 0,
     color: taskColor(task), steps: task.steps.map((step) => ({ ...step, done: false })) }
   return withReminders(next, reminderOffsets(task).length ? reminderOffsets(task) : [10, 0])
 }

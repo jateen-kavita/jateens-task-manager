@@ -3,11 +3,12 @@ import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { freeSlots, layoutTiles, shownEnd, taskTimes } from '../../domain/calendar'
-import { addDays, dayStart, isSleep, missedRepeats, repeatsBetween, skippedDays, taskColor, type TaskColor } from '../../domain/planner'
+import { addDays, dayStart, isSleep, missedRepeats, pastBusy, repeatsBetween, skippedDays, taskColor, type TaskColor } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { openTask } from '../../features/TaskBits'
-import { clock, dayName, monthLabel, weekStrip } from '../../ui/format'
+import { clock, dayName, stripDays } from '../../ui/format'
 import { Card, DayStrip, IconTile, Press, Screen, Sheet, T } from '../../ui/kit'
+import { MonthButton } from '../../ui/MonthSheet'
 import { neu, radius, taskTints } from '../../ui/theme'
 import { SleepingCat } from '../../ui/Mascot'
 import { useOpenAtNow } from '../../ui/useOpenAtNow'
@@ -54,8 +55,10 @@ export default function Calendar() {
     }
   }
   const missed = useMemo(() => missedRepeats(plan.tasks, start, addDays(start, 3), today), [plan.tasks, start, today])
-  for (const { task, at } of missed) add({ key: 'm' + task.id + at, title: task.title, color: taskColor(task), tone: 'missed', onPress: () => openTask(task) },
+  for (const { task, at } of missed) add({ key: 'm' + task.id + at, title: task.title, color: taskColor(task), tone: 'missed', onPress: () => openTask({ ...task, workAt: at }) },
     at, at + Math.max(task.minutes, 1) * 60_000)
+  for (const { task, at } of pastBusy(plan.tasks, start, addDays(start, 3), today)) add({ key: 'b' + task.id + at, title: task.title, color: taskColor(task), tone: 'block', onPress: () => openTask({ ...task, workAt: at }) },
+    at, at + task.minutes * 60_000)
   // Skipped days stay, crossed out.
   for (const { task, at } of skippedDays(plan.tasks, days[0], addDays(days[2], 1))) {
     add({ key: 's' + task.id + at, title: task.title, color: taskColor(task), tone: 'skipped', onPress: () => openTask({ ...task, workAt: at }) }, at, at + Math.max(task.minutes, 1) * 60_000)
@@ -66,7 +69,7 @@ export default function Calendar() {
     if (task.workAt !== null) add({ key: 'w' + task.id, title: task.title, color: taskColor(task), tone: task.doneAt ? 'done' : tone, onPress: () => openTask(task) },
       task.workAt, task.workAt + length)
     for (const at of repeatsBetween(task, task.busy ? days[0] : Math.max(days[0], today), addDays(days[2], 1), plan.tasks)) {
-      add({ key: 'r' + task.id + at, title: task.title, color: taskColor(task), tone, onPress: () => openTask(task) }, at, at + length)
+      add({ key: 'r' + task.id + at, title: task.title, color: taskColor(task), tone, onPress: () => openTask({ ...task, workAt: at }) }, at, at + length)
     }
   }
   const used: number[] = []
@@ -106,7 +109,7 @@ export default function Calendar() {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <IconTile icon="calendar-month-outline" size={46} />
       <View style={{ flex: 1 }}>
-        <T v="mono" color={colors.muted}>{monthLabel(start)}</T>
+        <MonthButton day={start} tasks={plan.tasks} today={today} onSelect={setStart} />
         <T v="display">Calendar</T>
       </View>
       <Press label="Add task or busy time" onPress={() => router.push({ pathname: '/task/new', params: { day: String(start) } })}
@@ -118,7 +121,7 @@ export default function Calendar() {
         <MaterialIcons name="settings" size={18} color={colors.muted} />
       </Press>
     </View>
-    <DayStrip days={weekStrip(today, 3, 20)} selected={start} today={now} onSelect={setStart} />
+    <DayStrip days={stripDays(today, start)} selected={start} today={now} onSelect={setStart} />
 
     <Card style={{ gap: 8, paddingHorizontal: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 }}>

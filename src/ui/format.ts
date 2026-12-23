@@ -75,5 +75,10 @@ export const greeting = (now: number) => {
 /** "Good Evening, Jateen :)" for the top of the main screens. */
 export const salutation = (now: number, name: string) => greeting(now) + (name ? ', ' + name : '') + ' :)'
 
+/** The days to choose from: around today, or around the chosen day when that is further away. */
+export const stripDays = (today: number, selected: number) => {
+  const near = weekStrip(today, 3, 20)
+  return near.includes(selected) ? near : weekStrip(selected, 3, 20)
+}
 export const weekStrip = (center: number, before = 0, after = 13) =>
   Array.from({ length: before + after + 1 }, (_, i) => addDays(dayStart(center), i - before))

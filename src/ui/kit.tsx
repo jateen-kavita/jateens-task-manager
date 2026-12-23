@@ -206,7 +206,7 @@ export function Row({ icon, iconColor, label, value, onPress, right, mono = true
 
 export function DayStrip({ days, selected, onSelect, today }: { days: number[]; selected: number; onSelect: (day: number) => void; today: number }) {
   const colors = useColors()
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.page, flexGrow: 0 }}
+  return <ScrollView key={days[0]} horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.page, flexGrow: 0 }}
     contentContainerStyle={{ paddingHorizontal: space.page, paddingVertical: 8, gap: 8 }}>
     {days.map((day) => {
       const active = day === dayStart(selected)
