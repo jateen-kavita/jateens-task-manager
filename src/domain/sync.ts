@@ -1,4 +1,4 @@
-import { attachmentLimit, attachmentTypes, reminderLimit, skipLimit, taskColors, type Attachment, type Block, type Note, type Task } from './planner.ts'
+import { attachmentLimit, attachmentTypes, noteLinkLimit, reminderLimit, skipLimit, taskColors, withTasks, type Attachment, type Block, type Note, type Task } from './planner.ts'
 
 export type SyncKind = 'task' | 'note' | 'block'
 export type SyncValue = Task | Note | Block
@@ -39,8 +39,9 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
       || !time(updatedAt) || (input.taskId !== undefined && !isId(input.taskId))) return
     const note: Note = { id, title:clean(title).trim(), body:clean(body), updatedAt }
     if (attachments.length) note.attachments = attachments
-    if (input.taskId !== undefined) note.taskId = input.taskId as string
-    return note
+    const also = input.alsoTasks ?? []
+    if (!Array.isArray(also) || also.length >= noteLinkLimit || !also.every(isId)) return
+    return withTasks(note, [...(input.taskId === undefined ? [] : [input.taskId as string]), ...also as string[]])
   }
   const { title, area, minutes, priority, workAt, dueAt, doneAt, focusedSeconds, steps } = input
   // Older clients send one `remindBefore`; it becomes a one-item list.
