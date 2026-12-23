@@ -1,4 +1,4 @@
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { getStore } from '@netlify/blobs'
 import { database } from './database.ts'
 
@@ -28,9 +28,42 @@ export async function runBackup(now = new Date(), blobs: Blobs = store(), query:
   }
   const { blobs: saved } = await blobs.list()
   for (const { key } of saved) if (key.slice(-18, -8) < oldest) await blobs.delete(key)
+  await forgetOld(query).catch((error) => console.error('Cleanup failed', error))
   // Used-up sign-in counters and long-ended sessions serve no purpose.
   await query('DELETE FROM auth_throttles WHERE expires_at < now()')
   await query("DELETE FROM auth_sessions WHERE refresh_expires_at < now() OR revoked_at < now() - interval '30 days'")
+}
+
+/**
+ * Forgets what has been replaced or deleted for longer than a backup is kept. The newest version of every item stays, and so does
+ * the mark that an item was deleted. A phone that was away for that long starts again from a fresh copy (see pullChanges).
+ */
+export async function forgetOld(query: Query) {
+  const old = `now() - interval '${backupDays} days'`
+  await query(`DELETE FROM sync_changes a WHERE a.changed_at < ${old} AND EXISTS (SELECT 1 FROM sync_changes b
+    WHERE b.owner_id=a.owner_id AND b.entity=a.entity AND b.record_id=a.record_id AND b.sequence>a.sequence)`)
+  await query(`DELETE FROM applied_mutations WHERE created_at < ${old}`)
+  // Children first; a row that something still points at waits.
+  await query(`DELETE FROM reminder_rules r WHERE r.deleted_at < ${old} AND NOT EXISTS (SELECT 1 FROM reminder_deliveries d WHERE d.owner_id=r.owner_id AND d.rule_id=r.id)`)
+  await query(`DELETE FROM occurrence_checklist_items WHERE deleted_at < ${old}`)
+  await query(`DELETE FROM task_occurrences o WHERE o.deleted_at < ${old}
+    AND NOT EXISTS (SELECT 1 FROM reminder_rules r WHERE r.owner_id=o.owner_id AND r.occurrence_id=o.id)
+    AND NOT EXISTS (SELECT 1 FROM occurrence_checklist_items c WHERE c.owner_id=o.owner_id AND c.occurrence_id=o.id)
+    AND NOT EXISTS (SELECT 1 FROM focus_sessions f WHERE f.owner_id=o.owner_id AND f.occurrence_id=o.id)`)
+  await query(`DELETE FROM tasks t WHERE t.deleted_at < ${old}
+    AND NOT EXISTS (SELECT 1 FROM task_occurrences o WHERE o.owner_id=t.owner_id AND o.task_id=t.id)
+    AND NOT EXISTS (SELECT 1 FROM checklist_templates c WHERE c.owner_id=t.owner_id AND c.task_id=t.id)`)
+  await query(`DELETE FROM note_attachments WHERE deleted_at < ${old} AND uploaded_at IS NULL`)
+  await query(`DELETE FROM notes n WHERE n.deleted_at < ${old} AND NOT EXISTS (SELECT 1 FROM note_attachments a WHERE a.owner_id=n.owner_id AND a.note_id=n.id)`)
+  await query(`DELETE FROM time_blocks WHERE deleted_at < ${old}`)
+}
+
+/** One saved day of an account, or null when there is none. */
+export async function readBackup(ownerId: string, day: string, blobs: Pick<ReturnType<typeof store>, 'get'> = store()) {
+  const bytes = await blobs.get(ownerId + '/' + day + '.json.gz', { type: 'arrayBuffer' })
+  if (!bytes) return null
+  const saved = JSON.parse(gunzipSync(new Uint8Array(bytes)).toString()) as { ownerId: string; items: { entity: string; record_id: string; value: unknown }[] }
+  return saved.ownerId === ownerId ? saved.items.map(({ entity, record_id, value }) => ({ entity, record_id, value })) : null
 }
 
 /** The days an account has a backup for, newest first. */

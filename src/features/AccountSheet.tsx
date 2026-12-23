@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { CloudError, newPasswordLength, passwordLimit, validNewPassword, validPassword } from '../data/cloud'
 import { play } from '../platform/sounds'
 import { Field, PrimaryButton, SecondaryButton, T } from '../ui/kit'
+import { useCovered } from '../ui/cover'
 import { ThemeContext, useColors } from '../ui/theme'
 import type { useWorkspace } from './useWorkspace'
 
@@ -24,6 +25,7 @@ const failure = (error: unknown, deleting: boolean) => {
 /** Settings rows for changing the password and deleting the account, each in its own sheet. */
 export function AccountActions({ cloud }: { cloud: WorkspaceControls }) {
   const colors = useColors()
+  const covered = useCovered()
   const [step, setStep] = useState<Step>(null)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -74,7 +76,7 @@ export function AccountActions({ cloud }: { cloud: WorkspaceControls }) {
     <SecondaryButton icon="password" label="Change password" onPress={() => { setDone(''); open('password') }} />
     <SecondaryButton icon="delete-forever" tone="danger" label="Delete account" onPress={() => { setDone(''); open('delete') }} />
     {!!done && <T v="bodySm" accessibilityLiveRegion="polite" color={colors.muted}>{done}</T>}
-    <Modal visible={step !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+    <Modal visible={step !== null && !covered} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <ThemeContext.Provider value={colors}>
         <SafeAreaView style={[styles.sheet, { backgroundColor: colors.canvas }]}>
           <View style={styles.header}>

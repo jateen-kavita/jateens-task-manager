@@ -6,6 +6,7 @@ import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, 
 import type { Attachment } from '../domain/planner'
 import { mmss } from '../ui/format'
 import { Press, T } from '../ui/kit'
+import { useCovered } from '../ui/cover'
 import { neu, radius } from '../ui/theme'
 import { useStore } from './store'
 import { fileFor, importFile, watchAttachments } from './attachments'
@@ -75,6 +76,7 @@ function Remove({ onPress }: { onPress: () => void }) {
 /** A row of photo thumbnails and voice notes. */
 export function AttachmentStrip({ items, onRemove }: { items: Attachment[]; onRemove?: (id: string) => void }) {
   useDownloads()
+  const covered = useCovered()
   const [viewing, setViewing] = useState<string | null>(null)
   if (!items.length) return null
   return <>
@@ -83,7 +85,7 @@ export function AttachmentStrip({ items, onRemove }: { items: Attachment[]; onRe
         ? <Photo key={item.id} item={item} onOpen={setViewing} onRemove={onRemove && (() => onRemove(item.id))} />
         : <Voice key={item.id} item={item} onRemove={onRemove && (() => onRemove(item.id))} />)}
     </ScrollView>
-    <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewing(null)}>
+    <Modal visible={!!viewing && !covered} transparent animationType="fade" onRequestClose={() => setViewing(null)}>
       <Pressable accessibilityLabel="Close photo" onPress={() => setViewing(null)}
         style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.94)', justifyContent: 'center' }}>
         {viewing && <Image source={{ uri: viewing }} resizeMode="contain" style={{ width: '100%', height: '80%' }} />}
@@ -133,6 +135,11 @@ export function useVoiceRecorder(onRecorded: (item: Attachment) => void, onError
   useEffect(() => {
     if (state.isRecording && seconds >= maxRecordingSeconds) void toggle()
   })
+
+  // Leaving the screen stops the microphone; other sounds go back to following the silent switch.
+  const running = useRef(false)
+  running.current = state.isRecording
+  useEffect(() => () => { if (running.current) void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: false, interruptionMode: 'mixWithOthers' }).catch(() => undefined) }, [])
 
   return { recording: state.isRecording, seconds, toggle }
 }

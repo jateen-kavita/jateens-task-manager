@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { CloudError, CloudSession, cloudOrigin } from '../data/cloud'
-import { transferAttachments } from './attachments'
+import { clearAttachments, transferAttachments } from './attachments'
 import { localScope, readWorkspace, removeWorkspace, writeWorkspace } from '../data/local'
 import { settle, type Plan } from '../domain/planner'
+import { entityKey } from '../domain/sync'
 import { acceptChanges, acceptMutation, newWorkspace, nextMutation, queuePlan, resetSnapshot, resolveConflict, type Workspace } from '../domain/workspace'
 
 type State = { workspace:Workspace; session:CloudSession | null }
@@ -27,6 +28,8 @@ export function useWorkspace() {
   const signInRequired=useRef(false)
   const lastChange=useRef(Date.now())
   const lastCheck=useRef(0)
+  /** Changes the server refused, with the time to try them again. They wait here so that everything else still syncs. */
+  const refused=useRef(new Map<string,number>())
 
   const serial=useCallback(function <T>(fn:()=>Promise<T>) {
     const pending=queue.current.then(fn)
@@ -72,6 +75,8 @@ export function useWorkspace() {
     if (!start?.bootstrapped || Object.keys(start.pending).length) setStatus('syncing')
     try {
       let more=false
+      let outages=0
+      for (const [key,until] of refused.current) if (manual || until<=Date.now()) refused.current.delete(key)
       let active=current()
       for (let i=0; active && !active.workspace.sync.bootstrapped && i<20; i++) {
         const {snapshot,after}=active.workspace.sync
@@ -94,12 +99,19 @@ export function useWorkspace() {
           const selected=await serial(async()=>{
             const latest=current()
             if (!latest) return null
-            const next=nextMutation(latest.workspace,randomUUID)
+            const next=nextMutation(latest.workspace,randomUUID,new Set(refused.current.keys()))
             await save(latest,next.workspace)
             return next.mutation
           })
           if (!selected) break
-          const result=await client.mutate(selected)
+          let result
+          try { result=await client.mutate(selected) } catch(error) {
+            const code=error instanceof CloudError ? error.code : 'invalid'
+            // One change that is refused, or that the server fails on, waits; when a second one fails too, the server is down.
+            if (code!=='invalid' && (code!=='unavailable' || ++outages>1)) throw error
+            refused.current.set(entityKey(selected.kind,selected.id),Date.now()+300_000)
+            continue
+          }
           await serial(async()=>{
             const latest=current()
             if (latest) await save(latest,acceptMutation(latest.workspace,selected,result.change,result.status==='conflict'))
@@ -126,11 +138,12 @@ export function useWorkspace() {
       if (!active) return
       retry.current={count:0,until:0}
       void transferAttachments(active.workspace.plan,client)
-      const pending=Object.values(active.workspace.sync.pending).some((entry)=>!entry.conflict)
-      setStatus(more || pending ? 'waiting' : 'synced')
+      const pending=Object.entries(active.workspace.sync.pending).some(([key,entry])=>!entry.conflict && !refused.current.has(key))
+      setStatus(more || pending ? 'waiting' : refused.current.size ? 'error' : 'synced')
     } catch(error) {
       if (!current()) return
       const cause=error instanceof CloudError ? error.code : 'invalid'
+      if (cause==='offline' || cause==='unavailable') refused.current.clear()
       if (cause==='reset') {
         await serial(async()=>{
           const latest=current()
@@ -181,6 +194,7 @@ export function useWorkspace() {
       if (!active || !expected || scope(active)!==scope(expected)) throw new Error('Workspace changed')
       const plan=settle(active.workspace.plan,change(active.workspace.plan),Date.now())
       lastChange.current=Date.now()
+      refused.current.clear()
       await save(active,queuePlan(active.workspace,plan,!!active.session))
       if (active.session) schedule()
     })
@@ -212,6 +226,7 @@ export function useWorkspace() {
       if (state.current?.session!==active) return
       await active.forget()
       await removeWorkspace(active.scope)
+      clearAttachments()
       signInRequired.current=false
       show({workspace:newWorkspace(),session:null})
       setStatus('local')
@@ -233,6 +248,7 @@ export function useWorkspace() {
     await serial(async()=>{
       await active.forget()
       await removeWorkspace(active.scope)
+      clearAttachments()
       signInRequired.current=false
       show({workspace:newWorkspace(),session:null})
       setStatus('local')
@@ -240,6 +256,13 @@ export function useWorkspace() {
   }
 
   const lastBackup=useCallback(async()=>state.current?.session?.lastBackup().catch(()=>null) ?? null,[])
+
+  const backupDays=useCallback(async()=>state.current?.session?.backupDays() ?? [],[])
+  const backup=useCallback(async(day:string)=>{
+    const session=state.current?.session
+    if (!session) throw new CloudError('sign-in')
+    return session.backup(day)
+  },[])
 
   async function choose(key:string,choice:'local'|'cloud') {
     await serial(async()=>{
@@ -249,6 +272,6 @@ export function useWorkspace() {
     schedule()
   }
 
-  return {view,loadError,load,mutate,signIn,signOut,changePassword,deleteAccount,choose,lastBackup,status,
+  return {view,loadError,load,mutate,signIn,signOut,changePassword,deleteAccount,choose,lastBackup,backupDays,backup,status,
     configured:!!cloudOrigin,syncNow:()=>void sync(true)}
 }

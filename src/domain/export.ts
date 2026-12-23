@@ -1,4 +1,4 @@
-import type { Plan, Repeat, Task } from './planner'
+import { dayStart, missedRepeats, skippedDays, type Plan, type Repeat, type Task } from './planner.ts'
 
 const two = (value: number) => String(value).padStart(2, '0')
 /** Local date and time in a form that sorts and that Excel understands. */
@@ -13,11 +13,18 @@ function cell(value: string | number) {
   const text = typeof value === 'string' && /^\s*[=+\-@\t]/.test(value) ? "'" + value : String(value)
   return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text
 }
+type Shown = Task & { state?: 'Skipped' | 'Missed' }
+/** Every task, plus the skipped and missed days of repeating ones, so the file says what the plan says. */
+const withDays = (tasks: Task[], now: number): Shown[] => [...tasks,
+  ...skippedDays(tasks, 0, Infinity).map(({ task, at }) => ({ ...task, workAt: at, state: 'Skipped' as const })),
+  ...missedRepeats(tasks, 0, dayStart(now), now).map(({ task, at }) => ({ ...task, workAt: at, state: 'Missed' as const }))]
+  .map((task: Shown) => task.state ? { ...task, doneAt: null, dueAt: null, focusedSeconds: 0, steps: [] } : task)
+const stateOf = (task: Shown) => task.state ?? (task.doneAt !== null ? 'Done' : task.busy ? 'Busy' : 'Open')
 /** Every task as a spreadsheet: scheduled ones by date, then those without a time. */
-export function tasksCsv(tasks: Task[]) {
+export function tasksCsv(tasks: Task[], now = Date.now()) {
   const rows: (string | number)[][] = [['Task', 'Status', 'Date', 'Start', 'End', 'Minutes', 'Finished', 'Due', 'Repeats', 'Area', 'Focused minutes', 'Checklist', 'Details']]
-  for (const task of [...tasks].sort((a, b) => (a.workAt ?? Infinity) - (b.workAt ?? Infinity) || a.title.localeCompare(b.title))) {
-    rows.push([task.title, task.doneAt !== null ? 'Done' : task.busy ? 'Busy' : 'Open',
+  for (const task of withDays(tasks, now).sort((a, b) => (a.workAt ?? Infinity) - (b.workAt ?? Infinity) || a.title.localeCompare(b.title))) {
+    rows.push([task.title, stateOf(task),
       task.workAt === null ? '' : dayText(task.workAt), task.workAt === null ? '' : timeText(task.workAt),
       task.workAt === null ? '' : timeText(task.workAt + task.minutes * 60_000), task.minutes, both(task.doneAt), both(task.dueAt),
       repeatText(task.repeat), task.area, Math.round(task.focusedSeconds / 60),
@@ -41,7 +48,7 @@ table{width:100%;border-collapse:collapse}td{vertical-align:top;padding:0}.time{
 .name{font-weight:600}.done .name{color:#8A8984;text-decoration:line-through}.done .state{color:#2F7D57;font-weight:600}
 .more{color:#6B6A66}.note{break-inside:auto;page-break-inside:auto}img{max-width:48%;max-height:260px;margin:6px 6px 0 0;border-radius:6px;break-inside:avoid;page-break-inside:avoid}`
 
-function taskHtml(task: Task) {
+function taskHtml(task: Shown) {
   const facts = [length(task.minutes), repeatText(task.repeat), task.dueAt === null ? '' : 'Due ' + longDay(task.dueAt) + ', ' + shortTime(task.dueAt),
     task.focusedSeconds >= 60 ? 'Focused ' + length(Math.round(task.focusedSeconds / 60)) : ''].filter(Boolean).join(' · ')
   return '<div class="task' + (task.doneAt === null ? '' : ' done') + '"><table><tr><td class="time">'
@@ -49,12 +56,12 @@ function taskHtml(task: Task) {
     + '</td><td><div class="name">' + safe(task.title) + '</div><div class="more">' + facts + '</div>'
     + task.steps.map((step) => '<div class="more">' + (step.done ? '☑ ' : '☐ ') + safe(step.title) + '</div>').join('')
     + (task.description ? '<div class="more">' + safe(task.description) + '</div>' : '')
-    + '</td><td class="state">' + (task.doneAt !== null ? 'Done' : task.busy ? 'Busy' : 'Open') + '</td></tr></table></div>'
+    + '</td><td class="state">' + stateOf(task) + '</td></tr></table></div>'
 }
 /** A readable page of every task by day, then every note. `photos` maps an attachment id to a data address. */
 export function planHtml(plan: Pick<Plan, 'tasks' | 'notes'>, photos: Record<string, string>, now: number) {
-  const days = new Map<string, Task[]>()
-  for (const task of plan.tasks.filter((item) => item.workAt !== null).sort((a, b) => a.workAt! - b.workAt!)) {
+  const days = new Map<string, Shown[]>()
+  for (const task of withDays(plan.tasks, now).filter((item) => item.workAt !== null).sort((a, b) => a.workAt! - b.workAt!)) {
     const day = longDay(task.workAt!)
     days.set(day, [...days.get(day) ?? [], task])
   }

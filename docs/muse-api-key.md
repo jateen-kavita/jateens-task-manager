@@ -11,7 +11,7 @@ A key is scoped to one owner and can only read and write that owner's
 records:
 
 - `GET /v1/sync/bootstrap` — read all tasks, notes and busy blocks
-- `GET /v1/sync/changes?cursor=<n>` — read changes since a cursor
+- `GET /v1/sync/changes?cursor=<n>` — read changes since a cursor; `409` with `reset_cursor` means the cursor is too old: bootstrap again
 - `POST /v1/sync/mutations` — add, edit or delete a task, note or block
   (a delete is a mutation with `value: null`, the same tombstone the app sends)
 - `GET /v1/tasks?date=<YYYY-MM-DD>` — one day's tasks, repeating ones included (today when `date` is left out)
@@ -87,7 +87,7 @@ curl -X POST https://<api host>/v1/tasks/tick -H "Authorization: Bearer <the key
 ```
 
 `date` (YYYY-MM-DD, today when left out) and `timezone` (Asia/Kolkata when left out) are optional. `404` means no open task matches that day.
-`409` with a `tasks` list means several match: ask the owner which one and send its `id`. A skipped day is never shown or counted as missed.
+`409` with a `tasks` list means several match: ask the owner which one and send its `id`. A skipped day stays on the plan as skipped and never counts as missed.
 
 ## Notes linked to a task
 

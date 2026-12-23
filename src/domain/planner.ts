@@ -1,3 +1,5 @@
+import { focusedIn, sessionAt, withRounds, type Breaks, type Round } from './rounds.ts'
+
 export type Area = 'Work' | 'Study' | 'Personal'
 export const taskColors = ['violet', 'blue', 'teal', 'green', 'yellow', 'orange', 'red', 'pink', 'brown', 'slate'] as const
 export type TaskColor = typeof taskColors[number]
@@ -54,8 +56,17 @@ export type Session = {
   startedAt: number
   deadline: number | null
   pausedSeconds: number
-  /** The day of a repeating task being worked on, when it isn't the task's open day. */
+  /** The day of a repeating task being worked on. */
   at?: number
+  /**
+   * Focus and break rounds (see rounds.ts). The countdown above is then the current round's. `spent` is the focus time and `used`
+   * all the time of the rounds before it, and `total` the whole session, in seconds.
+   */
+  rounds?: Round[]
+  round?: number
+  spent?: number
+  used?: number
+  total?: number
 }
 export type ThemeMode = 'system' | 'light' | 'dark'
 /** A deleted task or note that can still be brought back on this phone. */
@@ -73,6 +84,8 @@ export type Plan = {
   /** Device-only preferences; they are not part of task and note sync. */
   name?: string
   haptics?: boolean
+  /** Break lengths for focus sessions; `on` says whether new sessions use them. */
+  pomodoro?: Breaks & { on: boolean }
   sounds?: boolean
   /** Minutes after midnight for the daily agenda alerts; null or missing turns them off. */
   morningAt?: number | null
@@ -309,6 +322,15 @@ const deletedDay = (at: number) => dayStart(at) + 1
 const missedMark = (at: number) => Math.floor(at / 60_000) * 60_000 + 2
 const isDeletedMark = (at: number) => at === deletedDay(at)
 const isMissedMark = (at: number) => at % 60_000 === 2
+/** The id of a day that was changed on its own: the same on every device, and traceable to its repeating task. */
+const movedId = (id: string, mark: number) => occurrenceId('moved:' + id, mark)
+const movedCache = new WeakMap<Task, Set<string>>()
+/** Ids of the days of a task that were moved or changed on their own. */
+function movedIds(task: Task) {
+  let ids = movedCache.get(task)
+  if (!ids) movedCache.set(task, ids = new Set((task.skips ?? []).filter(isDeletedMark).map((mark) => movedId(task.id, mark))))
+  return ids
+}
 /** Days on which a repeating task has a record: its open day, every ticked day and every skipped day. */
 function recordedDays(tasks: Task[], task: Task) {
   const days = new Map<number, 'open' | 'done' | 'skipped' | 'missed'>([[dayStart(task.workAt!), 'open']])
@@ -317,6 +339,8 @@ function recordedDays(tasks: Task[], task: Task) {
   const named = tasks.filter((item) => item.repeat && item.title === task.title).length < 2
   for (const item of tasks) if (!item.repeat && item.workAt !== null && ((named && item.title === task.title) || isCopyOf(item, task.id))) {
     const day = dayStart(item.workAt)
+    // A day that was moved here doesn't stand in for this day's own turn, only for a turn that was itself moved away.
+    if (movedIds(task).has(item.id) && days.get(day) !== 'skipped') continue
     if (item.doneAt !== null) days.set(day, 'done')
     else if (!days.has(day)) days.set(day, 'open')
   }
@@ -517,7 +541,9 @@ export const dayOf = (task: Task, at: number): Task => !task.repeat || task.work
   : { ...task, workAt: at, dueAt: task.dueAt === null ? null : task.dueAt + (at - task.workAt), focusedSeconds: 0 }
 /** Changes one day of a repeating task: `value` (with an id of its own) takes that day's place, and the other days stay as they are. */
 export function moveDay(tasks: Task[], id: string, at: number, value: Task, now: number): Task[] {
-  const { repeat: _, skips: __, ...once } = value
+  const { repeat: _, skips: __, ...rest } = value
+  const known = movedId(id, deletedDay(at))
+  const once: Task = { ...rest, id: tasks.some((item) => item.id === known) ? value.id : known }
   const open = tasks.map((item) => item.id === id && isSkipped(item, at) ? unskip(item, at) : item)
   return [...skipDay(open, id, deletedDay(at), now), once]
 }
@@ -573,8 +599,8 @@ export function undoSkip(tasks: Task[], before: Task, at: number): Task[] {
 /** The repeating task that `copy` is a ticked day of. */
 const seriesOf = (tasks: Task[], copy: Task) => copy.repeat || copy.workAt === null ? undefined
   : tasks.find((item) => item.repeat && isCopyOf(copy, item.id))
-/** The id that notes of `task` are linked to: the repeating task itself for one of its ticked days. */
-export const noteTaskId = (tasks: Task[], task: Task) => seriesOf(tasks, task)?.id ?? task.id
+/** The id that notes of `task` are linked to: the repeating task itself for one of its ticked or moved days. */
+export const noteTaskId = (tasks: Task[], task: Task) => (task.repeat ? undefined : tasks.find((item) => item !== task && (isCopyOf(task, item.id) || movedIds(item).has(task.id))))?.id ?? task.id
 /** Notes linked to a task, newest first. */
 export const notesOf = (plan: Plan, task: Task) => {
   const id = noteTaskId(plan.tasks, task)
@@ -654,8 +680,13 @@ export function undoTick(tasks: Task[], before: Task, at: number | null): Task[]
   const finishedId = occurrenceId(before.id, at)
   const finished = tasks.find((item) => item.id === finishedId)
   if (!finished) return tasks
-  return tasks.filter((item) => item.id !== finishedId)
-    .map((item) => item.id !== before.id || at !== before.workAt ? item : { ...before, focusedSeconds: finished.focusedSeconds })
+  const series = tasks.find((item) => item.id === before.id)
+  if (!series?.repeat || series.workAt === null) return tasks.map((item) => item === finished ? { ...item, doneAt: null } : item)
+  // Only the tick is taken back: a new name, time or colour given since then stays.
+  const workAt = onDay(series.workAt, before.workAt), ticked = new Map(before.steps.map((step) => [step.id, step.done]))
+  return tasks.filter((item) => item.id !== finishedId).map((item) => item.id !== before.id || at !== before.workAt ? item : { ...item, workAt,
+    dueAt: item.dueAt === null ? null : item.dueAt - (item.workAt! - workAt), focusedSeconds: finished.focusedSeconds,
+    steps: item.steps.map((step) => ({ ...step, done: ticked.get(step.id) ?? step.done })) })
 }
 /** Ticks every sleep whose end has passed, at the time it ended. Returns the same plan when there is nothing to tick. */
 export function tickSleep(plan: Plan, now: number): Plan {
@@ -673,19 +704,56 @@ export function tickSleep(plan: Plan, now: number): Plan {
   }
   return tasks === plan.tasks ? plan : { ...plan, tasks }
 }
+/** Ends the focus session and records its focus time (breaks don't count); `complete` ticks the task as well. */
 export function finishSession(plan: Plan, now: number, complete: boolean): Plan {
   const session = plan.session
   if (!session) return plan
-  const elapsed = session.plannedSeconds - remainingSeconds(session, now)
-  const tasks = plan.tasks.map((task) => task.id === session.taskId ? { ...task, focusedSeconds: task.focusedSeconds + elapsed } : task)
+  const elapsed = focusedIn(session, now)
   const worked = plan.tasks.find((task) => task.id === session.taskId)
-  if (complete && worked?.repeat && session.at !== undefined && session.at !== worked.workAt) {
+  const at = session.at
+  if (worked?.repeat && worked.workAt !== null && at !== undefined && dayStart(at) !== dayStart(worked.workAt)) {
     // Another day than the open one: the time and the ticked steps belong to that day, and the open day starts clean.
-    const id = occurrenceId(worked.id, session.at)
-    return { ...plan, session: null, tasks: completeInList(plan.tasks, worked.id, now, session.at).map((task) => task.id === id && task.doneAt === now ? { ...task, focusedSeconds: elapsed, steps: worked.steps }
-      : task.id === worked.id ? { ...task, steps: task.steps.map((step) => ({ ...step, done: false })) } : task) }
+    const fresh = (task: Task) => ({ ...task, steps: task.steps.map((step) => ({ ...step, done: false })) })
+    const copy = plan.tasks.find((task) => isCopyOf(task, worked.id) && dayStart(task.workAt!) === dayStart(at))
+    // Ticked meanwhile on another device: that day only gets its focus time, and no other day is ticked.
+    if (copy) return { ...plan, session: null, tasks: plan.tasks.map((task) => task === copy
+      ? { ...task, focusedSeconds: task.focusedSeconds + elapsed, doneAt: task.doneAt ?? (complete ? now : null) } : task) }
+    if (!complete && elapsed < 60) return { ...plan, session: null }
+    const ticked = completeInList(plan.tasks, worked.id, now, at), id = occurrenceId(worked.id, at)
+    return { ...plan, session: null, tasks: ticked.map((task) => task.id === worked.id ? fresh(task) : task.id !== id ? task
+      : { ...task, focusedSeconds: elapsed, steps: worked.steps, doneAt: complete ? now : null, ...(!complete && worked.reminders ? { reminders: worked.reminders } : {}) }) }
   }
+  const tasks = plan.tasks.map((task) => task.id === session.taskId ? { ...task, focusedSeconds: task.focusedSeconds + elapsed } : task)
   return { ...plan, session: null, tasks: complete ? completeInList(tasks, session.taskId, now) : tasks }
+}
+/** Work that started before today and is still going on, like a late shift or sleep after midnight. */
+export function stillRunning(tasks: Task[], now: number): { task: Task; at: number }[] {
+  const today = dayStart(now), yesterday = addDays(today, -1)
+  return tasks.filter((task) => task.workAt !== null && task.doneAt === null)
+    .flatMap((task) => [task.workAt!, ...repeatsBetween(task, yesterday, today, tasks)].filter((at) => at < today && at + task.minutes * 60_000 > now).map((at) => ({ task, at })))
+}
+/** Tasks and notes of a backup that are no longer in the plan. */
+export function missingFrom(plan: Plan, saved: { tasks: Task[]; notes: Note[] }) {
+  const ids = new Set([...plan.tasks, ...plan.notes].map((item) => item.id))
+  return { tasks: saved.tasks.filter((task) => !ids.has(task.id)), notes: saved.notes.filter((note) => !ids.has(note.id)) }
+}
+/** Adds back what a backup has and the plan doesn't. Nothing that is there now is changed. */
+export function restoreMissing(plan: Plan, saved: { tasks: Task[]; notes: Note[] }): Plan {
+  const { tasks, notes } = missingFrom(plan, saved)
+  let list = [...plan.tasks, ...tasks]
+  // A ticked day that was deleted is shown again.
+  for (const task of tasks) {
+    const series = seriesOf(list, task)
+    if (series) list = list.map((item) => item === series ? unskip(item, task.workAt!) : item)
+  }
+  return { ...plan, tasks: list, notes: [...plan.notes, ...notes].sort((a, b) => b.updatedAt - a.updatedAt) }
+}
+/** The timer for a new session, with this person's breaks when they are on. */
+export const startTimer = (plan: Plan, timer: ReturnType<typeof focusFromNow>, now: number) => withRounds(timer, plan.pomodoro?.on ? plan.pomodoro : null, now)
+/** Moves a session on to the round it should be in by now. */
+export const advanceSession = (plan: Plan, now: number): Plan => {
+  const session = plan.session && sessionAt(plan.session, now)
+  return session === plan.session ? plan : { ...plan, session }
 }
 /** Everything to do on a day: planned tasks and the repeating tasks due then. Busy time and sleep are not work. */
 export function tasksOn(plan: Plan, day: number): { task: Task; at: number }[] {

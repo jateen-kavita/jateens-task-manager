@@ -61,6 +61,7 @@ function Choices() {
               <T v="bodySm" color={colors.muted}>{relativeDateTime(item.at, stamp)} · {minutesLabel(item.task.minutes)}</T>
               <T v="bodySm" color={!on ? colors.muted : time === null ? colors.danger : colors.primary}>
                 {!on ? (item.optional ? 'Has its own turn today' : 'Stays missed') : time === null ? 'No free time in the next 7 days' : '→ ' + relativeDateTime(time, stamp)}</T>
+              {time !== null && item.task.dueAt !== null && time + item.task.minutes * 60_000 > item.task.dueAt && <T v="bodySm" color={colors.danger}>After its deadline, {relativeDateTime(item.task.dueAt, stamp)}</T>}
             </View>
             <Tick on={on} />
           </View>

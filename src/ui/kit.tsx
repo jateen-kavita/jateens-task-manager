@@ -3,6 +3,7 @@ import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, St
   type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { setHaptics, tapFeedback } from './feedback'
+import { useCovered } from './cover'
 import { play } from '../platform/sounds'
 export { setHaptics, tapFeedback }
 export { SlideAction } from './SlideAction'
@@ -237,7 +238,8 @@ export function ProgressBar({ value, color }: { value: number; color?: string })
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
-  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+  const covered = useCovered()
+  return <Modal visible={visible && !covered} transparent animationType="fade" onRequestClose={onClose}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
       <Pressable accessibilityLabel="Close" onPress={onClose} style={{ flex: 1, backgroundColor: colors.scrim }} />
       <View style={[styles.sheet, { backgroundColor: colors.canvas, paddingBottom: insets.bottom + 20, boxShadow: colors.shadow.card }]}>

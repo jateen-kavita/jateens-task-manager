@@ -42,7 +42,8 @@ function dayOffset(word: string, now: number) {
   return diff === 0 ? 7 : diff
 }
 /** Words that make a new one-off task a study task, which asks about revision when it's finished. */
-export const looksLikeStudy = (title: string) => /\b(?:stud(?:y|ying)|revis(?:e|ion)|chapters?|lectures?|syllabus|padhai|padhna|csat|quant|reasoning|polity|history|geography|economy|maths?|grammar)\b/i.test(title)
+export const looksLikeStudy = (title: string) => !/\b(?:buy|sell|pay|fees?|order|return|call|meet(?:ing)?|submit|forms?|atlas|books?|tuitions?|teacher|khareed\w*)\b/i.test(title)
+  && /\b(?:stud(?:y|ying)|revis(?:e|ion)|chapters?|lectures?|syllabus|padhai|padhna|csat|quant|reasoning|polity|history|geography|economy|maths?|grammar)\b/i.test(title)
 /** Midnight of "24 Dec", this year or the next one still to come; null when there is no such date. */
 function dateOf(day: number, month: string, year: string | undefined, now: number) {
   const index = months.indexOf(month.toLowerCase().slice(0, 3))
@@ -54,9 +55,11 @@ function dateOf(day: number, month: string, year: string | undefined, now: numbe
 function likely(hour: string, minute: string | undefined, part: string | undefined) {
   const value = Number(hour)
   if (value > 23) return null
+  // "kal raat 12 baje" is the midnight that ends that day, and 1 to 4 at night comes after it.
+  if (/raat|night/i.test(part ?? '') && (value === 12 || (value >= 1 && value < 5))) return (value % 12 + 24) * 60 + Number(minute ?? 0)
   if (value === 0 || value > 12) return value * 60 + Number(minute ?? 0)
   const lower = part?.toLowerCase() ?? ''
-  const morning = /subah|savere|morning/.test(lower) || (/raat|night/.test(lower) ? value < 5 || value === 12 : !lower && value >= 7 && value < 12) || (/dopahar|afternoon/.test(lower) && value === 11)
+  const morning = /subah|savere|morning/.test(lower) || (!lower && value >= 7 && value < 12) || (/dopahar|afternoon/.test(lower) && value === 11)
   return (value % 12 + (morning ? 0 : 12)) * 60 + Number(minute ?? 0)
 }
 const minutesOf = (hour: string, minute: string | undefined, half: string) => Number(hour) >= 1 && Number(hour) <= 12
@@ -82,7 +85,9 @@ export function parseSmartCapture(input: string, now: number, day: number | null
   const time = range ? null : take(timePattern)
   // Times without AM or PM. The part of the day is only read (and taken out of the title) next to one of these.
   let bareRange = range || time ? null : rest.match(bareRangePattern)
-  if (bareRange && ((!bareRange[1] && !bareRange[3] && !bareRange[5] && countedWords.test(rest.slice(0, bareRange.index))) || Number(bareRange[2]) > 23 || Number(bareRange[4]) > 23)) bareRange = null
+  if (bareRange && ((!bareRange[1] && !bareRange[3] && !bareRange[5] && countedWords.test(rest.slice(0, bareRange.index))) || Number(bareRange[2]) > 23 || Number(bareRange[4]) > 23
+    // "2-1" is a score and "12-1" a date: a plain dash only means a time when it goes forward.
+    || (!bareRange[1] && /[-–]/.test(bareRange[0]) && Number(bareRange[4]) <= Number(bareRange[2])))) bareRange = null
   if (bareRange) rest = rest.replace(bareRange[0], ' ')
   const clock = range || time || bareRange ? null : take(clockPattern)
   const bare = range || time || clock || bareRange ? null : take(barePattern)
