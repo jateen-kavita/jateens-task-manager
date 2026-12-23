@@ -17,6 +17,8 @@ export const sequence = (value: unknown): value is number => Number.isSafeIntege
 const integer = (value: unknown, min: number, max: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
 const time = (value: unknown): value is number => integer(value,0,253_402_214_399_999)
+/** Half of an emoji, left when a text was cut in the middle of one. The database refuses it, so it is dropped. */
+const clean = (value: string) => value.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
 const optionalTime = (value: unknown): value is number | null => value === null || time(value)
 const short = (value: unknown, max: number): value is string => typeof value === 'string' && !value.includes('\u0000') && value.length <= max
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -28,14 +30,14 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (kind === 'block') {
     const { title, start, end } = input
     if (!short(title,160) || !title.trim() || !time(start) || !time(end) || end <= start || end - start > 7 * 86_400_000) return
-    return { id, title:title.trim(), start, end }
+    return { id, title:clean(title).trim() || 'Busy', start, end }
   }
   if (kind === 'note') {
     const { title, body, updatedAt } = input
     const attachments = readAttachments(input.attachments ?? [])
     if (!attachments || !short(title,160) || !short(body,12_000) || !(title.trim() || body.trim() || attachments.length)
       || !time(updatedAt) || (input.taskId !== undefined && !isId(input.taskId))) return
-    const note: Note = { id, title:title.trim(), body, updatedAt }
+    const note: Note = { id, title:clean(title).trim(), body:clean(body), updatedAt }
     if (attachments.length) note.attachments = attachments
     if (input.taskId !== undefined) note.taskId = input.taskId as string
     return note
@@ -65,17 +67,18 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
     if (!object(step) || !isId(step.id) || seen.has(step.id) || !short(step.title,160)
       || !step.title.trim() || typeof step.done !== 'boolean') return
     seen.add(step.id)
-    parsed.push({ id:step.id, title:step.title.trim(), done:step.done })
+    parsed.push({ id:step.id, title:clean(step.title).trim() || '-', done:step.done })
   }
-  const task: Task = { id, title:title.trim(), area:area as Task['area'], minutes, priority, workAt, dueAt, doneAt,
+  const task: Task = { id, title:clean(title).trim() || 'Task', area:area as Task['area'], minutes, priority, workAt, dueAt, doneAt,
     focusedSeconds, steps:parsed }
   if (reminders.length) task.reminders = [...(reminders as number[])].sort((a, b) => b - a)
-  const details = (description as string).trim()
+  const details = clean(description as string).trim()
   if (details) task.description = details
   if (repeat !== null) task.repeat = readRepeat(repeat)!
   if (busy) task.busy = true
   if (color !== null) task.color = color as Task['color']
-  if (repeat !== null && skips.length) task.skips = [...new Set(skips as number[])].sort((a, b) => a - b)
+  // A task that stopped repeating keeps its skipped and missed days.
+  if (skips.length) task.skips = [...new Set(skips as number[])].sort((a, b) => a - b)
   return task
 }
 

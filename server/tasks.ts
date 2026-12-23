@@ -40,7 +40,17 @@ export function timeOn(task: Task, date: string, zone: string, ids: ReadonlySet<
   if (own === date) return task.workAt
   if (!task.repeat || task.doneAt !== null || !repeatsOn(task, date) || skippedOn(task, date, zone)) return null
   const at = onDay(task.workAt, date, zone)
-  return ids.has(occurrenceId(task.id, at)) ? null : at
+  return ids.has(occurrenceId(task.id, at)) || ids.has(task.id + '@' + date) ? null : at
+}
+/** Every id, plus "id@date" for each ticked day of a repeating task: it still counts after the task's time changed. */
+function takenIds(tasks: Task[], zone: string) {
+  const ids = new Set(tasks.map((task) => task.id))
+  const repeating = tasks.filter((task) => task.repeat)
+  for (const task of tasks) if (!task.repeat && task.workAt !== null) {
+    const series = repeating.find((item) => occurrenceId(item.id, task.workAt!) === task.id)
+    if (series) ids.add(series.id + '@' + localDay(task.workAt, zone))
+  }
+  return ids
 }
 
 type Record = { task: Task | null; revision: number }
@@ -65,7 +75,7 @@ const describe = (task: Task, date: string, at: number | null): DayTask => ({ id
 
 function dayList(records: Map<string, Record>, date: string, zone: string) {
   const tasks = [...records.values()].flatMap(({ task }) => task ? [task] : [])
-  const ids = new Set(tasks.map((task) => task.id))
+  const ids = takenIds(tasks, zone)
   return tasks.flatMap((task) => {
     const at = timeOn(task, date, zone, ids)
     return at === null ? [] : [{ task, at }]
@@ -104,7 +114,7 @@ export async function actOnTask(ownerId: string, action: 'tick' | 'skip', find: 
   }
   const current = localDay(task.workAt, zone) === day
   const fresh = task.steps.map((step) => ({ ...step, done: false }))
-  const ids = new Set([...records].flatMap(([id, record]) => record.task ? [id] : []))
+  const ids = takenIds([...records.values()].flatMap(({ task }) => task ? [task] : []), zone)
   let series = action === 'skip' ? { ...task, skips: [...(task.skips ?? []), at].sort((a, b) => a - b).slice(-366) } : task
   let done: Task | null = null
   if (action === 'tick') {
