@@ -9,8 +9,9 @@ const task = (title: string, workAt: number | null, change: Partial<Task> = {}):
 
 test('several revisions are planned at once, numbered by date', () => {
   const topic = task('Polity', on(23, 19), { area: 'Study', doneAt: on(23, 20) })
-  const made = revisionTasks(topic, [on(33, 19), on(24, 19), on(48, 19)], newId)
+  const made = revisionTasks(topic, [{ at: on(33, 19), minutes: 20 }, { at: on(24, 19, 7), minutes: 80 }, { at: on(48, 19), minutes: 60 }], newId)
   assert.deepEqual(made.map((item) => [item.title, new Date(item.workAt!).toDateString()]), [['Revision 1 · Polity', 'Thu Dec 24 2026'], ['Revision 2 · Polity', 'Sat Jan 02 2027'], ['Revision 3 · Polity', 'Sun Jan 17 2027']])
+  assert.deepEqual(made.map((item) => [new Date(item.workAt!).getMinutes(), item.minutes]), [[7, 80], [0, 20], [0, 60]])
   assert.equal(new Set(made.map((item) => item.id)).size, 3)
   // Only the last one asks again; studying the topic anew always does.
   const all = [topic, ...made]
@@ -18,7 +19,7 @@ test('several revisions are planned at once, numbered by date', () => {
   assert.equal(revisionAhead(all, topic), false)
   assert.equal(revisionAhead(all.map((item) => item === made[0] ? item : { ...item, doneAt: 1 }), made[0]), false)
   assert.equal(revisionAhead([...made.slice(1), task('Revision 1 · History', null)], made[0]), true)
-  assert.equal(revisionTasks(made[2], [on(50, 9)], newId)[0].title, 'Revision 4 · Polity')
+  assert.equal(revisionTasks(made[2], [{ at: on(50, 9), minutes: 15 }], newId)[0].title, 'Revision 4 · Polity')
 })
 test('missed work keeps a chosen time and the rest goes around it', () => {
   const now = on(23, 12), a = task('A', on(22, 9)), b = task('B', on(22, 10)), meeting = task('Meeting', on(23, 15), { busy: true })

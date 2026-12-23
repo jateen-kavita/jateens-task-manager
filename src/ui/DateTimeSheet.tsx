@@ -30,7 +30,7 @@ export function DateTimeSheet({ visible, title, value, onClose, onChange, allowC
       {presets.filter(([, time]) => time > Date.now()).map(([label, time]) =>
         <Chip key={label} label={label} tone="raised" onPress={() => setDraft(time)} selected={draft === time} />)}
     </View>
-    <DateTimePicker value={new Date(draft)} mode="datetime" display="spinner" minuteInterval={5}
+    <DateTimePicker value={new Date(draft)} mode="datetime" display="spinner"
       minimumDate={minimum ? new Date(minimum) : undefined} textColor={colors.ink}
       themeVariant={colors.scheme} onChange={(_, date) => { if (date) setDraft(date.getTime()) }} />
     <View style={{ flexDirection: 'row', gap: 10 }}>

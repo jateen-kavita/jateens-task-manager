@@ -9,7 +9,7 @@ const make = (title: string, extra: Partial<Task> = {}): Task => ({ id: title, t
 
 test('the spreadsheet lists every task, dated ones first', () => {
   const csv = tasksCsv([make('Anytime'), make('Gym', { workAt: at(22, 18), repeat: { every: 'week', days: [1, 3] } }),
-    make('CSAT', { workAt: at(21, 23, 30), doneAt: at(22, 0, 40), focusedSeconds: 1500 })])
+    make('CSAT', { workAt: at(21, 23, 30), doneAt: at(22, 0, 40), focusedSeconds: 1500 })], at(22, 12))
   assert.ok(csv.startsWith('\uFEFFTask,Status,Date'))
   const lines = csv.trimEnd().split('\r\n').slice(1)
   assert.equal(lines[0], 'CSAT,Done,2026-12-21,23:30,00:30,60,2026-12-22 00:40,,,Work,25,,')

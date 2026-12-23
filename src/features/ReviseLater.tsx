@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { ScrollView, TextInput, View } from 'react-native'
 import DateTimePicker from '@react-native-community/datetimepicker'
 import { MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, defaultRevisionDays, nextGap, revisionLimit, revisionOf, type Task } from '../domain/planner'
-import { relativeDateTime } from '../ui/format'
+import { addDays, dayStart, defaultRevisionDays, nextGap, revisionLimit, revisionOf, type Revision, type Task } from '../domain/planner'
+import { minutesLabel, relativeDateTime } from '../ui/format'
 import { Chip, Inset, Press, PrimaryButton, SecondaryButton, Sheet, T } from '../ui/kit'
+import { LengthInput } from '../ui/LengthInput'
 import { neu, radius, type } from '../ui/theme'
 import { forgetKept, useKept } from '../ui/useKept'
 import { useAppLock } from './LockGate'
@@ -49,21 +50,24 @@ function Choice({ task, undo }: { task: Task; undo?: () => void }) {
   // The same time of day as the topic itself, or 9 AM when it had none.
   const on = (days: number, like: number) => { const time = new Date(like); return new Date(addDays(today, days)).setHours(time.getHours(), time.getMinutes(), 0, 0) }
   const daysTo = (at: number) => Math.round((dayStart(at) - today) / 86_400_000)
-  const [times, setTimes] = useKept('revise:' + task.id + task.workAt, () => (count ? [nextGap(task)] : plan.revisionDays?.length ? plan.revisionDays : defaultRevisionDays)
-    .map((days) => on(days, task.workAt ?? new Date().setHours(9, 0, 0, 0))))
-  const [picking, setPicking] = useState<number | null>(null)
+  const [rows, setRows] = useKept<Revision[]>('revise:' + task.id + task.workAt, () => (count ? [nextGap(task)] : plan.revisionDays?.length ? plan.revisionDays : defaultRevisionDays)
+    .map((days) => ({ at: on(days, task.workAt ?? new Date().setHours(9, 0, 0, 0)), minutes: task.minutes })))
+  // The one row whose time or length is being changed.
+  const [open, setOpen] = useState<{ row: number; what: 'time' | 'length' } | null>(null)
   const [saving, setSaving] = useState(false)
-  const change = (index: number, at: number) => setTimes(times.map((time, i) => i === index ? at : time))
+  const times = rows.map((row) => row.at)
+  const change = (index: number, patch: Partial<Revision>) => setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row))
+  const toggle = (row: number, what: 'time' | 'length') => setOpen(open?.row === row && open.what === what ? null : { row, what })
   const more = () => {
     const last = Math.max(...times), before = Math.max(today, ...times.filter((time) => time < last))
-    setTimes([...times, on(Math.min(revisionLimit.days, daysTo(last) + Math.max(1, daysTo(last) - daysTo(before))), last)])
-    setPicking(null)
+    setRows([...rows, { at: on(Math.min(revisionLimit.days, daysTo(last) + Math.max(1, daysTo(last) - daysTo(before))), last), minutes: rows[times.indexOf(last)].minutes }])
+    setOpen(null)
   }
   // Rows are numbered by date, whatever order they were typed in.
   const numberOf = (index: number) => count + 1 + times.filter((time, i) => time < times[index] || (time === times[index] && i < index)).length
   const add = () => {
     setSaving(true)
-    void addRevisions(task, times, count ? undefined : [...new Set(times.map(daysTo))].filter((days) => days > 0).sort((a, b) => a - b)).then((ok) => { setSaving(false); if (ok) closeRevise() })
+    void addRevisions(task, rows, count ? undefined : [...new Set(times.map(daysTo))].filter((days) => days > 0).sort((a, b) => a - b)).then((ok) => { setSaving(false); if (ok) closeRevise() })
   }
   return <>
     <View style={{ gap: 2 }}>
@@ -71,22 +75,28 @@ function Choice({ task, undo }: { task: Task; undo?: () => void }) {
       <T v="bodySm" color={colors.muted}>{count ? 'Revision ' + count + ' is done. ' : ''}After how many days do you want to revise it?</T>
     </View>
     <ScrollView style={{ maxHeight: 400, flexGrow: 0 }} keyboardShouldPersistTaps="handled">
-      {times.map((at, i) => <View key={i} style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 10 }}>
+      {rows.map(({ at, minutes }, i) => <View key={i} style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 10, gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Press label={'Change the time of revision ' + numberOf(i)} haptic="select" onPress={() => setPicking(picking === i ? null : i)} style={{ flex: 1, gap: 2 }}>
-            <T v="titleSm">Revision {numberOf(i)}</T>
-            <T v="bodySm" color={colors.primary}>{relativeDateTime(at)}</T>
-          </Press>
-          <Days label={'revision ' + numberOf(i)} value={daysTo(at)} onChange={(days) => change(i, on(days, at))} />
-          {times.length > 1 && <Press label={'Remove revision ' + numberOf(i)} onPress={() => { setTimes(times.filter((_, index) => index !== i)); setPicking(null) }} style={{ padding: 6, marginRight: -6 }}>
+          <T v="titleSm" style={{ flex: 1 }}>Revision {numberOf(i)}</T>
+          <Days label={'revision ' + numberOf(i)} value={daysTo(at)} onChange={(days) => change(i, { at: on(days, at) })} />
+          <T v="bodySm" color={colors.muted} style={{ minWidth: 32 }}>{daysTo(at) === 1 ? 'day' : 'days'}</T>
+          {rows.length > 1 && <Press label={'Remove revision ' + numberOf(i)} onPress={() => { setRows(rows.filter((_, index) => index !== i)); setOpen(null) }} style={{ padding: 6, marginRight: -6 }}>
             <MaterialIcons name="close" size={18} color={colors.muted} />
           </Press>}
         </View>
-        {picking === i && <DateTimePicker value={new Date(at)} mode="datetime" display="spinner" minuteInterval={5} minimumDate={new Date()}
-          textColor={colors.ink} themeVariant={colors.scheme} onChange={(_, date) => { if (date) change(i, new Date(date).setSeconds(0, 0)) }} />}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Chip icon="edit-calendar" tone="raised" label={relativeDateTime(at)} selected={open?.row === i && open.what === 'time'} onPress={() => toggle(i, 'time')} />
+          <Chip icon="timer" tone="raised" label={minutesLabel(minutes)} selected={open?.row === i && open.what === 'length'} onPress={() => toggle(i, 'length')} />
+        </View>
+        {open?.row === i && open.what === 'time' && <DateTimePicker value={new Date(at)} mode="datetime" display="spinner" minimumDate={new Date()}
+          textColor={colors.ink} themeVariant={colors.scheme} onChange={(_, date) => { if (date) change(i, { at: new Date(date).setSeconds(0, 0) }) }} />}
+        {open?.row === i && open.what === 'length' && <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <LengthInput label={'Length of revision ' + numberOf(i)} value={minutes} onChange={(next) => change(i, { minutes: next })} />
+          {rows.some((row) => row.minutes !== minutes) && <Chip tone="primary" label="Use for all" onPress={() => setRows(rows.map((row) => ({ ...row, minutes })))} />}
+        </View>}
       </View>)}
     </ScrollView>
-    {times.length < revisionLimit.count && <Chip icon="add" tone="raised" label="Add another revision" onPress={more} />}
+    {rows.length < revisionLimit.count && <Chip icon="add" tone="raised" label="Add another revision" onPress={more} />}
     <PrimaryButton icon="event-available" disabled={saving} label={times.length === 1 ? 'Add for ' + relativeDateTime(times[0]) : 'Add ' + times.length + ' revisions'} onPress={add} />
     <View style={{ flexDirection: 'row', gap: 10 }}>
       <SecondaryButton label="No revision" style={{ flex: 1 }} onPress={closeRevise} />

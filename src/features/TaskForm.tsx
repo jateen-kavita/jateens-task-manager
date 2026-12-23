@@ -4,6 +4,7 @@ import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
 import { alignRepeat, dayOf, dayStart, isSkipped, isSkippedOnce, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
+import { LengthInput } from '../ui/LengthInput'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, relativeDateTime, dayInText } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T, Toggle } from '../ui/kit'
@@ -172,7 +173,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
     { text: draft.repeat ? 'Delete every day' : 'Delete', style: 'destructive', onPress: () => void deleteTask(original!).then((ok) => { if (ok) guard.leave() }) },
   ])
 
-  return <Screen header={<NavHeader title={isNew ? 'Add Task' : 'Details'} back={isNew ? 'Cancel' : 'Back'} onBack={close}
+  return <Screen header={<NavHeader title={isNew ? 'Add Task' : 'Details'} back={isNew ? 'Cancel' : 'Back'} onBack={close} rightWidth={132}
     right={!isNew ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Press label="Delete task" onPress={remove} style={[neu(colors).raised, styles.icon]}>
         <MaterialIcons name="delete-outline" size={19} color={colors.danger} />
@@ -231,14 +232,13 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
       {draft.workAt !== null && <Row icon="stop-circle" label="Ends" value={clock(draft.workAt + draft.minutes * 60_000)} onPress={() => setPicker('end')} />}
       {!draft.busy && <Row icon="flag" iconColor={colors.warning} label="Due" value={draft.dueAt === null ? 'No deadline' : relativeDateTime(draft.dueAt, now)} onPress={() => setPicker('due')} />}
       <View style={{ paddingVertical: 10, gap: 10 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
           <T v="titleSm">Duration</T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Press label="Shorter" onPress={() => update({ minutes: Math.max(5, draft.minutes - 5) }, 'minutes')} style={[neu(colors).raised, { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }]}>
+            <Press label="Shorter" onPress={() => update({ minutes: Math.min(draft.minutes, Math.max(5, Math.ceil(draft.minutes / 5) * 5 - 5)) }, 'minutes')} style={[neu(colors).raised, { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }]}>
               <MaterialIcons name="remove" size={18} color={colors.ink} /></Press>
-            <Inset style={{ borderRadius: radius.full, paddingHorizontal: 12, paddingVertical: 6, minWidth: 74, alignItems: 'center' }}>
-              <T v="mono" style={{ fontSize: 14 }}>{minutesLabel(draft.minutes)}</T></Inset>
-            <Press label="Longer" onPress={() => update({ minutes: Math.min(1440, draft.minutes + 5) }, 'minutes')} style={[neu(colors).raised, { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }]}>
+            <LengthInput label="Duration" value={draft.minutes} onChange={(minutes) => update({ minutes }, 'minutes')} />
+            <Press label="Longer" onPress={() => update({ minutes: Math.min(1440, Math.floor(draft.minutes / 5) * 5 + 5) }, 'minutes')} style={[neu(colors).raised, { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }]}>
               <MaterialIcons name="add" size={18} color={colors.ink} /></Press>
           </View>
         </View>

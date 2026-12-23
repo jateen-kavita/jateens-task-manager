@@ -877,16 +877,18 @@ export const asksRevision = (task: Task) => task.area === 'Study' && !task.busy 
 /** The suggested number of days until the next revision of `task`. */
 export const nextGap = (task: Task) => revisionGaps[Math.min(revisionOf(task.title).count, revisionGaps.length - 1)]
 /** The next revision of a finished task, at `workAt`. It is a study task too, so finishing it asks again. */
-export function revisionTask(task: Task, id: string, workAt: number): Task {
+export function revisionTask(task: Task, id: string, workAt: number, minutes = task.minutes): Task {
   const { count, topic } = revisionOf(task.title)
   const { repeat: _, skips: __, ...rest } = task
-  const next: Task = { ...rest, id, title: ('Revision ' + (count + 1) + ' · ' + topic).slice(0, 160).replace(/[\ud800-\udbff]$/, ''), area: 'Study', workAt, dueAt: null, doneAt: null, focusedSeconds: 0,
+  const next: Task = { ...rest, id, minutes, title: ('Revision ' + (count + 1) + ' · ' + topic).slice(0, 160).replace(/[\ud800-\udbff]$/, ''), area: 'Study', workAt, dueAt: null, doneAt: null, focusedSeconds: 0,
     color: taskColor(task), steps: task.steps.map((step) => ({ ...step, done: false })) }
   return withReminders(next, reminderOffsets(task).length ? reminderOffsets(task) : [10, 0])
 }
+/** One planned revision: when, and for how long. */
+export type Revision = { at: number; minutes: number }
 /** Several revisions of a finished task, numbered in the order of their dates. */
-export function revisionTasks(task: Task, times: number[], newId: () => string): Task[] {
+export function revisionTasks(task: Task, planned: Revision[], newId: () => string): Task[] {
   const made: Task[] = []
-  for (const at of [...times].sort((a, b) => a - b)) made.push(revisionTask(made.at(-1) ?? task, newId(), at))
+  for (const { at, minutes } of [...planned].sort((a, b) => a.at - b.at)) made.push(revisionTask(made.at(-1) ?? task, newId(), at, minutes))
   return made
 }

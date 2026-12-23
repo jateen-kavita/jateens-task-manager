@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
 import { focusedIn, changeBreaks, longerBreak, onBreak, sessionAt, skipBreak, type Breaks } from '../domain/rounds'
-import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, reopen, skipOnce, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionAhead, revisionTasks, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, reopen, skipOnce, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionAhead, revisionTasks, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Revision, type Task } from '../domain/planner'
 import { mergeValues } from '../domain/sync'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
@@ -183,15 +183,15 @@ function useStoreValue() {
   }, [run, toast])
 
   /** Plans the revisions of a finished topic; `days` is remembered for the next topic. */
-  const addRevisions = useCallback((task: Task, times: number[], days?: number[]) => {
-    const made = revisionTasks(task, times, randomUUID)
+  const addRevisions = useCallback((task: Task, planned: Revision[], days?: number[]) => {
+    const made = revisionTasks(task, planned, randomUUID)
     let before: Task[] = [], after: Task[] = []
     return run((latest) => {
       before = latest.tasks
       after = [...before, ...made]
       return { ...latest, tasks: after, ...(days ? { revisionDays: days } : {}) }
     }, 'created').then((ok) => {
-      if (ok) toast(made.length === 1 ? 'Revision planned for ' + relativeDateTime(times[0]) : made.length + ' revisions planned', () => void run((latest) => ({ ...latest,
+      if (ok) toast(made.length === 1 ? 'Revision planned for ' + relativeDateTime(planned[0].at) : made.length + ' revisions planned', () => void run((latest) => ({ ...latest,
         tasks: revertTasks(latest.tasks, before, after) }), 'pause').then((undone) => { if (undone) toast('Revisions removed') }))
       return ok
     })

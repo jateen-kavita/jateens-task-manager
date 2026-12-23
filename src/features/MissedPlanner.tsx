@@ -91,7 +91,7 @@ function Choices() {
           </View>
           {clash && <T v="bodySm" color={colors.warning}>Overlaps with {clash}</T>}
         </View>}
-        {on && open === key && time !== null && <DateTimePicker value={new Date(time)} mode="datetime" display="spinner" minuteInterval={5} minimumDate={new Date()}
+        {on && open === key && time !== null && <DateTimePicker value={new Date(time)} mode="datetime" display="spinner" minimumDate={new Date()}
           textColor={colors.ink} themeVariant={colors.scheme} onChange={(_, date) => { if (date) setPicked({ ...picked, [key]: new Date(date).setSeconds(0, 0) }) }} />}
         </View>
       })}
