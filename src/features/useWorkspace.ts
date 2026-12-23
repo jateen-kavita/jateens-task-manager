@@ -4,7 +4,7 @@ import { randomUUID } from 'expo-crypto'
 import { CloudError, CloudSession, cloudOrigin } from '../data/cloud'
 import { transferAttachments } from './attachments'
 import { localScope, readWorkspace, removeWorkspace, writeWorkspace } from '../data/local'
-import { withTrash, type Plan } from '../domain/planner'
+import { settle, type Plan } from '../domain/planner'
 import { acceptChanges, acceptMutation, newWorkspace, nextMutation, queuePlan, resetSnapshot, resolveConflict, type Workspace } from '../domain/workspace'
 
 type State = { workspace:Workspace; session:CloudSession | null }
@@ -80,7 +80,7 @@ export function useWorkspace() {
           const latest=current()
           if (!latest) return
           const accepted=acceptChanges(latest.workspace,page.changes)
-          const workspace={...accepted,plan:withTrash(latest.workspace.plan,accepted.plan,Date.now())}
+          const workspace={...accepted,plan:settle(latest.workspace.plan,accepted.plan,Date.now())}
           const complete=page.after===null
           await save(latest,{...workspace,sync:{...workspace.sync,
             bootstrapped:complete,cursor:complete ? page.snapshot : workspace.sync.cursor,
@@ -115,7 +115,7 @@ export function useWorkspace() {
             if (page.changes.length) lastChange.current=Date.now()
             else if (page.cursor===latest.workspace.sync.cursor) return
             const accepted=acceptChanges(latest.workspace,page.changes)
-            const workspace={...accepted,plan:withTrash(latest.workspace.plan,accepted.plan,Date.now())}
+            const workspace={...accepted,plan:settle(latest.workspace.plan,accepted.plan,Date.now())}
             await save(latest,{...workspace,sync:{...workspace.sync,cursor:page.cursor}})
           })
           more=page.more
@@ -179,7 +179,7 @@ export function useWorkspace() {
     return serial(async()=>{
       const active=state.current
       if (!active || !expected || scope(active)!==scope(expected)) throw new Error('Workspace changed')
-      const plan=withTrash(active.workspace.plan,change(active.workspace.plan),Date.now())
+      const plan=settle(active.workspace.plan,change(active.workspace.plan),Date.now())
       lastChange.current=Date.now()
       await save(active,queuePlan(active.workspace,plan,!!active.session))
       if (active.session) schedule()
