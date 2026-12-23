@@ -324,7 +324,7 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
         <Toggle label="Ask me to revise" value={draft.area === 'Study'} onChange={(on) => update({ area: on ? 'Study' : 'Personal' }, 'revise')} />
       </View>
       <T v="bodySm" color={colors.muted} style={{ marginTop: -2 }}>{draft.area === 'Study'
-        ? 'When you finish it, Daymark asks when you want to revise it next.' : 'Turn on for study topics to plan a revision when you finish them.'}</T>
+        ? 'When you finish it, Daymark asks on which days you want to revise it.' : 'Turn on for study topics to plan a revision when you finish them.'}</T>
     </Card>}
 
     <Card style={{ gap: 10 }}>

@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
 import { focusedIn, changeBreaks, longerBreak, onBreak, sessionAt, skipBreak, type Breaks } from '../domain/rounds'
-import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, reopen, skipOnce, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionTask, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
+import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, reopen, skipOnce, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionAhead, revisionTasks, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Task } from '../domain/planner'
 import { mergeValues } from '../domain/sync'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
@@ -112,8 +112,8 @@ function useStoreValue() {
 
   // Finished study tasks waiting for "when should you revise this?". They wait a moment, so the tick is seen first.
   const [revise, setRevise] = useState<{ task: Task; undo?: () => void }[]>([])
-  const askRevision = useCallback((task: Task, undo?: () => void) => {
-    if (!asksRevision(task)) return () => undefined
+  const askRevision = useCallback((task: Task, tasks: Task[], undo?: () => void) => {
+    if (!asksRevision(task) || revisionAhead(tasks, task)) return () => undefined
     const item = { task, undo }
     const timer = setTimeout(() => setRevise((list) => [...list, item]), 900)
     // Undoing the tick takes the question back too.
@@ -122,9 +122,10 @@ function useStoreValue() {
   const closeRevise = useCallback(() => setRevise((list) => list.slice(1)), [])
 
   const setDone = useCallback((task: Task, done: boolean) => {
-    let before: Task | undefined
+    let before: Task | undefined, list: Task[] = []
     return run((latest) => {
       const stamp = Date.now()
+      list = latest.tasks
       before = latest.tasks.find((item) => item.id === task.id)
       // Ticking another day of a repeating task leaves its running focus session alone.
       const open = latest.tasks.some((item) => item.id === task.id && (!item.repeat || item.workAt === task.workAt))
@@ -142,7 +143,7 @@ function useStoreValue() {
         const undo = done && before && !before.doneAt ? () => void (forget(), run)((latest) => ({ ...latest, tasks: undoTick(latest.tasks, before!, task.workAt) }), 'pause')
           .then((undone) => { if (undone) toast('Tick undone') }) : undefined
         toast(!done ? 'Task reopened' : task.repeat && task.workAt !== null ? 'Done · next one is scheduled' : 'Marked done', undo)
-        if (undo) forget = askRevision({ ...before!, workAt: task.workAt }, undo)
+        if (undo) forget = askRevision({ ...before!, workAt: task.workAt }, list, undo)
       }
       return ok
     })
@@ -181,10 +182,17 @@ function useStoreValue() {
     })
   }, [run, toast])
 
-  const addRevision = useCallback((task: Task, at: number) => {
-    const next = revisionTask(task, randomUUID(), at)
-    return run((latest) => ({ ...latest, tasks: [...latest.tasks, next] }), 'created').then((ok) => {
-      if (ok) toast('Revision planned for ' + relativeDateTime(at))
+  /** Plans the revisions of a finished topic; `days` is remembered for the next topic. */
+  const addRevisions = useCallback((task: Task, times: number[], days?: number[]) => {
+    const made = revisionTasks(task, times, randomUUID)
+    let before: Task[] = [], after: Task[] = []
+    return run((latest) => {
+      before = latest.tasks
+      after = [...before, ...made]
+      return { ...latest, tasks: after, ...(days ? { revisionDays: days } : {}) }
+    }, 'created').then((ok) => {
+      if (ok) toast(made.length === 1 ? 'Revision planned for ' + relativeDateTime(times[0]) : made.length + ' revisions planned', () => void run((latest) => ({ ...latest,
+        tasks: revertTasks(latest.tasks, before, after) }), 'pause').then((undone) => { if (undone) toast('Revisions removed') }))
       return ok
     })
   }, [run, toast])
@@ -271,7 +279,7 @@ function useStoreValue() {
     setResult({ taskId: task.id, title: task.title, seconds, minutes: task.minutes,
       done: task.steps.filter((step) => step.done).length, total: task.steps.length })
     router.replace('/completed')
-    askRevision({ ...task, workAt: session.at ?? task.workAt })
+    askRevision({ ...task, workAt: session.at ?? task.workAt }, plan.tasks)
   }, [plan, run, askRevision])
 
   // Buttons in the Live Activity / Dynamic Island.
@@ -446,7 +454,7 @@ function useStoreValue() {
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
     setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, changeDay, deleteTask, skipTask, bringBack, restore, setBreaks, endBreak, addBreak,
-    planning, setPlanning, planMissed, revise, closeRevise, addRevision, stopAsking,
+    planning, setPlanning, planMissed, revise, closeRevise, addRevisions, stopAsking,
     saveNote, deleteNote }
 }
 

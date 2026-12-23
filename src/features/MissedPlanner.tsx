@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
-import { fitMissed, missedWork, type Missed } from '../domain/planner'
+import DateTimePicker from '@react-native-community/datetimepicker'
+import { fitMissed, missedWork, plannedAt, type Missed } from '../domain/planner'
 import { minutesLabel, relativeDateTime } from '../ui/format'
-import { Card, IconTile, Press, PrimaryButton, SecondaryButton, Sheet, T, Tick } from '../ui/kit'
+import { Card, Chip, IconTile, Press, PrimaryButton, SecondaryButton, Sheet, T, Tick } from '../ui/kit'
 import { forgetKept, useKept } from '../ui/useKept'
 import { useAppLock } from './LockGate'
 import { useStore } from './store'
 import { TaskTile } from './TaskBits'
 
+const nextHour = (now: number) => new Date(now).setMinutes(60, 0, 0)
 const keyOf = (item: Missed) => item.task.id + '@' + item.at
 
 /** Offers to plan everything that was missed; nothing is shown when there is nothing to plan. */
@@ -19,7 +21,7 @@ export function MissedCard() {
     <IconTile size={40} icon="calendar-refresh-outline" />
     <View style={{ flex: 1 }}>
       <T v="titleSm">{count} missed {count === 1 ? 'task' : 'tasks'}</T>
-      <T v="bodySm" color={colors.muted}>Move to your next free time</T>
+      <T v="bodySm" color={colors.muted}>Choose when to do them</T>
     </View>
     <PrimaryButton compact label="Plan" onPress={() => setPlanning(true)} />
   </Card>
@@ -44,30 +46,54 @@ function Choices() {
   const [saving, setSaving] = useState(false)
   const isOn = (item: Missed) => item.optional === !!flipped[keyOf(item)]
   const chosen = items.filter(isOn)
-  const times = fitMissed(plan, chosen, stamp)
+  // Times the person chose; the others are fitted around them.
+  const [picked, setPicked] = useKept<Record<string, number>>('missed:picked', () => ({}))
+  const [open, setOpen] = useState<string | null>(null)
+  const times = fitMissed(plan, chosen, stamp, chosen.map((item) => picked[keyOf(item)]))
   const moves = chosen.flatMap((item, i) => times[i] === null ? [] : [{ task: item.task, at: item.at, to: times[i]! }])
+  /** What a chosen time overlaps with: something planned, or another missed task in this list. */
+  const clashOf = (item: Missed) => {
+    const at = picked[keyOf(item)]
+    if (at === undefined) return null
+    const others = moves.filter((move) => move.task !== item.task).map(({ task, to }) => ({ ...task, workAt: to, repeat: undefined }))
+    return plannedAt({ ...plan, tasks: [...plan.tasks, ...others] }, at, item.task.minutes)
+  }
+  const dropPick = (key: string) => { const { [key]: _, ...rest } = picked; setPicked(rest); setOpen(null) }
   const apply = () => {
     setSaving(true)
     void planMissed(moves).then((ok) => { setSaving(false); if (ok) setPlanning(false) })
   }
   return <>
-    <ScrollView style={{ maxHeight: 380, flexGrow: 0 }}>
+    <ScrollView style={{ maxHeight: 440, flexGrow: 0 }}>
       {items.map((item, i) => {
         const on = isOn(item), time = on ? times[chosen.indexOf(item)] : null
-        return <Press key={keyOf(item)} role="checkbox" selected={on} haptic="select" label={item.task.title}
-          onPress={() => setFlipped({ ...flipped, [keyOf(item)]: !flipped[keyOf(item)] })}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: i === items.length - 1 ? 0 : 1, borderBottomColor: colors.line }}>
+        const key = keyOf(item), clash = on ? clashOf(item) : null, last = i === items.length - 1
+        return <View key={key} style={{ borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.line }}>
+          <Press role="checkbox" selected={on} haptic="select" label={item.task.title}
+          onPress={() => { setFlipped({ ...flipped, [key]: !flipped[key] }); if (open === key) setOpen(null) }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, paddingBottom: on ? 6 : 12 }}>
             <TaskTile task={item.task} size={40} />
             <View style={{ flex: 1, gap: 2 }}>
               <T v="titleSm" numberOfLines={2}>{item.task.title}</T>
               <T v="bodySm" color={colors.muted}>{relativeDateTime(item.at, stamp)} · {minutesLabel(item.task.minutes)}</T>
-              <T v="bodySm" color={!on ? colors.muted : time === null ? colors.danger : colors.primary}>
-                {!on ? (item.optional ? 'Has its own turn today' : 'Stays missed') : time === null ? 'No free time in the next 7 days' : '→ ' + relativeDateTime(time, stamp)}</T>
+              {!on && <T v="bodySm" color={colors.muted}>{item.optional ? 'Has its own turn today' : 'Stays missed'}</T>}
+              {on && time === null && <T v="bodySm" color={colors.danger}>No free time in the next 7 days</T>}
               {time !== null && item.task.dueAt !== null && time + item.task.minutes * 60_000 > item.task.dueAt && <T v="bodySm" color={colors.danger}>After its deadline, {relativeDateTime(item.task.dueAt, stamp)}</T>}
             </View>
             <Tick on={on} />
           </View>
         </Press>
+        {on && <View style={{ paddingLeft: 52, paddingBottom: 12, gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Chip icon="edit-calendar" tone="raised" selected={open === key} label={time === null ? 'Pick a time' : relativeDateTime(time, stamp)}
+              onPress={() => { if (open !== key && time === null) setPicked({ ...picked, [key]: nextHour(Date.now()) }); setOpen(open === key ? null : key) }} />
+            {picked[key] !== undefined && <Chip icon="auto-awesome" tone="raised" label="Next free time" onPress={() => dropPick(key)} />}
+          </View>
+          {clash && <T v="bodySm" color={colors.warning}>Overlaps with {clash}</T>}
+        </View>}
+        {on && open === key && time !== null && <DateTimePicker value={new Date(time)} mode="datetime" display="spinner" minuteInterval={5} minimumDate={new Date()}
+          textColor={colors.ink} themeVariant={colors.scheme} onChange={(_, date) => { if (date) setPicked({ ...picked, [key]: new Date(date).setSeconds(0, 0) }) }} />}
+        </View>
       })}
     </ScrollView>
     {!items.length && <T v="bodySm" color={colors.muted}>Nothing left to plan.</T>}
