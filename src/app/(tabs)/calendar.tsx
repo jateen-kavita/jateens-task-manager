@@ -24,7 +24,7 @@ const MIN_HEIGHT = 14
 const TIME_WIDTH = 60
 const HOUR = 3_600_000
 /** Free hours: flat and quiet, so tasks and the beige Sleep tile stand out. */
-const emptySlot = { light: '#F9F8F4', dark: '#232734' }
+const emptySlot = { light: '#F9F8F4', dark: '#201F29' }
 /** "1 – 4 PM", or "11 AM – 1 PM" when the halves differ. */
 const rangeLabel = (from: number, to: number) => {
   const part = (at: number) => clock(at).replace(':00', '').split(/\s/)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Animated, Pressable, StyleSheet, View } from 'react-native'
+import { Animated, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { pinLength } from '../platform/appLock'
 import { play } from '../platform/sounds'
@@ -7,6 +7,8 @@ import { tapFeedback } from '../ui/feedback'
 import { T } from '../ui/kit'
 import { neu, useColors } from '../ui/theme'
 
+/** Between keys. */
+const GAP = 24
 const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'face', '0', 'back'] as const
 
 /**
@@ -19,6 +21,10 @@ export function PinPad({ title, subtitle, message, onComplete, onFaceId, footer,
   onFaceId?: () => void; footer?: ReactNode
 }) {
   const colors = useColors()
+  const { width, height } = useWindowDimensions()
+  // As large as the screen allows: three keys across, and four rows that leave room for the title and dots on a short phone.
+  const key = Math.round(Math.max(68, Math.min(98, (width - 48 - GAP * 2) / 3, (height - 380) / 4 - 16)))
+  const size = { width: key, height: key }
   const [pin, setPin] = useState('')
   const shake = useRef(new Animated.Value(0)).current
   const working = useRef(false)
@@ -47,9 +53,9 @@ export function PinPad({ title, subtitle, message, onComplete, onFaceId, footer,
   }
 
   return <View style={styles.wrap}>
-    <View style={{ alignItems: 'center', gap: 6 }}>
-      <T v="title" accessibilityRole="header">{title}</T>
-      {!!subtitle && <T v="body" color={colors.muted} style={{ textAlign: 'center' }}>{subtitle}</T>}
+    <View style={{ alignItems: 'center', gap: 8 }}>
+      <T v="display" style={{ textAlign: 'center' }} accessibilityRole="header">{title}</T>
+      {!!subtitle && <T v="body" color={colors.muted} style={{ textAlign: 'center', fontSize: 17, lineHeight: 24 }}>{subtitle}</T>}
     </View>
     <Animated.View accessibilityLabel={pin.length + ' of ' + pinLength + ' digits entered'}
       style={[styles.dots, { transform: [{ translateX: shake }] }]}>
@@ -57,16 +63,16 @@ export function PinPad({ title, subtitle, message, onComplete, onFaceId, footer,
         i < pin.length ? { backgroundColor: colors.primary, borderColor: colors.primary } : { borderColor: colors.faint }]} />)}
     </Animated.View>
     <T v="bodySm" accessibilityLiveRegion="polite" color={colors.danger} style={{ minHeight: 20, textAlign: 'center' }}>{message ?? ''}</T>
-    <View style={styles.grid}>
-      {keys.map((key) => {
-        if (key === 'face' && !onFaceId) return <View key={key} style={styles.key} />
-        const label = key === 'face' ? 'Use Face ID' : key === 'back' ? 'Delete' : key
-        return <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} onPress={() => press(key)}
-          style={({ pressed }) => [styles.key, key.length === 1 && [neu(colors).raised, styles.round],
+    <View style={[styles.grid, { width: key * 3 + GAP * 2 }]}>
+      {keys.map((name) => {
+        if (name === 'face' && !onFaceId) return <View key={name} style={size} />
+        const label = name === 'face' ? 'Use Face ID' : name === 'back' ? 'Delete' : name
+        return <Pressable key={name} accessibilityRole="button" accessibilityLabel={label} onPress={() => press(name)}
+          style={({ pressed }) => [styles.key, size, name.length === 1 && [neu(colors).raised, { borderRadius: key / 2 }],
             pressed && { transform: [{ scale: 0.93 }], opacity: 0.85 }]}>
-          {key === 'face' ? <MaterialCommunityIcons name="face-recognition" size={28} color={colors.primary} />
-            : key === 'back' ? <MaterialIcons name="backspace" size={24} color={colors.muted} />
-            : <T v="title" style={styles.digit}>{key}</T>}
+          {name === 'face' ? <MaterialCommunityIcons name="face-recognition" size={36} color={colors.primary} />
+            : name === 'back' ? <MaterialIcons name="backspace" size={30} color={colors.muted} />
+            : <T v="title" style={styles.digit}>{name}</T>}
         </Pressable>
       })}
     </View>
@@ -75,12 +81,11 @@ export function PinPad({ title, subtitle, message, onComplete, onFaceId, footer,
 }
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: 'center', gap: 18, width: '100%' },
-  dots: { flexDirection: 'row', gap: 18, marginTop: 6 },
-  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 2 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', width: 3 * 76 + 2 * 22, columnGap: 22, rowGap: 16, justifyContent: 'center' },
-  key: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },
-  round: { borderRadius: 38 },
-  // Its own line height: the title style's 22pt line would clip a 30pt digit.
-  digit: { fontSize: 30, lineHeight: 38, textAlign: 'center', includeFontPadding: false },
+  wrap: { alignItems: 'center', gap: 20, width: '100%' },
+  dots: { flexDirection: 'row', gap: 24, marginTop: 10 },
+  dot: { width: 22, height: 22, borderRadius: 11, borderWidth: 2 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 16, justifyContent: 'center' },
+  key: { alignItems: 'center', justifyContent: 'center' },
+  // Its own line height: the title style's 22pt line would clip a 38pt digit.
+  digit: { fontSize: 38, lineHeight: 46, textAlign: 'center', includeFontPadding: false },
 })

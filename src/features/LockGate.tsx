@@ -163,7 +163,7 @@ export function LockGate({ children }: { children: ReactNode }) {
           </View> : <PinPad title="Enter PIN" subtitle="Unlock your Daymark" message={message}
             onComplete={unlockWithPin} onFaceId={canUseFace ? () => void tryFace() : undefined}
             footer={<Pressable accessibilityRole="button" onPress={forgot} hitSlop={10}>
-              <T v="label" color={dark.primary}>Forgot PIN?</T>
+              <T v="label" color={dark.primary} style={{ fontSize: 17, lineHeight: 24 }}>Forgot PIN?</T>
             </Pressable>} />}
         </SafeAreaView>
       </ThemeContext.Provider>
@@ -260,7 +260,7 @@ export function LockSettings({ close }: { close: () => void }) {
             title={step === 'current' ? 'Current PIN' : step === 'new' ? 'New PIN' : 'Confirm new PIN'}
             subtitle={step === 'current' ? 'Enter your current 4-digit PIN.' : step === 'new' ? 'Choose 4 new digits.' : 'Enter the new PIN again.'}
             footer={<Pressable accessibilityRole="button" onPress={() => setStep(null)} hitSlop={10}>
-              <T v="label" color={colors.primary}>Cancel</T>
+              <T v="label" color={colors.primary} style={{ fontSize: 17, lineHeight: 24 }}>Cancel</T>
             </Pressable>} />
         </SafeAreaView>
       </ThemeContext.Provider>
@@ -270,5 +270,5 @@ export function LockSettings({ close }: { close: () => void }) {
 
 const styles = StyleSheet.create({
   gate: { flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center', gap: 16, backgroundColor: dark.canvas },
-  logo: { width: 96, height: 96, borderRadius: 24 },
+  logo: { width: 128, height: 128, borderRadius: 32 },
 })

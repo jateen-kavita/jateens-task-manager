@@ -88,7 +88,7 @@ export default function Focus() {
       <View style={[neu(colors).card, { width: SIZE + 24, height: SIZE + 24, borderRadius: (SIZE + 24) / 2, alignItems: 'center', justifyContent: 'center', marginVertical: 14 }]}>
         <Svg width={SIZE} height={SIZE} style={{ transform: [{ rotate: '-90deg' }] }}>
           <Circle cx={SIZE / 2} cy={SIZE / 2} r={(SIZE - STROKE) / 2} stroke={colors.inset} strokeWidth={STROKE} fill="none" />
-          <Circle cx={SIZE / 2} cy={SIZE / 2} r={(SIZE - STROKE) / 2} stroke={colors.primary} strokeWidth={STROKE} fill="none"
+          <Circle cx={SIZE / 2} cy={SIZE / 2} r={(SIZE - STROKE) / 2} stroke={colors.fill} strokeWidth={STROKE} fill="none"
             strokeLinecap="round" strokeDasharray={`${circumference} ${circumference}`} strokeDashoffset={circumference * (1 - fraction)} />
         </Svg>
         <RingChase size={SIZE} stroke={STROKE} fraction={fraction} />

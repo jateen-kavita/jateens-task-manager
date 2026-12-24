@@ -30,12 +30,12 @@ function GlassShell({ round, style, children }: { round: number; style?: StylePr
   const light = colors.scheme === 'light'
   const shadow = light
     ? '-6px -6px 16px rgba(255,255,255,0.75), 8px 10px 24px rgba(120,110,95,0.30)'
-    : '-4px -4px 12px rgba(255,255,255,0.04), 8px 10px 26px rgba(0,0,0,0.6)'
-  const edge = { borderRadius: round, borderWidth: 1, borderColor: light ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.12)' }
+    : '0px 12px 28px rgba(0,0,0,0.5)'
+  const edge = { borderRadius: round, borderWidth: 1, borderColor: light ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.09)' }
   return <View style={[{ borderRadius: round, boxShadow: shadow }, style]}>
     {liquid
       ? <GlassView glassEffectStyle="regular" isInteractive colorScheme={colors.scheme}
-          tintColor={light ? 'rgba(246,243,237,0.82)' : 'rgba(31,35,48,0.72)'}
+          tintColor={light ? 'rgba(246,243,237,0.82)' : 'rgba(44,42,56,0.8)'}
           style={[StyleSheet.absoluteFill, { borderRadius: round }]} />
       : <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: round, overflow: 'hidden' }]}>
           <BlurView intensity={40} tint={colors.scheme} style={StyleSheet.absoluteFill} />
@@ -45,7 +45,7 @@ function GlassShell({ round, style, children }: { round: number; style?: StylePr
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: round,
       experimental_backgroundImage: light
         ? 'linear-gradient(180deg, rgba(255,255,255,0.62) 0%, rgba(250,247,241,0.30) 55%, rgba(239,236,230,0.18) 100%)'
-        : 'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.03) 60%, rgba(0,0,0,0.10) 100%)' } as ViewStyle]} />
+        : 'linear-gradient(180deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0) 60%)' } as ViewStyle]} />
     {/* Specular rim: bright top-left edge that sells the glass and neumorphic depth together. */}
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, edge]} />
     {children}
@@ -131,10 +131,10 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
       }}>
         {slot > 0 && <Animated.View pointerEvents="none" style={[styles.lens, {
           width: slot + SPREAD, transform: [{ translateX: x }, { scaleX: squish }, { scale: lift }],
-          backgroundColor: light ? 'rgba(234,230,222,0.92)' : 'rgba(10,12,18,0.55)',
+          backgroundColor: light ? 'rgba(234,230,222,0.92)' : colors.primarySoft,
           boxShadow: light
             ? 'inset 3px 3px 7px rgba(170,160,145,0.55), inset -3px -3px 7px rgba(255,255,255,0.85)'
-            : 'inset 3px 3px 7px rgba(0,0,0,0.55), inset -2px -2px 6px rgba(255,255,255,0.06)',
+            : 'inset 0px 2px 5px rgba(10,6,50,0.4), inset 0px 0px 0px 1px rgba(171,164,255,0.14)',
         }]} />}
         {routes.map((route, index) => {
           const item = items[route.name]

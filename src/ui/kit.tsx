@@ -211,7 +211,7 @@ export function Field({ label, style, multiline, ...props }: ComponentProps<type
 export function Toggle({ value, onChange, label }: { value: boolean; onChange: (value: boolean) => void; label: string }) {
   const colors = useColors()
   return <Switch accessibilityLabel={label} value={value} onValueChange={(next) => { tapFeedback('select'); onChange(next) }}
-    trackColor={{ true: colors.primary, false: colors.high }} thumbColor="#FFFFFF" ios_backgroundColor={colors.high} />
+    trackColor={{ true: colors.fill, false: colors.high }} thumbColor="#FFFFFF" ios_backgroundColor={colors.high} />
 }
 
 /** A tappable settings/details row: icon, label, value on the right. */
@@ -250,7 +250,7 @@ export function DayStrip({ days, selected, onSelect, today }: { days: number[]; 
 export function ProgressBar({ value, color }: { value: number; color?: string }) {
   const colors = useColors()
   return <Inset style={{ height: 10, borderRadius: 5, overflow: 'hidden' }}>
-    <View style={{ width: `${Math.max(0, Math.min(100, value))}%`, height: '100%', borderRadius: 5, backgroundColor: color ?? colors.primary }} />
+    <View style={{ width: `${Math.max(0, Math.min(100, value))}%`, height: '100%', borderRadius: 5, backgroundColor: color ?? colors.fill }} />
   </Inset>
 }
 
@@ -262,7 +262,7 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
       <Pressable accessibilityLabel="Close" onPress={onClose} style={{ flex: 1, minHeight: insets.top + 12, backgroundColor: colors.scrim }} />
       {/* On a short screen, or with the keyboard open, the list inside the sheet gets shorter, so its buttons stay in view. */}
-      <View style={[styles.sheet, { backgroundColor: colors.canvas, paddingBottom: insets.bottom + 20, boxShadow: colors.shadow.card }]}>
+      <View style={[styles.sheet, { backgroundColor: colors.sheet, paddingBottom: insets.bottom + 20, boxShadow: colors.shadow.card }]}>
         <Inset style={styles.handle} />
         <View style={styles.sectionRow}>
           <T v="headline" accessibilityRole="header">{title}</T>

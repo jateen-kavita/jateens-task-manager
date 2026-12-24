@@ -54,6 +54,7 @@ Sign-in (`AuthGate.tsx`) and the lock (`LockGate.tsx`) are in `src/features`.
 - **Quick add:** one line such as "Gym tomorrow 7am 45 min". The app shows how it understood the line before adding it.
 - **Skip:** on every task. A skipped task stays on the plan marked Skipped, never counts as missed, and can be brought back.
 - **Nothing disappears:** ticked and skipped tasks stay in Plan and Calendar until they are deleted.
+- **Checklist:** ticking the last step in Details ticks the task too, with an Undo. While a focus session runs on the task it stays open, so the timer never stops by itself.
 - **Sleep:** a task named Sleep ticks itself when its time is over.
 
 ### Missed work
@@ -112,7 +113,7 @@ Face ID first, then a 4-digit PIN. Daymark locks after a minute away. After more
 
 **What happens on a tap:** the screen calls an action in `store.tsx`. The action changes the plan with a function from `src/domain`. The plan and its outgoing change are saved together in SQLite, the screen updates, and the change is then sent to the API.
 
-**Light and dark:** colours come from `src/ui/theme.ts`. Screens never set their own colours for a theme.
+**Light and dark:** colours come from `src/ui/theme.ts`. Screens never set their own colours for a theme. In light, depth comes from shadows. In dark it comes from surfaces that get lighter as they come closer (background, sheet, card, button), and task icons are clear pastels with a dark sign.
 
 ## 5. Data
 

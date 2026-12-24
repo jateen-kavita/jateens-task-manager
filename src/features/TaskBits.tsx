@@ -15,7 +15,7 @@ export function useTint(task: Pick<Task, 'title' | 'color'>) {
 }
 export function TaskTile({ task, size }: { task: Task; size?: number }) {
   const tint = useTint(task)
-  return <IconTile size={size} tint={tint.solid} fill={tint.soft} icon={task.busy ? 'lock-outline' : undefined} />
+  return <IconTile size={size} tint={tint.sign} fill={tint.tile} icon={task.busy ? 'lock-outline' : undefined} />
 }
 
 /** Compact list row: icon tile, title, one-line meta and an optional Start button. */
