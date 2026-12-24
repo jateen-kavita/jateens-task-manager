@@ -171,7 +171,7 @@ Never open a pull request from the two API branches into `main`.
 4. Copy the same files to `production-api`, push and check `/v1/health` again.
 5. Run the **Build iOS IPA** workflow from `main` with `production`. Download the `Daymark-iOS-SideStore` artifact and open `Daymark.ipa` in SideStore.
 
-The backend always goes before the app build. Face ID, the widget, the Dynamic Island and background refresh only work in the installed build, not in Expo Go.
+The backend always goes before the app build. `react-native-worklets`, `react-native-reanimated` and `react-native-gesture-handler` are pinned under `overrides` in `package.json`: Expo SDK 58 does not compile with worklets 0.15. Tests don't notice that, only an iPhone build does, so after changing native packages expect the first build to be the real check. Face ID, the widget, the Dynamic Island and background refresh only work in the installed build, not in Expo Go.
 
 ## 8. Decisions to keep
 
