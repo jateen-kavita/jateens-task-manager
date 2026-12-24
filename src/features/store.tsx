@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { localScope } from '../data/local'
 import { focusedIn, changeBreaks, longerBreak, onBreak, sessionAt, skipBreak, type Breaks } from '../domain/rounds'
-import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, linkNotes, reopen, starNote, skipOnce, moveDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionAhead, revisionTasks, saveSeries, wholeSeries, remainingMinutes, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Revision, type Task } from '../domain/planner'
+import { advanceSession, startTimer, asksRevision, blockToTask, bringBackDay, completeInList, dayOf, dayStart, deleteInList, finishSession, focusFromNow, focusFromStart, freeToday, healRepeats, isCopyOf, isSkipped, isSkippedOnce, linkNotes, reopen, starNote, skipOnce, moveDay, openDay, rebase, occurrenceAt, placeMissed, releaseCopy, revertTasks, revisionAhead, revisionTasks, saveSeries, wholeSeries, remainingSeconds, reminderOffsets, restoreDeleted, skipDay, tickSleep, undoSkip, undoTick, unskip, type Note, type Plan, type Revision, type Task } from '../domain/planner'
 import { mergeValues } from '../domain/sync'
 import { reconcileReminders, watchReminderActions } from '../platform/reminders'
 import { syncFocusActivity, watchActivityButtons } from '../platform/liveActivity'
@@ -224,12 +224,15 @@ function useStoreValue() {
     const stamp = Date.now()
     const timer = (fromStart && focusFromStart(task, stamp)) || focusFromNow(task, stamp)
     const ok = await run((latest) => {
-      if (latest.session?.taskId === task.id) return latest
-      if (latest.session) throw new Error('This would replace the running focus session. End it first.')
-      if (!latest.tasks.some((item) => item.id === task.id && !item.doneAt)) throw new Error('This task is already done.')
+      // Another day than the open one gets a place of its own first, so its steps and focus time stay apart.
+      const { tasks, day } = task.workAt === null ? { tasks: latest.tasks, day: latest.tasks.find((item) => item.id === task.id) ?? null } : openDay(latest.tasks, task.id, task.workAt)
+      if (!day || day.doneAt !== null) throw new Error('This task is already done.')
+      const running = latest.session
+      if (running && (running.taskId === day.id || (running.taskId === task.id && running.at === task.workAt))) return latest
+      if (running) throw new Error('This would replace the running focus session. End it first.')
       // The day is always noted: the task may move on meanwhile, when it is ticked on another device.
-      const at = task.repeat && task.workAt !== null ? { at: task.workAt } : {}
-      return { ...latest, session: { taskId: task.id, ...startTimer(latest, timer, stamp), ...at } }
+      const at = day.repeat && day.workAt !== null ? { at: day.workAt } : {}
+      return { ...latest, tasks, session: { taskId: day.id, ...startTimer(latest, timer, stamp), ...at } }
     }, 'start')
     if (ok) router.push('/focus')
   }, [run])
@@ -301,6 +304,18 @@ function useStoreValue() {
     tasks: latest.tasks.map((item) => item.id === taskId
       ? { ...item, steps: item.steps.map((step) => step.id === stepId ? { ...step, done: !step.done } : step) } : item) })), [run])
 
+  /** Ticks or unticks a step on another day than a repeating task's open one. That day is then opened on its own; returns it. */
+  const toggleStepOn = useCallback(async (taskId: string, at: number, stepId: string) => {
+    let opened: Task | null = null
+    const ok = await run((latest) => {
+      const { tasks, day } = openDay(latest.tasks, taskId, at)
+      if (!day) throw new Error('This day is already ticked.')
+      opened = { ...day, steps: day.steps.map((step) => step.id === stepId ? { ...step, done: !step.done } : step) }
+      return { ...latest, tasks: tasks.map((item) => item.id === day.id ? opened! : item) }
+    })
+    return ok ? opened as Task | null : null
+  }, [run])
+
   const setSteps = useCallback((taskId: string, change: (steps: Task['steps']) => Task['steps'], sound?: SoundName) => run((latest) => ({ ...latest,
     tasks: latest.tasks.map((item) => item.id === taskId ? { ...item, steps: change(item.steps) } : item) }), sound), [run])
   const renameStep = useCallback((taskId: string, stepId: string, title: string) =>
@@ -334,6 +349,11 @@ function useStoreValue() {
     if (original && saved && JSON.stringify(saved) !== JSON.stringify(original)) {
       const seen = (item: Task) => item.repeat && day != null ? dayOf(item, day) : item
       task = rebase(seen(original), task, seen(saved))
+    }
+    // Ticks seen on another day are not the open day's: that one keeps its own.
+    if (saved?.repeat && saved.workAt !== null && day != null && dayStart(day) !== dayStart(saved.workAt)) {
+      const ticked = new Map(saved.steps.map((step) => [step.id, step.done]))
+      task = { ...task, steps: task.steps.map((step) => ({ ...step, done: ticked.get(step.id) ?? false })) }
     }
     const snoozes = { ...latest.snoozes }
     if (task.doneAt || saved?.workAt !== task.workAt || String(saved ? reminderOffsets(saved) : []) !== String(reminderOffsets(task))) delete snoozes[task.id]
@@ -465,7 +485,7 @@ function useStoreValue() {
     ? cloud.view.session.username.replace(/^./, (c) => c.toUpperCase()) : '')
 
   return { cloud, plan, scope, colors, now, setNow, toast, toastText, toastUndo, cheers, hellos, run, result, setResult, displayName,
-    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, renameStep, addStep, deleteStep, saveTask, changeDay, deleteTask, skipTask, bringBack, restore, setBreaks, endBreak, addBreak,
+    setDone, doToday, startFocus, beginFocus, lateTask, setLateTask, togglePause, completeFocus, leaveOpen, toggleStep, toggleStepOn, renameStep, addStep, deleteStep, saveTask, changeDay, deleteTask, skipTask, bringBack, restore, setBreaks, endBreak, addBreak,
     planning, setPlanning, planMissed, revise, closeRevise, addRevisions, stopAsking,
     saveNote, setStar, setTaskNotes, deleteNote }
 }

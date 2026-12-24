@@ -1,12 +1,10 @@
 import { authenticate, authenticateApiKey, changePassword, deleteAccount, extractApiKey, hash, normalizeUsername, refresh, signIn, signUp, throttled, validNewPassword, validPassword, validUsername } from './auth.ts'
 import { database } from './database.ts'
-import { applyMutation, bootstrap, pullChanges } from './sync.ts'
+import { applyMutation, bootstrap, currentTasks, pullChanges } from './sync.ts'
 import { actOnTask, defaultZone, listDay, validDay, validZone } from './tasks.ts'
-import { deleteBackups, listBackups, readBackup } from './backup.ts'
-import { createHash } from 'node:crypto'
-import { getStore } from '@netlify/blobs'
+import { listBackups, readBackup } from './backup.ts'
+import { downloadAttachment, purgeAttachments, removeAccountFiles, uploadAttachment } from './attachments.ts'
 import { isId, readMutation, sequence } from '../src/domain/sync.ts'
-import { attachmentLimit } from '../src/domain/planner.ts'
 
 function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
@@ -47,6 +45,8 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
   const doBootstrap = deps.bootstrap ?? bootstrap
   const doPullChanges = deps.pullChanges ?? pullChanges
   const doApplyMutation = deps.applyMutation ?? applyMutation
+  // Tests bring their own records; the real server reads only the tasks that matter for a day.
+  const taskDeps = { bootstrap: doBootstrap, applyMutation: doApplyMutation, ...(deps.bootstrap ? {} : { currentTasks }) }
   const profileQuery = deps.profileQuery ?? ((text: string, params: unknown[]) => database().query(text, params))
   // A session or an API key both identify the owner. API keys are accepted
   // only on the profile-read and sync endpoints below, never for password,
@@ -104,8 +104,7 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
       }
       if (!validPassword(input.password)) return json({ error: 'Enter your password', code: 'invalid' }, 400)
       if (!await deleteAccount(session.owner_id, input.password)) return json({ error: 'Password is incorrect', code: 'password' }, 403)
-      await purgeAttachments(session.owner_id, true)
-      await deleteBackups(session.owner_id).catch(() => undefined)
+      await removeAccountFiles(session.owner_id)
       return new Response(null, { status: 204 })
     }
     if (path === '/v1/auth/refresh' && request.method === 'POST') {
@@ -153,7 +152,7 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
       if (!session) return json({ error:'Unauthorized' },401)
       const id = attachment[1]
       if (!isId(id)) return json({ error:'Not found' },404)
-      return request.method === 'PUT' ? uploadAttachment(request,session.owner_id,id) : downloadAttachment(session.owner_id,id)
+      return request.method === 'PUT' ? uploadAttachment(request,session.owner_id,id) : downloadAttachment(request,session.owner_id,id)
     }
     if (path === '/v1/backups' && request.method === 'GET') {
       const session = await sessionAuth(request)
@@ -172,7 +171,7 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
       if (!owner) return unauthorized()
       const date = url.searchParams.get('date'), zone = url.searchParams.get('timezone') ?? defaultZone
       if ((date !== null && !validDay(date)) || !validZone(zone)) return json({ error: 'Use date=YYYY-MM-DD and a time zone like Asia/Kolkata' }, 400)
-      return json(await listDay(owner.owner_id, date, zone, { bootstrap: doBootstrap, applyMutation: doApplyMutation }))
+      return json(await listDay(owner.owner_id, date, zone, taskDeps))
     }
     if ((path === '/v1/tasks/tick' || path === '/v1/tasks/skip') && request.method === 'POST') {
       const owner = await ownerAuth()
@@ -183,7 +182,7 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
         return json({ error: 'Send an id or a title, and optionally date (YYYY-MM-DD) and timezone' }, 400)
       }
       const result = await actOnTask(owner.owner_id, path.endsWith('tick') ? 'tick' : 'skip', isId(id) ? { id } : { title: title as string },
-        date as string | null, timezone, { bootstrap: doBootstrap, applyMutation: doApplyMutation })
+        date as string | null, timezone, taskDeps)
       if (result.status === 'none') return json({ error: 'No open task matches on that day' }, 404)
       if (result.status === 'choose') return json({ error: 'Several tasks match; send one id', tasks: result.tasks }, 409)
       if (result.status === 'busy') return json({ error: 'The task just changed; try again' }, 409)
@@ -205,72 +204,15 @@ export async function handle(request: Request, clientIp = 'local', deps: HandleD
         if (!mutation) return json({error:'Invalid sync mutation'},400)
         const result = await doApplyMutation(owner.owner_id,mutation)
         if (result==='operation-reused') return json({error:'Mutation ID already used for a different request'},409)
-        if (mutation.kind==='note' && result.status==='applied') await purgeAttachments(owner.owner_id,false)
+        if (mutation.kind==='note' && result.status==='applied') await purgeAttachments(owner.owner_id)
         return json(result,result.status==='conflict' ? 409 : 200)
       }
     }
     return json({ error: 'Not found' }, 404)
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof RangeError) return json({ error: 'Invalid request body' }, 400)
+    // The route and the reason, never what was sent.
+    console.error(request.method, path.replace(/[0-9a-f-]{36}/g, '<id>'), 'failed:', error instanceof Error ? error.name + ': ' + error.message : 'unknown error')
     return json({ error: 'Service unavailable' }, 503)
   }
-}
-
-const attachments = () => getStore({ name:'note-attachments', consistency:'strong' })
-
-type AttachmentRow = { object_key: string; mime_type: string; size_bytes: string; sha256: string; uploaded_at: Date | null }
-async function attachmentRow(ownerId: string, id: string) {
-  const result = await database().query<AttachmentRow>(
-    `SELECT object_key,mime_type,size_bytes,sha256,uploaded_at FROM note_attachments
-      WHERE owner_id=$1 AND id=$2 AND deleted_at IS NULL`,[ownerId,id])
-  return result.rows[0] ?? null
-}
-
-// The note that lists the attachment must sync first; the upload has to match its size and hash.
-async function uploadAttachment(request: Request, ownerId: string, id: string) {
-  const row = await attachmentRow(ownerId,id)
-  if (!row) return json({ error:'Attachment is not on a synced note yet' },409)
-  if (row.uploaded_at) return new Response(null,{status:204})
-  const size = Number(row.size_bytes)
-  const declared = Number(request.headers.get('content-length') ?? size)
-  if (request.headers.get('content-type')?.split(';')[0] !== row.mime_type || declared !== size || size > attachmentLimit.bytes) {
-    return json({ error:'Attachment does not match its note' },400)
-  }
-  const bytes = new Uint8Array(await request.arrayBuffer())
-  if (bytes.byteLength !== size || createHash('sha256').update(bytes).digest('hex') !== row.sha256) {
-    return json({ error:'Attachment does not match its note' },400)
-  }
-  await attachments().set(row.object_key,bytes.buffer as ArrayBuffer,{ metadata:{ mime:row.mime_type } })
-  await database().query('UPDATE note_attachments SET uploaded_at=now() WHERE owner_id=$1 AND id=$2 AND sha256=$3',[ownerId,id,row.sha256])
-  return new Response(null,{status:204})
-}
-
-async function downloadAttachment(ownerId: string, id: string) {
-  const row = await attachmentRow(ownerId,id)
-  if (!row?.uploaded_at) return json({ error:'Not found' },404)
-  const bytes = await attachments().get(row.object_key,{ type:'arrayBuffer' })
-  if (!bytes) return json({ error:'Not found' },404)
-  return new Response(bytes,{ headers:{ 'content-type':row.mime_type, 'cache-control':'private, max-age=31536000, immutable' } })
-}
-
-/**
- * Deletes stored files that no note has used for 30 days (or, for a deleted account, all of them). Until then a note that is
- * brought back, from the trash or from a backup, finds its photos and recordings again.
- * Best effort: a failure here never fails the request; the next note change retries.
- */
-async function purgeAttachments(ownerId: string, everything: boolean) {
-  try {
-    const store = attachments()
-    if (everything) {
-      const { blobs } = await store.list({ prefix: ownerId + '/' })
-      await Promise.all(blobs.map((blob) => store.delete(blob.key)))
-      return
-    }
-    const removed = await database().query<{ id: string; object_key: string }>(
-      `SELECT id,object_key FROM note_attachments WHERE owner_id=$1 AND deleted_at < now() - interval '30 days' AND uploaded_at IS NOT NULL`, [ownerId])
-    for (const row of removed.rows) {
-      await store.delete(row.object_key)
-      await database().query('UPDATE note_attachments SET uploaded_at=NULL WHERE owner_id=$1 AND id=$2 AND deleted_at IS NOT NULL', [ownerId, row.id])
-    }
-  } catch { /* retried on the next note change */ }
 }

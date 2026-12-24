@@ -6,6 +6,7 @@ import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, 
 import type { Attachment } from '../domain/planner'
 import { mmss } from '../ui/format'
 import { Press, T } from '../ui/kit'
+import { PdfViewer } from '../ui/PdfViewer'
 import { PhotoViewer } from '../ui/PhotoViewer'
 import { neu, radius } from '../ui/theme'
 import { useStore } from './store'
@@ -64,6 +65,27 @@ function Voice({ item, onRemove }: { item: Attachment; onRemove?: () => void }) 
   </View>
 }
 
+const megabytes = (size: number) => size < 100_000 ? Math.max(1, Math.round(size / 1000)) + ' KB' : (size / 1_000_000).toFixed(1) + ' MB'
+export const documentName = (item: Attachment) => item.name || 'Document'
+
+function Document({ item, onOpen, onRemove }: { item: Attachment; onOpen: () => void; onRemove?: () => void }) {
+  const { colors } = useStore()
+  const file = fileFor(item)
+  return <View style={{ height: 76, justifyContent: 'center' }}>
+    <Press label={(file.exists ? 'Open PDF ' : 'Still downloading: ') + documentName(item)} onPress={() => file.exists && onOpen()}
+      style={[neu(colors).raised, { height: 76, width: 190, borderRadius: radius.md, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+      <View style={{ width: 38, height: 46, borderRadius: radius.sm, backgroundColor: colors.dangerSoft, alignItems: 'center', justifyContent: 'center' }}>
+        <MaterialIcons name={file.exists ? 'picture-as-pdf' : 'cloud-download'} size={22} color={colors.danger} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T v="labelSm" numberOfLines={2}>{documentName(item)}</T>
+        <T v="mono" color={colors.muted}>{megabytes(item.size)}</T>
+      </View>
+    </Press>
+    {onRemove && <Remove onPress={onRemove} />}
+  </View>
+}
+
 function Remove({ onPress }: { onPress: () => void }) {
   const { colors } = useStore()
   return <Pressable accessibilityRole="button" accessibilityLabel="Remove attachment" onPress={onPress} hitSlop={8}
@@ -73,19 +95,22 @@ function Remove({ onPress }: { onPress: () => void }) {
   </Pressable>
 }
 
-/** A row of photo thumbnails and voice notes. Photos open full screen, where they can be zoomed. */
+/** A row of photo thumbnails, voice notes and PDFs. Photos and PDFs open full screen, where they can be zoomed. */
 export function AttachmentStrip({ items, onRemove }: { items: Attachment[]; onRemove?: (id: string) => void }) {
   useDownloads()
   const [viewing, setViewing] = useState<number | null>(null)
+  const [reading, setReading] = useState<Attachment | null>(null)
   if (!items.length) return null
   const photos = items.filter((item) => item.kind === 'image' && fileFor(item).exists)
   return <>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 8, paddingHorizontal: 4 }}>
       {items.map((item) => item.kind === 'image'
         ? <Photo key={item.id} item={item} onOpen={() => setViewing(photos.indexOf(item))} onRemove={onRemove && (() => onRemove(item.id))} />
+        : item.kind === 'pdf' ? <Document key={item.id} item={item} onOpen={() => setReading(item)} onRemove={onRemove && (() => onRemove(item.id))} />
         : <Voice key={item.id} item={item} onRemove={onRemove && (() => onRemove(item.id))} />)}
     </ScrollView>
     <PhotoViewer photos={photos.map((item) => fileFor(item).uri)} start={viewing} onClose={() => setViewing(null)} />
+    <PdfViewer uri={reading && fileFor(reading).uri} folder={reading ? fileFor(reading).parentDirectory.uri : ''} name={reading ? documentName(reading) : ''} onClose={() => setReading(null)} />
   </>
 }
 

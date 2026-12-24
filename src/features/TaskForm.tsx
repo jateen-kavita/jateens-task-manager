@@ -3,7 +3,7 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { alignRepeat, minutesBetween, dayOf, dayStart, isSkipped, lastStep, isSkippedOnce, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
+import { alignRepeat, minutesBetween, dayOf, dayStart, dueTooEarly, isSkipped, lastStep, isSkippedOnce, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, endLabel, relativeDateTime, dayInText } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T, Toggle } from '../ui/kit'
@@ -24,8 +24,8 @@ const defaultReminders = [10, 0]
 const blank = (workAt: number | null): Task => withReminders({ id: randomUUID(), title: '', area: 'Personal', minutes: 25, priority: 1,
   workAt, dueAt: null, doneAt: null, focusedSeconds: 0, steps: [] }, workAt === null ? [] : defaultReminders)
 
-export function TaskForm({ original, initialWorkAt = null, day = null }: { original: Task | null; initialWorkAt?: number | null; day?: number | null }) {
-  const { colors, now, saveTask, changeDay, deleteTask, skipTask, bringBack, setDone, startFocus, toggleStep, toast, plan } = useStore()
+export function TaskForm({ original, initialWorkAt = null, day = null, onOwnDay }: { original: Task | null; initialWorkAt?: number | null; day?: number | null; onOwnDay?: (day: Task) => void }) {
+  const { colors, now, saveTask, changeDay, deleteTask, skipTask, bringBack, setDone, startFocus, toggleStep, toggleStepOn, toast, plan } = useStore()
   const isNew = !original
   const [baseline, setBaseline] = useState<Task | null>(original)
   // A repeating task is shown and edited as it is on the day it was opened for.
@@ -130,6 +130,22 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
   function toggle(stepId: string) {
     const last = !isNew && !skipped && !skippedOnce && lastStep(draft, stepId, plan.session)
     const steps = draft.steps.map((item) => item.id === stepId ? { ...item, done: !item.done } : item)
+    const elsewhere = viewed !== null && !!baseline?.repeat && baseline.workAt !== null && dayStart(viewed) !== dayStart(baseline.workAt)
+    if (elsewhere) {
+      // With other edits still open, the tick waits for Save like they do.
+      if (dirty || !baseline!.steps.some((item) => item.id === stepId)) return setDraft({ ...draft, steps })
+      if (saving) return
+      setSaving(true)
+      void toggleStepOn(draft.id, viewed!, stepId).then((own) => {
+        setSaving(false)
+        if (!own) return
+        setBaseline(own)
+        setDraft(own)
+        onOwnDay?.(own)
+        if (last) setFinished(true)
+      })
+      return
+    }
     if (!isNew && baseline && baseline.steps.some((item) => item.id === stepId)) {
       // Checklist ticks on a saved task apply immediately, like a real checklist.
       void toggleStep(draft.id, stepId).then((ok) => { if (ok && last) setFinished(true) })
@@ -241,6 +257,10 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
       <Row icon="stop-circle" label="Ends on" value={draft.workAt === null ? 'Set the start first' : endLabel(draft.workAt, draft.workAt + draft.minutes * 60_000, now)}
         onPress={() => setPicker(draft.workAt === null ? 'work' : 'end')} />
       {!draft.busy && <Row icon="flag" iconColor={colors.warning} label="Due" value={draft.dueAt === null ? 'No deadline' : relativeDateTime(draft.dueAt, now)} onPress={() => setPicker('due')} />}
+      {!draft.busy && dueTooEarly(draft) && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 8 }}>
+        <MaterialIcons name="warning-amber" size={18} color={colors.danger} />
+        <T v="bodySm" color={colors.danger} style={{ flex: 1 }}>The deadline is before the start. Move one of them.</T>
+      </View>}
       <View style={{ paddingVertical: 10, gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T v="titleSm">Duration</T>
@@ -271,8 +291,8 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
             if (draft.repeat?.every !== 'week') return
             const days = on ? draft.repeat.days.filter((d) => d !== day) : [...draft.repeat.days, day].sort()
             if (days.length) update({ repeat: { every: 'week', days } })
-          }} style={[on ? neu(colors).inset : neu(colors).raised, { width: 42, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' }]}>
-            <T v="labelSm" color={on ? colors.primary : colors.muted}>{weekdays[day]}</T>
+          }} style={[on ? neu(colors).pressed : neu(colors).raised, { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }]}>
+            <T v="labelSm" color={on ? colors.onPrimary : colors.muted}>{weekdays[day]}</T>
           </Press>
         })}
       </View>}

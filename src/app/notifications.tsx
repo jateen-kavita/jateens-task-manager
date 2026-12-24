@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppState, Linking, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
+import { wantedAlerts } from '../domain/alerts'
 import { reminderTimes, repeatsBetween, type Task } from '../domain/planner'
 import { readPermission, reconcileReminders, requestPermission } from '../platform/reminders'
 import { useStore } from '../features/store'
 import { openTask } from '../features/TaskBits'
-import { clock, progress, relativeDateTime } from '../ui/format'
+import { clock, relativeDateTime } from '../ui/format'
 import { Card, Chip, Empty, IconTile, NavHeader, Press, PrimaryButton, Screen, SecondaryButton, Sheet, T } from '../ui/kit'
 import { neu, radius } from '../ui/theme'
 
@@ -33,6 +34,8 @@ export default function Notifications() {
     return day === undefined ? task : { ...task, workAt: day }
   }).filter((task) => (alertAt(task) ?? 0) > now).sort((a, b) => alertAt(a)! - alertAt(b)!)
   const preview = upcoming[0]
+  // Word for word what iOS will show.
+  const alert = preview && wantedAlerts(plan, now).find((item) => item.taskId === preview.id)
 
   const snooze = (task: Task, minutes: number) => void run((latest) => ({ ...latest, snoozes: { ...latest.snoozes, [task.id]: Date.now() + minutes * 60_000 } }), 'saved')
     .then((ok) => { if (ok) { setSnoozing(null); toast('Snoozed until ' + clock(Date.now() + minutes * 60_000)) } })
@@ -61,9 +64,8 @@ export default function Notifications() {
           <T v="labelSm" color={colors.muted} style={{ flex: 1 }}>DAYMARK</T>
           <T v="labelSm" color={colors.muted}>{clock(alertAt(preview)!)}</T>
         </View>
-        <T v="titleSm">{plan.hideTitles !== false ? 'Daymark reminder' : preview.title}</T>
-        <T v="bodySm" color={colors.muted}>{plan.hideTitles !== false ? 'You have a task reminder.'
-          : 'Work block at ' + clock(preview.workAt!) + (progress(preview).summary ? ' · ' + progress(preview).summary : '')}</T>
+        <T v="titleSm">{alert?.title ?? preview.title}</T>
+        <T v="bodySm" color={colors.muted}>{alert?.body ?? 'You have a task reminder.'}</T>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <SecondaryButton compact style={{ flex: 1 }} label="Open Task" onPress={() => openTask(preview)} />
           <SecondaryButton compact style={{ flex: 1 }} label="Mark Done" onPress={() => void setDone(preview, true)} />

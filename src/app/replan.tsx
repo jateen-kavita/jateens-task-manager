@@ -3,7 +3,7 @@ import { Alert, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { addDays, dayOf, finishSession, moveDay, remainingMinutes, reminderTimes, revertTasks, type Task } from '../domain/planner'
+import { addDays, dayOf, finishSession, moveDay, planRest, remainingMinutes, reminderTimes, revertTasks, type Task } from '../domain/planner'
 import { focusedIn, focusLeft } from '../domain/rounds'
 import { useStore } from '../features/store'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
@@ -19,7 +19,9 @@ export default function Replan() {
     // The day of a repeating task that was worked on.
     return found ? dayOf(found, session.at ?? found.workAt ?? 0) : null
   })
-  const left = session ? Math.max(1, Math.ceil(focusLeft(session, Date.now()) / 60)) : task ? remainingMinutes(task) : 0
+  // With the time used up there is no rest to go by: then it is planned at its full length again. Kept as it was once applied.
+  const [settled, setSettled] = useState<number | null>(null)
+  const left = settled ?? (session && focusLeft(session, Date.now()) > 0 ? Math.ceil(focusLeft(session, Date.now()) / 60) : task ? session ? task.minutes : remainingMinutes(task) : 0)
   const [workAt, setWorkAt] = useState(() => {
     const base = task?.workAt ?? new Date().setHours(18, 0, 0, 0)
     const date = new Date(addDays(Date.now(), 1))
@@ -47,17 +49,17 @@ export default function Replan() {
       if (!saved.repeat || at === null) {
         const ended = running ? finishSession(latest, stamp, false) : latest
         before = ended.tasks
-        after = before.map((item) => item.id === task!.id ? { ...item, workAt } : item)
+        after = before.map((item) => item.id === task!.id ? planRest(item, workAt, left) : item)
         return { ...ended, tasks: after }
       }
       // Only the day that was worked on moves; it takes its focus time and ticked steps along.
       const spent = running ? focusedIn(running, stamp) : 0
       const today = dayOf(saved, at)
       before = latest.tasks
-      after = moveDay(before, saved.id, at, { ...today, id: randomUUID(), workAt, focusedSeconds: today.focusedSeconds + spent }, stamp)
+      after = moveDay(before, saved.id, at, planRest({ ...today, id: randomUUID(), focusedSeconds: today.focusedSeconds + spent }, workAt, left), stamp)
         .map((item) => item.id === saved.id ? { ...item, steps: item.steps.map((step) => ({ ...step, done: false })) } : item)
       return { ...latest, session: running ? null : latest.session, tasks: after }
-    }, 'saved').then((ok) => { if (ok) setApplied({ before, after, next: workAt }) })
+    }, 'saved').then((ok) => { if (ok) { setSettled(left); setApplied({ before, after, next: workAt }) } })
     if (crossesDue) Alert.alert('This runs past the deadline', 'The due date stays where it is.', [
       { text: 'Cancel', style: 'cancel' }, { text: 'Apply anyway', onPress: go }])
     else go()
@@ -65,7 +67,7 @@ export default function Replan() {
 
   function undo() {
     if (!applied) return
-    void run((latest) => ({ ...latest, tasks: revertTasks(latest.tasks, applied.before, applied.after) }), 'saved').then((ok) => { if (ok) { setApplied(null); toast('Previous work block restored') } })
+    void run((latest) => ({ ...latest, tasks: revertTasks(latest.tasks, applied.before, applied.after) }), 'saved').then((ok) => { if (ok) { setApplied(null); setSettled(null); toast('Previous work block restored') } })
   }
 
   const leave = () => { if (router.canDismiss()) router.dismissAll(); router.replace('/(tabs)/plan') }

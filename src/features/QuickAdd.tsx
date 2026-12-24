@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Keyboard, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { MaterialIcons } from '@expo/vector-icons'
-import { dayStart, withReminders, type Task } from '../domain/planner'
+import { dayStart, dueTooEarly, withReminders, type Task } from '../domain/planner'
 import { clock, minutesLabel, relativeDay } from '../ui/format'
 import { Inset, Press, T } from '../ui/kit'
 import { neu, radius, type } from '../ui/theme'
@@ -48,6 +48,7 @@ export function QuickAdd({ day }: { day: number }) {
     {!!parsed && <View style={{ paddingHorizontal: 14 }}>
       <T v="titleSm" numberOfLines={1}>{parsed.title || 'Name missing'}</T>
       <T v="bodySm" color={colors.primary}>{when}</T>
+      {dueTooEarly(parsed) && <T v="bodySm" color={colors.danger}>The deadline is before the start.</T>}
       {parsed.note && <T v="bodySm" color={colors.warning}>{parsed.note}</T>}
     </View>}
   </View>

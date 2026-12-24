@@ -15,7 +15,8 @@ export async function runBackup(now = new Date(), blobs: Blobs = store(), query:
   const date = now.toISOString().slice(0, 10)
   const oldest = new Date(now.getTime() - backupDays * 86_400_000).toISOString().slice(0, 10)
   const owners = await query('SELECT id FROM users')
-  for (const { id } of owners.rows as { id: string }[]) {
+  // One account that can't be saved must not cost the others their backup.
+  for (const { id } of owners.rows as { id: string }[]) try {
     const items = await query(
       `SELECT DISTINCT ON(entity,record_id) entity,record_id,revision,sequence,value FROM sync_changes
        WHERE owner_id=$1 ORDER BY entity,record_id,sequence DESC`, [id])
@@ -25,7 +26,7 @@ export async function runBackup(now = new Date(), blobs: Blobs = store(), query:
     const bytes = gzipSync(JSON.stringify({ version: 1, ownerId: id, savedAt: now.toISOString(), items: live }))
     await blobs.set(id + '/' + date + '.json.gz', bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
       { metadata: { items: live.length } })
-  }
+  } catch (error) { console.error('Backup of one account failed', id, error instanceof Error ? error.message : error) }
   const { blobs: saved } = await blobs.list()
   for (const { key } of saved) if (key.slice(-18, -8) < oldest) await blobs.delete(key)
   await forgetOld(query).catch((error) => console.error('Cleanup failed', error))

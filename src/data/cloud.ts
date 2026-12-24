@@ -244,6 +244,15 @@ export class CloudSession {
     return {tasks,notes}
   }
 
+  /** Sends one part of a large attachment. Returns false while its note has not reached the server yet. */
+  async uploadPart(id:string,part:number,bytes:Uint8Array,mime:string) {
+    const result=await this.withToken((token)=>fetch(this.credential.origin+'/v1/attachments/'+id+'?part='+part,
+      {method:'PUT',headers:{authorization:'Bearer '+token,'content-type':mime},body:bytes as unknown as BodyInit}))
+    if (result.status===409) return false
+    check(result)
+    return true
+  }
+
   /** Uploads an attachment's bytes. Returns false while its note has not reached the server yet. */
   async uploadAttachment(id:string,file:File,mime:string) {
     const result=await this.withToken((token)=>file.upload(this.credential.origin+'/v1/attachments/'+id,
@@ -253,9 +262,9 @@ export class CloudSession {
     return true
   }
 
-  /** Downloads an attachment, or returns null when it has not been uploaded yet. */
-  async downloadAttachment(id:string) {
-    const response=await this.withToken((token)=>fetch(this.credential.origin+'/v1/attachments/'+id,
+  /** Downloads an attachment, or one part of a large one; null when it has not been uploaded yet. */
+  async downloadAttachment(id:string,part?:number) {
+    const response=await this.withToken((token)=>fetch(this.credential.origin+'/v1/attachments/'+id+(part===undefined ? '' : '?part='+part),
       {headers:{authorization:'Bearer '+token}}))
     if (response.status===404) return null
     check(response)

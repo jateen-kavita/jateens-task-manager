@@ -64,6 +64,9 @@ function dayOffset(word: string, now: number) {
   const diff = (target - new Date(now).getDay() + 7) % 7
   return diff === 0 ? 7 : diff
 }
+/** Whether a day was named by today's own weekday, without "next". */
+const isToday = (match: RegExpMatchArray, now: number) => !/\bnext\b/i.test(match[0]) && weekdays.includes(match[1].toLowerCase().slice(0, 3))
+  && weekdays[new Date(now).getDay()] === match[1].toLowerCase().slice(0, 3)
 /** Words that make a new one-off task a study task, which asks about revision when it's finished. */
 export const looksLikeStudy = (title: string) => !/\b(?:buy|sell|pay|fees?|order|return|call|meet(?:ing)?|submit|forms?|atlas|books?|tuitions?|teacher|khareed\w*)\b/i.test(title)
   && /\b(?:stud(?:y|ying)|revis(?:e|ion)|chapters?|lectures?|syllabus|padhai|padhna|csat|quant|reasoning|polity|history|geography|economy|maths?|grammar)\b/i.test(title)
@@ -197,7 +200,10 @@ export function parseSmartCapture(input: string, now: number, day: number | null
     : everyWeek ? { every: 'week', days: [new Date(date ?? (word ? addDays(now, dayOffset(word[1], now)) : day ?? now)).getDay()] } : undefined
   let workAt: number | null = null
   let passed: number | null = null
-  const given = date ?? (word ? dayStart(addDays(now, dayOffset(word[1], now))) : null)
+  let given = date ?? (word ? dayStart(addDays(now, dayOffset(word[1], now))) : null)
+  // "Gym Thursday 9pm" on a Thursday morning is today; only a time that is over, or "next", means the week after.
+  const partOfDay = at ?? (withPart ? partHour(hint!) * 60 : null)
+  if (word && !repeat && isToday(word, now) && partOfDay !== null && dayStart(now) + partOfDay * 60_000 > now) given = dayStart(now)
   if (at !== null || given !== null || repeat) {
     const base = given ?? (day !== null ? dayStart(day) : dayStart(now))
     // "Today at 8" in the evening is 8 PM: without AM or PM, the half of the day that is still to come.
@@ -218,7 +224,8 @@ export function parseSmartCapture(input: string, now: number, day: number | null
     const amount = /^half/i.test(fromNow[1]) ? 0.5 : /^a/i.test(fromNow[1]) ? 1 : Number(fromNow[1])
     workAt = Math.ceil((now + amount * (/^(?:h|g)/i.test(fromNow[2]) ? 60 : 1) * 60_000) / 300_000) * 300_000
   }
-  const dueAt = due ? new Date(addDays(now, dayOffset(due[1], now))).setHours(due[1].toLowerCase() === 'tonight' ? 21 : 18, 0, 0, 0) : null
+  const evening = new Date(now).setHours(18, 0, 0, 0)
+  const dueAt = due ? new Date(addDays(now, isToday(due, now) && evening > now ? 0 : dayOffset(due[1], now))).setHours(due[1].toLowerCase() === 'tonight' ? 21 : 18, 0, 0, 0) : null
   const tidy = (value: string) => value.replace(/\s{2,}/g, ' ').replace(/\s+([,.])/g, '$1').replace(/^[\s,.-]+|[\s,.-]+$/g, '')
   if (dayName) rest = rest.replace('\u0002', dayName)
   const note = other && !repeat ? 'Daymark repeats daily or on weekdays. This one is added once.'

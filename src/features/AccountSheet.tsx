@@ -86,7 +86,7 @@ export function AccountActions({ cloud }: { cloud: WorkspaceControls }) {
             </Pressable>
           </View>
           {deleting
-            ? <T v="body" color={colors.muted}>This permanently deletes your account, every task, note, busy block, photo and voice clip on the server, and the copy on this phone. It can't be undone.</T>
+            ? <T v="body" color={colors.muted}>This permanently deletes your account, every task, note, busy block, photo, voice clip and PDF on the server, and the copy on this phone. It can't be undone.</T>
             : <T v="body" color={colors.muted}>Use at least {newPasswordLength} characters. A few words you'll remember work well. Other devices will need the new one.</T>}
           <Field label={deleting ? 'Password' : 'Current password'} secureTextEntry maxLength={passwordLimit} value={current}
             onChangeText={setCurrent} editable={!working} textContentType="password" autoCapitalize="none" autoCorrect={false} />

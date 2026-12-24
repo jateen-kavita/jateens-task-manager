@@ -8,7 +8,7 @@ import { clock, salutation } from '../../ui/format'
 import { Card, Empty, IconTile, Inset, Press, Screen, T, type IconName } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
 import { attachmentLimit, starredFirst, type Attachment } from '../../domain/planner'
-import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { discard, pickDocuments, pickPhotos, takePhoto } from '../../features/attachments'
 import { NoteTaskTag, StarButton } from '../../features/TaskNotes'
 import { useNoteDraft } from '../../features/useNoteDraft'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
@@ -32,7 +32,7 @@ export default function Notes() {
     setBody(saved.body)
     setAttached(saved.attachments ?? [])
     toast('Your unsaved note is back')
-  })
+  }, true)
   const add = (items: Attachment[]) => setAttached((list) => [...list, ...items])
   const fail = (error: unknown) => toast(error instanceof Error ? error.message : 'Could not attach that.')
   const voice = useVoiceRecorder((item) => add([item]), toast)
@@ -89,6 +89,7 @@ export default function Notes() {
         })}
         {tool('photo-library', 'Gallery', () => void pickPhotos(room).then(add, fail))}
         {tool('photo-camera', 'Camera', () => void takePhoto(room).then(add, fail))}
+        {tool('picture-as-pdf', 'PDF', () => void pickDocuments(room).then(add, fail))}
         {tool('check', 'Save', save, true)}
       </View>
     </Card>
@@ -106,15 +107,15 @@ export default function Notes() {
           onPress={() => router.push({ pathname: '/note/[id]', params: { id: note.id } })}>
         <IconTile icon="note-text-outline" tint={colors.muted} />
         <View style={{ flex: 1, gap: 3 }}>
-          <T v="titleSm" numberOfLines={1}>{note.title || note.body.split('\n')[0] || (note.attachments?.length ? 'Media note' : 'Untitled note')}</T>
+          <T v="titleSm" numberOfLines={1}>{note.title || note.body.split('\n')[0] || note.attachments?.find((item) => item.name)?.name || (note.attachments?.length ? 'Media note' : 'Untitled note')}</T>
           <T v="mono" color={colors.muted}>{stamp(note.updatedAt)}</T>
           {!!note.body && <T v="bodySm" color={colors.muted} numberOfLines={2}>{note.body}</T>}
           <NoteTaskTag note={note} />
           {!!note.attachments?.length && <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
-            {(['image', 'audio'] as const).map((kind) => {
+            {(['image', 'audio', 'pdf'] as const).map((kind) => {
               const count = note.attachments!.filter((item) => item.kind === kind).length
               return count ? <View key={kind} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <MaterialIcons name={kind === 'image' ? 'photo' : 'mic'} size={14} color={colors.primary} />
+                <MaterialIcons name={kind === 'image' ? 'photo' : kind === 'audio' ? 'mic' : 'picture-as-pdf'} size={14} color={colors.primary} />
                 <T v="labelSm" color={colors.primary}>{count}</T>
               </View> : null
             })}
@@ -123,7 +124,7 @@ export default function Notes() {
         </Press>
         <View style={{ marginTop: -8 }}><StarButton on={!!note.starred} onPress={() => void setStar(note.id, !note.starred)} /></View>
       </Card>
-    </Fragment>) : searching ? <T v="bodySm" color={colors.muted}>Try another word. Titles and note text are searched.</T>
+    </Fragment>) : searching ? <T v="bodySm" color={colors.muted}>Try another word. Titles, note text and PDF names are searched.</T>
       : <Empty icon="note-outline" title="No notes yet" body="Quick thoughts, lists and things to remember will appear here." />}
   </Screen>
 }
