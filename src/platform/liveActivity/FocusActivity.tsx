@@ -18,6 +18,13 @@ export type FocusActivityProps = {
   elapsedShare: number
   /** "1:25 PM", or empty while paused. */
   endsLabel: string
+  /** A break is running. */
+  resting: boolean
+  /** The round after this one, shown when this one runs out while Daymark is asleep; `nextEndsAt` is 0 when there is none. */
+  nextTitle: string
+  nextResting: boolean
+  nextEndsAt: number
+  nextEndsLabel: string
   /** Checklist steps done and in total. */
   stepsDone: number
   stepsTotal: number
@@ -36,11 +43,16 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
   const variant = '#A8ACB8'
   const track = '#161922'
   const res = (environment as { resourcesURL?: string }).resourcesURL ?? ''
-  const range = { lower: new Date(props.startedAt), upper: new Date(props.endsAt) }
+  // iOS can't wake Daymark when a round ends, so the activity goes on to the next round by itself.
+  const onNext = !!environment.isStale && !props.paused && props.nextEndsAt > 0
+  const startsAt = onNext ? props.endsAt : props.startedAt, endsAt = onNext ? props.nextEndsAt : props.endsAt
+  const title = onNext ? props.nextTitle : props.title, resting = onNext ? props.nextResting : props.resting
+  const endsLabel = onNext ? props.nextEndsLabel : props.endsLabel
+  const range = { lower: new Date(startsAt), upper: new Date(endsAt) }
   const dimmed = environment.isLuminanceReduced
 
   // iOS gives a ticking timer all the width it can find, so each one is sized to the digits it shows: 9:59, 59:59 or 1:59:59.
-  const seconds = (props.endsAt - props.startedAt) / 1000
+  const seconds = (endsAt - startsAt) / 1000
   const digits = props.paused ? props.remainingLabel.length : seconds > 36000 ? 8 : seconds > 3600 ? 7 : seconds >= 600 ? 5 : 4
   // Odometer-style: iOS is asked to roll each digit as it changes. The countdown uses the plain timer style, the one iOS is known
   // to roll; it would count up again after the end, so it rests at 0:00 once the activity is out of date.
@@ -50,7 +62,7 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
       contentTransition('numericText', { countsDown }), animation(Animation.smooth({ duration: 0.4 }), props.endsAt),
       frame({ width: Math.ceil(digits * size * 0.63) + 2, alignment })]
     return props.paused ? <Text modifiers={mods}>{countsDown ? props.remainingLabel : props.elapsedLabel}</Text>
-      : countsDown ? environment.isStale ? <Text modifiers={mods}>0:00</Text> : <Text date={range.upper} dateStyle="timer" modifiers={mods} />
+      : countsDown ? onNext ? <Text timerInterval={range} countsDown modifiers={mods} /> : environment.isStale ? <Text modifiers={mods}>0:00</Text> : <Text date={range.upper} dateStyle="timer" modifiers={mods} />
       : <Text timerInterval={range} countsDown={false} modifiers={mods} />
   }
   // The window is shaded like a drum: dark at the top and bottom edges, lighter across the middle.
@@ -63,11 +75,11 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     : <Image systemName="timer" color={primary} size={size * 0.7} />
 
   // Logo, title and what's going on, with the time left on the right.
-  const subtitle = (props.paused ? 'Paused' : 'Focus') + (props.stepsTotal ? ' · ' + props.stepsDone + ' of ' + props.stepsTotal + ' done' : ' session')
+  const subtitle = (props.paused ? 'Paused' : resting ? 'On a break' : 'Focus') + (resting ? '' : props.stepsTotal ? ' · ' + props.stepsDone + ' of ' + props.stepsTotal + ' done' : ' session')
   const heading = (size: number, clockSize: number) => <HStack spacing={12}>
     {logo(size)}
     <VStack alignment="leading" spacing={1}>
-      <Text modifiers={[font({ size: 16, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>{props.title}</Text>
+      <Text modifiers={[font({ size: 16, weight: 'semibold' }), foregroundStyle(ink), lineLimit(1)]}>{title}</Text>
       <Text modifiers={[font({ size: 13 }), foregroundStyle(variant), lineLimit(1)]}>{subtitle}</Text>
     </VStack>
     <Spacer minLength={8} />
@@ -82,7 +94,7 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
     {props.paused
       ? <HStack spacing={0} modifiers={[frame({ height: 4 }), clipShape('capsule')]}>{barPiece(variant, props.elapsedShare)}{barPiece(track, 1 - props.elapsedShare)}</HStack>
       : <ProgressView timerInterval={range} countsDown={false} modifiers={[tint(primary), labelsHidden()]} />}
-    <Text modifiers={[font({ size: 12, weight: 'medium' }), foregroundStyle(variant), lineLimit(1)]}>{props.endsLabel || 'Paused'}</Text>
+    <Text modifiers={[font({ size: 12, weight: 'medium' }), foregroundStyle(variant), lineLimit(1)]}>{endsLabel || 'Paused'}</Text>
   </HStack>
 
   // The buttons give way first if iOS leaves less room than expected, so nothing gets cut off.

@@ -10,7 +10,7 @@ import { forgetKept, useKept } from '../ui/useKept'
 import { TaskTile } from './TaskBits'
 import { useStore } from './store'
 
-export const noteTitle = (note: Note) => note.title || note.body.trim().split('\n')[0] || 'Media note'
+export const noteTitle = (note: Note) => note.title || note.body.trim().split('\n')[0] || note.attachments?.find((item) => item.name)?.name || 'Media note'
 
 function Row({ title, meta, on, fixed, last, lead, onPress }: { title: string; meta: string; on: boolean; fixed?: boolean; last: boolean; lead: React.ReactNode; onPress: () => void }) {
   const { colors } = useStore()
@@ -58,9 +58,10 @@ function NoteChoices({ task, onClose }: { task: Task; onClose: () => void }) {
     <ScrollView style={{ maxHeight: 360, flexGrow: 0 }} keyboardShouldPersistTaps="handled">
       {shown.map((note, i) => {
         const photos = note.attachments?.filter((item) => item.kind === 'image').length ?? 0, fixed = inherited.has(note.id)
+        const documents = note.attachments?.filter((item) => item.kind === 'pdf').length ?? 0
         return <Row key={note.id} title={noteTitle(note)} fixed={fixed} on={fixed || linked(note) !== flipped.includes(note.id)} last={i === shown.length - 1}
-          meta={fixed ? 'From the topic' : relativeDay(note.updatedAt, now) + (photos ? ' · ' + photos + (photos === 1 ? ' photo' : ' photos') : '')}
-          lead={<MaterialIcons name={photos ? 'photo' : 'sticky-note-2'} size={22} color={colors.primary} />}
+          meta={fixed ? 'From the topic' : relativeDay(note.updatedAt, now) + (photos ? ' · ' + photos + (photos === 1 ? ' photo' : ' photos') : '') + (documents ? ' · ' + documents + (documents === 1 ? ' PDF' : ' PDFs') : '')}
+          lead={<MaterialIcons name={photos ? 'photo' : documents ? 'picture-as-pdf' : 'sticky-note-2'} size={22} color={colors.primary} />}
           onPress={() => setFlipped(flipped.includes(note.id) ? flipped.filter((other) => other !== note.id) : [...flipped, note.id])} />
       })}
       {!shown.length && <T v="bodySm" color={colors.muted}>{plan.notes.length ? 'No notes match.' : 'No saved notes yet. Use Add note to write the first one.'}</T>}

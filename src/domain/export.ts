@@ -72,9 +72,11 @@ export function planHtml(plan: Pick<Plan, 'tasks' | 'notes'>, photos: Record<str
   const count = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's')
   const notes = starredFirst([...plan.notes].sort((a, b) => b.updatedAt - a.updatedAt)).map((note) => {
     const sounds = (note.attachments ?? []).filter((item) => item.kind === 'audio').length
+    const documents = (note.attachments ?? []).filter((item) => item.kind === 'pdf')
     return '<div class="note"><div class="name">' + safe(note.title || 'Untitled') + '</div><div class="sub">' + longDay(note.updatedAt) + '</div><div>' + safe(note.body) + '</div>'
       + (note.attachments ?? []).flatMap((item) => photos[item.id] ? ['<img src="' + photos[item.id] + '">'] : []).join('')
-      + (sounds ? '<div class="more">' + count(sounds, 'recording') + ' in the app</div>' : '') + '</div>'
+      + (sounds ? '<div class="more">' + count(sounds, 'recording') + ' in the app</div>' : '')
+      + documents.map((item) => '<div class="more">PDF in the app: ' + safe(item.name || 'Document') + '</div>').join('') + '</div>'
   }).join('')
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + style + '</style></head><body><h1>Daymark</h1><p class="sub">Exported ' + longDay(now) + ', ' + shortTime(now)
     + ' · ' + count(plan.tasks.length, 'task') + ', ' + done + ' done · ' + count(plan.notes.length, 'note') + '</p>'

@@ -52,12 +52,11 @@ function Runner({ who, height, delay = 0, style }: { who: 'cat' | 'mouse'; heigh
 
 /**
  * The checklist progress bar from the design: the cat runs at the edge of the filled part and
- * the mouse stays just ahead of it. At 100% the cat has caught up.
+ * the mouse stays just ahead of it. At 100% the cat has caught up. `value` is a percentage.
  */
 export function ChaseBar({ value: raw }: { value: number }) {
   const colors = useColors()
-  // Accepts 0–1 or a percentage (0–100).
-  const value = Math.max(0, Math.min(1, raw > 1 ? raw / 100 : raw))
+  const value = Math.max(0, Math.min(1, raw / 100))
   const [width, setWidth] = useState(0)
   const fill = useRef(new Animated.Value(value)).current
   useEffect(() => { Animated.spring(fill, { toValue: value, friction: 9, tension: 60, useNativeDriver: false }).start() }, [value, fill])

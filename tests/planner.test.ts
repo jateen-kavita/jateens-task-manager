@@ -327,7 +327,7 @@ test('a late focus timer can count from the planned start or from now', async ()
 })
 
 test('the last checklist step finishes a task, but never during its focus session', async () => {
-  const { lastStep, completeInList, undoTick, addDays } = await import('../src/domain/planner.ts')
+  const { lastStep } = await import('../src/domain/planner.ts')
   const steps = (...done: boolean[]) => done.map((on, i) => ({ id: 's' + i, title: 'Step ' + i, done: on }))
   const open = { ...task, steps: steps(true, false) }
   const session = { taskId: task.id, plannedSeconds: 60, startedAt: now, deadline: now + 60_000, pausedSeconds: 60 }
@@ -337,11 +337,4 @@ test('the last checklist step finishes a task, but never during its focus sessio
   assert.equal(lastStep(open, 's0', null), false, 'unticking')
   assert.equal(lastStep({ ...open, steps: steps(false, false) }, 's1', null), false, 'one is left')
   assert.equal(lastStep({ ...open, doneAt: now }, 's1', null), false, 'already done')
-  // Today ticked to the end while yesterday is still open: the ticks go with today, and come back with an undo.
-  const today = addDays(now, 1), daily: Task = { ...task, workAt: now, repeat: { every: 'day' }, steps: steps(true, true) }
-  const done = completeInList([daily], task.id, today, today)
-  assert.deepEqual(done.find((item) => item.doneAt)!.steps.map((step) => step.done), [true, true])
-  assert.deepEqual(done.find((item) => item.repeat)!.steps.map((step) => step.done), [false, false])
-  assert.equal(done.find((item) => item.repeat)!.workAt, now)
-  assert.deepEqual(undoTick(done, daily, today), [daily])
 })

@@ -26,5 +26,5 @@ export function searchTasks(plan: Plan, query: string): Task[] {
 
 /** Notes whose title or text match, most recently edited first. */
 export function searchNotes(plan: Plan, query: string): Note[] {
-  return plan.notes.filter((note) => matches(query, note.title, note.body)).sort((a, b) => b.updatedAt - a.updatedAt)
+  return plan.notes.filter((note) => matches(query, note.title, note.body, ...(note.attachments ?? []).map((item) => item.name))).sort((a, b) => b.updatedAt - a.updatedAt)
 }

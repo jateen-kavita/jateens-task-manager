@@ -1,4 +1,4 @@
-import { busyTimes, dayStart, repeatsBetween, timeline, type Plan, type Task } from './planner.ts'
+import { busyTimes, dayOf, dayStart, repeatsBetween, timeline, type Plan, type Task } from './planner.ts'
 import { onBreak, roundEnds, sessionAt, sessionEnds } from './rounds.ts'
 
 export type NextUp = { heading: string; title: string; detail: string; more: string; symbol: 'sun.max.fill' | 'timer' | 'play.circle.fill' | 'calendar' | 'clock.fill' }
@@ -38,7 +38,7 @@ export function entryAt(whole: Plan, at: number, now: number): NextUp {
 export function widgetEntries(plan: Plan, now: number): { at: number; props: NextUp }[] {
   const horizon = now + 24 * 60 * 60_000
   // Coming days of repeating tasks change the answer too.
-  const tasks = plan.tasks.flatMap((task) => [task, ...repeatsBetween(task, now, horizon, plan.tasks).map((workAt) => ({ ...task, workAt }))])
+  const tasks = plan.tasks.flatMap((task) => [task, ...repeatsBetween(task, now, horizon, plan.tasks).map((workAt) => dayOf(task, workAt))])
   const moments = new Set<number>([now, dayStart(horizon), ...(plan.session ? roundEnds(plan.session, now).map((end) => end.at) : [])])
   for (const task of tasks) if (task.workAt !== null && !task.doneAt) {
     moments.add(task.workAt); moments.add(task.workAt + task.minutes * 60_000)

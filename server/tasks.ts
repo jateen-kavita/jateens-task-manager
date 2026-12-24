@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isFinished, isSkippedOnce, occurrenceId, skipOnce, type Task } from '../src/domain/planner.ts'
 import type { Mutation, MutationResult } from '../src/domain/sync.ts'
-import type { applyMutation, bootstrap } from './sync.ts'
+import type { applyMutation, bootstrap, currentTasks } from './sync.ts'
 
 /**
  * Simple actions for assistants like Muse: list a day, tick a task, skip a day. They work on one day of a repeating task, the
@@ -56,9 +56,17 @@ function takenIds(tasks: Task[], zone: string) {
 }
 
 type Record = { task: Task | null; revision: number }
-export type TaskDeps = { bootstrap: typeof bootstrap; applyMutation: typeof applyMutation }
-async function load(ownerId: string, deps: TaskDeps) {
+export type TaskDeps = { bootstrap: typeof bootstrap; applyMutation: typeof applyMutation
+  /** Reads what a day needs in one go; without it every record is read, page by page. */
+  currentTasks?: typeof currentTasks }
+/** Ticked days this far back still say since when a task has been going on. */
+const lookBack = 60 * DAY
+async function load(ownerId: string, deps: TaskDeps, day: string, now: number) {
   const records = new Map<string, Record>()
+  if (deps.currentTasks) {
+    for (const change of await deps.currentTasks(ownerId, Math.min(now, dayNumber(day) * DAY) - lookBack)) records.set(change.id, { task: change.value as Task, revision: change.revision })
+    return records
+  }
   let snapshot: number | null = null, after: string | null = null
   for (let page = 0; page < 500; page++) {
     const result = await deps.bootstrap(ownerId, snapshot, after)
@@ -86,7 +94,7 @@ function dayList(records: Map<string, Record>, date: string, zone: string, now: 
 
 export async function listDay(ownerId: string, date: string | null, zone: string, deps: TaskDeps, now = Date.now()) {
   const day = date ?? localDay(now, zone)
-  const records = await load(ownerId, deps)
+  const records = await load(ownerId, deps, day, now)
   const anytime = [...records.values()].flatMap(({ task }) => task && task.workAt === null && task.doneAt === null ? [describe(task, day, null)] : [])
   return { date: day, timezone: zone, tasks: dayList(records, day, zone, now).map(({ task, at }) => describe(task, day, at)), anytime }
 }
@@ -96,7 +104,7 @@ export type ActionResult = { status: 'done'; task: DayTask } | { status: 'none' 
 export async function actOnTask(ownerId: string, action: 'tick' | 'skip', find: { id?: string; title?: string }, date: string | null, zone: string,
   deps: TaskDeps, now = Date.now()): Promise<ActionResult> {
   const day = date ?? localDay(now, zone)
-  const records = await load(ownerId, deps)
+  const records = await load(ownerId, deps, day, now)
   const open = dayList(records, day, zone, now).filter(({ task }) => task.doneAt === null)
   for (const { task } of records.values()) if (task && task.workAt === null && task.doneAt === null) open.push({ task, at: NaN })
   const wanted = find.title?.trim().toLowerCase()
@@ -106,8 +114,12 @@ export async function actOnTask(ownerId: string, action: 'tick' | 'skip', find: 
   if (matches.length > 1) return { status: 'choose', tasks: matches.map(({ task, at }) => describe(task, day, Number.isNaN(at) ? null : at)) }
   const { task, at } = matches[0]
   const write = async (id: string, value: Task) => {
-    const mutation: Mutation = { kind: 'task', id, value, operationId: randomUUID(), expectedRevision: records.get(id)?.revision ?? 0 }
-    const result: MutationResult | 'operation-reused' = await deps.applyMutation(ownerId, mutation)
+    const send = (expectedRevision: number): Promise<MutationResult | 'operation-reused'> =>
+      deps.applyMutation(ownerId, { kind: 'task', id, value, operationId: randomUUID(), expectedRevision } satisfies Mutation)
+    const known = records.get(id)?.revision
+    let result = await send(known ?? 0)
+    // A day that was ticked and unticked before left a mark of its deletion; ticking it again goes on from there.
+    if (known === undefined && result !== 'operation-reused' && result.status === 'conflict' && result.change.value === null) result = await send(result.change.revision)
     return result !== 'operation-reused' && result.status === 'applied'
   }
   if (!task.repeat || task.workAt === null) {

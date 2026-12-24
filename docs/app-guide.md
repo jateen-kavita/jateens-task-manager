@@ -19,7 +19,8 @@ Related: [cloud-sync.md](cloud-sync.md) for sync in detail, [muse-api-key.md](mu
 | Widget and Dynamic Island | `expo-widgets` |
 | API | Netlify Functions, TypeScript, Node 24 |
 | Database | Neon Postgres |
-| Photos, voice notes and nightly backups | Netlify Blobs |
+| Photos, voice notes, PDFs and nightly backups | Netlify Blobs |
+| Showing a PDF | `react-native-webview` |
 | Checks and iPhone builds | GitHub Actions |
 
 ## 2. Screens
@@ -46,7 +47,7 @@ Sign-in (`AuthGate.tsx`) and the lock (`LockGate.tsx`) are in `src/features`.
 
 ### Tasks
 
-- **Time:** pick Starts on and Ends on and the duration fills in. Pick a duration and the end fills in. A task lasts from 1 minute to 24 hours. Due is a separate deadline.
+- **Time:** pick Starts on and Ends on and the duration fills in. Pick a duration and the end fills in. A task lasts from 1 minute to 24 hours. Due is a separate deadline, and the form warns when it is before the start.
 - **Repeats:** once, daily, or chosen weekdays. A change or delete of a repeating task asks whether it is for one day or all days.
 - **Reminders:** up to 6 per task, from its start to 7 days before.
 - **Colour:** chosen, or picked from the title so the same task always looks the same.
@@ -55,6 +56,7 @@ Sign-in (`AuthGate.tsx`) and the lock (`LockGate.tsx`) are in `src/features`.
 - **Skip:** on every task. A skipped task stays on the plan marked Skipped, never counts as missed, and can be brought back.
 - **Nothing disappears:** ticked and skipped tasks stay in Plan and Calendar until they are deleted.
 - **Checklist:** ticking the last step in Details ticks the task too, with an Undo. While a focus session runs on the task it stays open, so the timer never stops by itself.
+- **Checklist of a repeating task:** every day has its own ticks. Ticking a step from another day's page opens that day on its own and leaves the others alone. Steps ticked on two devices are joined.
 - **Sleep:** a task named Sleep ticks itself when its time is over.
 
 ### Missed work
@@ -75,7 +77,9 @@ Ask me to revise is a switch on a task. Ticking such a task asks when to revise 
 
 ### Notes
 
-- A note has a title, up to 12,000 characters and up to 12 photos or voice notes of 4 MB each. Photos pinch to zoom.
+- A note has a title, up to 12,000 characters and up to 12 files: photos and voice notes of 4 MB each, PDFs of 25 MB each. Photos and PDFs pinch to zoom.
+- **PDFs:** the PDF button adds a file from the Files app. It opens full screen inside the app, can be shared from there, and its name is found by search. Update every phone or tablet on the account before adding the first PDF: a build from before PDFs stops syncing when it meets one.
+- An instant note that was not saved is still there after leaving the screen.
 - **Stars:** a starred note always comes first in Notes, in search, in a task's notes, in the list for linking and in the PDF. Starring does not change the note's date.
 - **Links:** a note can belong to up to 50 tasks. All days of a repeating task share its notes.
 
@@ -119,7 +123,7 @@ Face ID first, then a 4-digit PIN. Daymark locks after a minute away. After more
 
 The types are in `src/domain/planner.ts`. Three kinds of item sync: tasks, notes and busy blocks.
 
-- **Task:** title, details, minutes, start, due, done time, reminders, checklist, repeat, busy, colour, skipped days, focused seconds. The old `area` field is only used to remember Ask me to revise (`Study`).
+- **Task:** title, details, minutes, start, due, done time, reminders, checklist, repeat, busy, colour, skipped days, focused seconds, `carried` (focused seconds from before the task was planned again, so only the time left is asked for). The old `area` field is only used to remember Ask me to revise (`Study`).
 - **Note:** title, text, date, attachments, `starred`, `taskId` for the first linked task and `alsoTasks` for the others.
 - **Repeating task:** one item for the whole series. Each ticked day is saved as a finished copy with an id made from the series and the day, so two devices ticking the same day make the same copy. Skipped days are in `skips`.
 - **Only on the phone:** the running focus session, break lengths, revision days, theme, sounds, haptics, agenda times, snoozes and Recently deleted.
@@ -138,7 +142,7 @@ All routes start with `/v1` and are in `server/http.ts`.
 | `GET`, `PATCH /profile` | Display name |
 | `GET /sync/bootstrap`, `GET /sync/changes`, `POST /sync/mutations` | Sync |
 | `GET /tasks`, `POST /tasks/tick`, `POST /tasks/skip` | Simple actions, used by Muse |
-| `PUT`, `GET /attachments/<id>` | Photos and voice notes |
+| `PUT`, `GET /attachments/<id>` | Photos, voice notes and PDFs. A PDF over 4 MB goes in parts with `?part=0`, `?part=1` and so on, and counts only when the whole file matches its checksum |
 | `GET /backups`, `GET /backups/<day>` | Nightly backups |
 
 **Security**
@@ -181,6 +185,6 @@ The backend always goes before the app build. Face ID, the widget, the Dynamic I
 
 - Recently deleted, snoozes and break lengths do not follow you to another phone.
 - Restore from backup covers tasks and notes that are missing, not older versions of ones you still have.
-- PDF files cannot be attached to notes yet.
+- PDFs open in the installed build. Only the first version of a file is kept: a PDF cannot be edited or marked in the app.
 - Repeats are daily or by weekday; there is no monthly or every-other-day repeat.
 - iOS decides when a closed app may refresh, so a change from another device can take a while to update the reminders and the widget.

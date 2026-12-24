@@ -7,7 +7,7 @@ import { clock, shortDate } from '../../ui/format'
 import { Card, Chip, Inset, NavHeader, Press, Screen, SecondaryButton, T, useDiscardGuard } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
 import { attachmentLimit, noteLinkLimit, noteTasks, starNote, withTasks, type Attachment, type Note } from '../../domain/planner'
-import { discard, pickPhotos, takePhoto } from '../../features/attachments'
+import { discard, pickDocuments, pickPhotos, takePhoto } from '../../features/attachments'
 import { LinkTasks } from '../../features/LinkSheets'
 import { StarButton, TaskTag } from '../../features/TaskNotes'
 import { useNoteDraft } from '../../features/useNoteDraft'
@@ -49,8 +49,8 @@ export default function NoteEditor() {
   const tool = (icon: IconName, label: string, onPress: () => void) => {
     const tint = icon === 'stop' ? colors.danger : colors.primary
     return <Press key={label} label={label} onPress={onPress} style={[neu(colors).raised,
-      { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: radius.md }]}>
-      <MaterialIcons name={icon} size={18} color={tint} />
+      { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: radius.md }]}>
+      <MaterialIcons name={icon} size={20} color={tint} />
       <T v="labelSm" color={tint}>{label}</T>
     </Press>
   }
@@ -88,6 +88,7 @@ export default function NoteEditor() {
         })}
         {tool('photo-library', 'Gallery', () => void pickPhotos(room).then(add, fail))}
         {tool('photo-camera', 'Camera', () => void takePhoto(room).then(add, fail))}
+        {tool('picture-as-pdf', 'PDF', () => void pickDocuments(room).then(add, fail))}
       </View>
     </Card>
     {original && <View>

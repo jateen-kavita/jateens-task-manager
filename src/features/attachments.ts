@@ -2,11 +2,11 @@ import { randomUUID } from 'expo-crypto'
 import { Directory, File, Paths } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
-import type { CloudSession } from '../data/cloud'
+import { CloudError, type CloudSession } from '../data/cloud'
 import { play } from '../platform/sounds'
-import { attachmentLimit, type Attachment, type Plan } from '../domain/planner'
+import { attachmentBytes, attachmentLimit, type Attachment, type Plan } from '../domain/planner'
 
-const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'audio/mp4': 'm4a' }
+const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'audio/mp4': 'm4a', 'application/pdf': 'pdf' }
 const longestSide = 2048
 
 function folder() {
@@ -26,18 +26,19 @@ export function watchAttachments(listener: () => void) {
 const changed = () => listeners.forEach((listener) => listener())
 
 /** Copies a captured file into app storage and describes it for the note. */
-export async function importFile(uri: string, kind: Attachment['kind'], mime: string, seconds?: number): Promise<Attachment> {
+export async function importFile(uri: string, kind: Attachment['kind'], mime: string, seconds?: number, name?: string): Promise<Attachment> {
   const id = randomUUID()
   const target = new File(folder(), id + '.' + extensions[mime])
   await new File(uri).copy(target)
   const size = target.size
-  if (!size || size > attachmentLimit.bytes) {
+  if (!size || size > attachmentBytes(kind)) {
     target.delete()
-    throw new Error(kind === 'audio' ? 'That recording is too long to attach.' : 'That photo is too large to attach.')
+    throw new Error(kind === 'pdf' ? size ? 'That PDF is larger than ' + attachmentLimit.pdf / 1_000_000 + ' MB.' : 'That PDF is empty.' : kind === 'audio' ? 'That recording is too long to attach.' : 'That photo is too large to attach.')
   }
-  const sha256 = (await target.digest('SHA-256')).toLowerCase()
+  const sha256 = await sha(target)
   const item: Attachment = { id, kind, mime, size, sha256, createdAt: Date.now() }
   if (seconds !== undefined) item.seconds = Math.round(seconds)
+  if (name) item.name = name.slice(0, 120)
   return item
 }
 
@@ -56,6 +57,20 @@ export async function pickPhotos(room: number) {
   const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: room, quality: 1 })
   if (result.canceled) return []
   const items = await Promise.all(result.assets.slice(0, room).map(shrink))
+  play('photo')
+  return items
+}
+
+/** Lets the person choose PDFs from Files, iCloud Drive and the like. */
+export async function pickDocuments(room: number) {
+  if (room <= 0) throw new Error('A note can hold ' + attachmentLimit.count + ' attachments.')
+  const picked = await File.pickFileAsync({ multipleFiles: true, mimeTypes: ['application/pdf'] })
+  if (picked.canceled) return []
+  if (picked.result.length > room) throw new Error('A note can hold ' + attachmentLimit.count + ' attachments. There is room for ' + room + ' more.')
+  const items: Attachment[] = []
+  try {
+    for (const file of picked.result) items.push(await importFile(file.uri, 'pdf', 'application/pdf', undefined, decodeURIComponent(file.name).replace(/\.pdf$/i, '')))
+  } catch (error) { discard(items); throw error }
   play('photo')
   return items
 }
@@ -93,32 +108,74 @@ export function uploadAgain(items: Attachment[]) {
 export function clearAttachments() {
   try { const directory = folder(); if (directory.exists) directory.delete() } catch { /* nothing stored */ }
 }
-/** Photos and recordings that have not reached the account yet. */
+/** Photos, recordings and PDFs that have not reached the account yet. */
 export const waitingUploads = (plan: Plan) => {
   try { return plan.notes.flatMap((note) => note.attachments ?? []).filter((item) => fileFor(item).exists && !marker(item.id).exists).length } catch { return 0 }
 }
 
+const sha = async (file: File) => (await file.digest('SHA-256')).toLowerCase()
+const partsOf = (item: Attachment) => Math.ceil(item.size / attachmentLimit.part)
+/** Sends a file, a large one in parts. Returns false while its note has not reached the account yet. */
+async function upload(item: Attachment, file: File, session: CloudSession) {
+  const parts = partsOf(item)
+  if (parts < 2) return session.uploadAttachment(item.id, file, item.mime)
+  const handle = file.open()
+  try {
+    for (let part = 0; part < parts; part++) {
+      handle.offset = part * attachmentLimit.part
+      if (!await session.uploadPart(item.id, part, await handle.readBytes(attachmentLimit.part), item.mime)) return false
+    }
+  } finally { handle.close() }
+  return true
+}
+/** Fetches a file; it only takes its place when it is complete and exactly what was sent. Returns false when it isn't there yet. */
+async function download(item: Attachment, file: File, session: CloudSession) {
+  const arriving = new File(folder(), item.id + '.part')
+  if (arriving.exists) arriving.delete()
+  arriving.create()
+  try {
+    const parts = partsOf(item), handle = arriving.open()
+    try {
+      for (let part = 0; part < parts; part++) {
+        const bytes = await session.downloadAttachment(item.id, parts < 2 ? undefined : part)
+        if (!bytes) return false
+        await handle.writeBytes(bytes)
+      }
+    } finally { handle.close() }
+    if (arriving.size !== item.size || await sha(arriving) !== item.sha256) throw new Error('The download is damaged.')
+    await arriving.move(file)
+    return true
+  } finally {
+    const left = new File(folder(), item.id + '.part')
+    if (left.exists) left.delete()
+  }
+}
+
 let transferring = false
+/** Files that could not be sent or fetched, with the time to try them again. The others go on without them. */
+const waiting = new Map<string, number>()
 /** Uploads new attachments and downloads missing ones after a sync. */
 export async function transferAttachments(plan: Plan, session: CloudSession) {
   if (transferring) return
   transferring = true
   try {
     const referenced = new Set<string>()
-    for (const note of plan.notes) {
-      for (const item of note.attachments ?? []) {
-        referenced.add(item.id)
-        const file = fileFor(item)
+    for (const item of plan.notes.flatMap((note) => note.attachments ?? [])) {
+      referenced.add(item.id)
+      const file = fileFor(item)
+      if ((waiting.get(item.id) ?? 0) > Date.now() || (file.exists && marker(item.id).exists)) continue
+      try {
         if (file.exists) {
-          if (!marker(item.id).exists && await session.uploadAttachment(item.id, file, item.mime)) marker(item.id).create()
-        } else {
-          const bytes = await session.downloadAttachment(item.id)
-          if (bytes) {
-            await file.write(bytes)
-            marker(item.id).create()
-            changed()
-          }
+          if (await upload(item, file, session)) marker(item.id).create()
+        } else if (await download(item, file, session)) {
+          marker(item.id).create()
+          changed()
         }
+        waiting.delete(item.id)
+      } catch (error) {
+        // Without a connection or a login there is no point in going on; anything else is about this file only.
+        if (error instanceof CloudError && ['offline', 'sign-in', 'throttled'].includes(error.code)) throw error
+        waiting.set(item.id, Date.now() + 15 * 60_000)
       }
     }
     // Files of deleted notes stay while the note can still be brought back.

@@ -91,7 +91,7 @@ export function CloudSettings({cloud}: {cloud:WorkspaceControls}) {
     {!!session && cloud.status!=='sign-in' && <AccountActions cloud={cloud}/>}
     {!!session && <SecondaryButton icon="logout" tone="danger" label="Sign out" onPress={()=>{
       const files=waitingUploads(cloud.view!.workspace.plan)
-      Alert.alert('Sign out of Daymark?', (files>0 ? `${files} ${files===1 ? 'photo or recording hasn\'t' : 'photos or recordings haven\'t'} been uploaded yet and will be lost. ` : '')+(pending>0 ? `${pending} ${pending===1 ? 'change hasn\'t' : 'changes haven\'t'} reached your account yet and will be lost. Sync first if you can.` : 'Your tasks and notes stay safe in your account.'), [
+      Alert.alert('Sign out of Daymark?', (files>0 ? `${files} ${files===1 ? 'file hasn\'t' : 'files haven\'t'} been uploaded yet and will be lost. ` : '')+(pending>0 ? `${pending} ${pending===1 ? 'change hasn\'t' : 'changes haven\'t'} reached your account yet and will be lost. Sync first if you can.` : 'Your tasks and notes stay safe in your account.'), [
         {text:'Cancel',style:'cancel'},
         {text:'Sign out',style:'destructive',onPress:()=>action(async()=>{
           const revoked=await cloud.signOut()

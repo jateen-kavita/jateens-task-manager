@@ -43,8 +43,15 @@ function propsFor(plan: Plan, now: number): FocusActivityProps | null {
   const hide = plan.hideTitles !== false
   const paused = session.deadline === null
   const endsAt = session.deadline ?? now + left * 1000
+  const next = paused ? undefined : session.rounds?.[(session.round ?? 0) + 1]
+  const name = (resting: boolean) => resting ? 'Break' : hide ? 'Focus session' : task.title
   return {
-    title: onBreak(session) ? 'Break' : hide ? 'Focus session' : task.title,
+    title: name(onBreak(session)),
+    resting: onBreak(session),
+    nextTitle: next ? name(next.kind === 'break') : '',
+    nextResting: next?.kind === 'break',
+    nextEndsAt: next ? endsAt + next.seconds * 1000 : 0,
+    nextEndsLabel: next ? clock(endsAt + next.seconds * 1000) : '',
     startedAt: paused ? now : session.deadline! - session.plannedSeconds * 1000,
     endsAt,
     paused,

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
-import { addDays, dayStart, isFinished, isSkippedOnce, isSleep, missedRepeats, pastBusy, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, skippedDays, stillRunning, weekProgress, type Task } from '../../domain/planner'
+import { addDays, dayOf, dayStart, isFinished, isSkippedOnce, isSleep, missedRepeats, pastBusy, remainingMinutes, reminderOffsets, repeatsBetween, runningAt, skippedDays, stillRunning, weekProgress, type Task } from '../../domain/planner'
 import { useStore } from '../../features/store'
 import { MissedCard } from '../../features/MissedPlanner'
 import { QuickAdd } from '../../features/QuickAdd'
@@ -94,10 +94,10 @@ export default function PlanScreen() {
   const items: Item[] = [
     ...plan.tasks.filter((task) => task.workAt !== null && task.workAt >= date && task.workAt < end && !isSkippedOnce(task)).map((task) => ({ at: task.workAt!, kind: 'task' as const, task })),
     // Started before midnight and still going on.
-    ...(isToday ? stillRunning(plan.tasks, now).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at } })) : []),
+    ...(isToday ? stillRunning(plan.tasks, now).map(({ task, at }) => ({ at, kind: 'task' as const, task: dayOf(task, at) })) : []),
     // Later occurrences of repeating tasks, so every day they repeat shows them.
-    ...plan.tasks.flatMap((task) => repeatsBetween(task, task.busy ? date : Math.max(date, today), end, plan.tasks).map((at) => ({ at, kind: 'task' as const, task: { ...task, workAt: at }, upcoming: true }))),
-    ...missed.map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at, doneAt: null }, missed: true })),
+    ...plan.tasks.flatMap((task) => repeatsBetween(task, task.busy ? date : Math.max(date, today), end, plan.tasks).map((at) => ({ at, kind: 'task' as const, task: dayOf(task, at), upcoming: true }))),
+    ...missed.map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...dayOf(task, at), workAt: at, doneAt: null }, missed: true })),
     ...pastBusy(plan.tasks, date, end, today).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at, doneAt: null } })),
     // Skipped days stay, crossed out.
     ...skippedDays(plan.tasks, date, end).map(({ task, at }) => ({ at, kind: 'task' as const, task: { ...task, workAt: at, doneAt: null }, skipped: true, once: isSkippedOnce(task) && task.workAt === at })),
