@@ -1,0 +1,33 @@
+name: Real island test (simulator only)
+on: push
+permissions: {contents: write}
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env: {CI: '1'}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version-file: .node-version}
+      - run: npm ci && npx expo prebuild --platform ios --clean
+      - run: |
+          mkdir -p res; set -o pipefail
+          W=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          xcodebuild build -workspace "$W" -scheme Daymark -sdk iphonesimulator -configuration Release -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath dd CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|SUCC|FAIL" | tee res/build.txt
+      - run: |
+          which xcodegen || brew install xcodegen
+          U=$(xcrun simctl list devices available | grep -E "iPhone 18 Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot $U; xcrun simctl bootstatus $U; mkdir -p /tmp/shots
+          xcrun simctl install $U dd/Build/Products/Release-iphonesimulator/Daymark.app
+          cd simtest; xcodegen
+          xcodebuild build-for-testing -project Isl.xcodeproj -scheme Isl -destination "id=$U" -derivedDataPath dd 2>&1 | grep -E "error|SUCC" | tee -a ../res/build.txt
+          xcrun simctl io $U recordVideo --codec h264 --force ../res/island.mov & P=$!
+          sleep 2
+          xcodebuild test-without-building -project Isl.xcodeproj -scheme Isl -destination "id=$U" -derivedDataPath dd -collect-test-diagnostics never 2>&1 | tail -30 | tee ../res/test.txt || true
+          kill -INT $P; wait $P || true
+      - if: always()
+        run: |
+          cp /tmp/shots/*.png res/ || true; mkdir /tmp/r; mv res /tmp/r/; cd /tmp/r; git init -q; git add -A
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm results
+          git push -f https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY HEAD:refs/heads/test/island-real-results
