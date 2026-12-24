@@ -72,7 +72,7 @@ export default function Welcome() {
     </Card>
 
     <View style={{ height: 24 }} />
-    {plan.session && <SecondaryButton label="Resume focus session" icon="play-arrow" tone="primary" onPress={() => router.push('/focus')} />}
+    {plan.session && <SecondaryButton label="Open focus session" icon="timer" tone="primary" onPress={() => router.push('/focus')} />}
     <PrimaryButton label="Open Now" icon="arrow-forward" onPress={() => enter('/(tabs)/now')} />
     <View style={{ flexDirection: 'row', gap: 12 }}>
       <SecondaryButton label="View Calendar" style={{ flex: 1 }} onPress={() => enter('/(tabs)/calendar')} />
