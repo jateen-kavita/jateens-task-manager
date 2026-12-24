@@ -101,5 +101,4 @@ Migration `006_api_keys` adds the `api_keys` table (`owner_id`, `name`,
 `key_hash`, `created_at`, `last_used_at`, `revoked_at`) and grants the
 runtime role select, insert and update on it. It runs through the normal
 provisioning command on staging first, then through the existing
-production migration gate — no key is ever committed, and no production
-deploy is part of this change.
+production migration gate. No key is ever committed.

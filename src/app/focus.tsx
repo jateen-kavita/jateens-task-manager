@@ -104,10 +104,8 @@ export default function Focus() {
       {resting && !finished ? <View style={{ flexDirection: 'row', gap: 10, alignSelf: 'stretch' }}>
         <SecondaryButton style={{ flex: 2 }} icon="skip-next" tone="primary" label="Skip break" onPress={() => void endBreak()} />
         <SecondaryButton style={{ flex: 1 }} icon="add" label="5 min" onPress={() => void addBreak(5)} />
-      </View> : finished ? <View style={{ alignSelf: 'stretch', gap: 10 }}>
-        <PrimaryButton label="Mark as done" icon="check" onPress={markDone} />
-        <SecondaryButton label="Reschedule remaining work" icon="event-repeat" tone="primary" onPress={() => router.push('/replan')} />
-      </View> : <View style={{ flexDirection: 'row', gap: 10, alignSelf: 'stretch' }}>
+      </View> : finished ? <SecondaryButton style={{ alignSelf: 'stretch' }} label="Reschedule remaining work" icon="event-repeat" tone="primary" onPress={() => router.push('/replan')} />
+        : <View style={{ flexDirection: 'row', gap: 10, alignSelf: 'stretch' }}>
         <SecondaryButton style={{ flex: 2 }} icon={paused ? 'play-arrow' : 'pause'} label={paused ? 'Resume' : 'Pause'} onPress={() => void togglePause()} />
         <SecondaryButton style={{ flex: 1 }} icon="stop" label="End" tone="danger" onPress={() => setEnding(true)} />
       </View>}

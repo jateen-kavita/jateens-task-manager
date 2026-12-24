@@ -1,6 +1,6 @@
 # Daymark
 
-An iPhone task planner built with Expo. Tasks and notes live in a local SQLite workspace and sync to a Netlify API backed by Neon Postgres.
+An iPhone task planner built with Expo. Tasks and notes are saved on the phone in SQLite and sync to a Netlify API backed by Neon Postgres.
 
 ## Layout
 
@@ -26,7 +26,11 @@ Put `EXPO_PUBLIC_API_URL` (the staging API) in `.env.local`. To add sample data,
 - `main`: the app and all source.
 - `staging-api` / `production-api`: API-only branches that Netlify deploys to the staging and production sites. Don't open pull requests from them into `main`.
 
-See [docs/cloud-sync.md](docs/cloud-sync.md) for how sync works.
+## Documentation
+
+- [docs/app-guide.md](docs/app-guide.md): the complete guide to features, rules, code, data, API and releases
+- [docs/cloud-sync.md](docs/cloud-sync.md): how sync works
+- [docs/muse-api-key.md](docs/muse-api-key.md): Muse's access
 
 ## Build the IPA
 
