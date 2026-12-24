@@ -1,0 +1,9 @@
+/Users/runner/work/jateens-task-manager/jateens-task-manager/W/W.swift:24:170: warning: 'animation' was deprecated in iOS 15.0: Use withAnimation or animation(_:value:) instead. [#DeprecatedDeclaration]
+   |                                                                                                                                                                          `- warning: 'animation' was deprecated in iOS 15.0: Use withAnimation or animation(_:value:) instead. [#DeprecatedDeclaration]
+/Users/runner/work/jateens-task-manager/jateens-task-manager/W/W.swift:25:128: warning: 'animation' was deprecated in iOS 15.0: Use withAnimation or animation(_:value:) instead. [#DeprecatedDeclaration]
+   |                                                                                                                                `- warning: 'animation' was deprecated in iOS 15.0: Use withAnimation or animation(_:value:) instead. [#DeprecatedDeclaration]
+/Users/runner/work/jateens-task-manager/jateens-task-manager/W/W.swift:26:102: warning: 'animation' was deprecated in iOS 15.0: Use withAnimation or animation(_:value:) instead. [#DeprecatedDeclaration]
+   |                                                                                                      `- warning: 'animation' was deprecated in iOS 15.0: Use withAnimation or animation(_:value:) instead. [#DeprecatedDeclaration]
+2026-12-24 06:42:50.004 appintentsmetadataprocessor[3908:16708] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+2026-12-24 06:42:53.741 appintentsmetadataprocessor[3929:16911] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** TEST BUILD SUCCEEDED **

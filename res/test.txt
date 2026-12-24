@@ -1,0 +1,30 @@
+    t =    20.12s         Find the Application 'com.apple.springboard'
+    t =    22.03s     Wait for com.apple.springboard to idle
+    t =    34.34s Added attachment named 'Screenshot of main screen (ID 1).png'
+    t =    34.35s Pressing Home button
+    t =    37.04s Pressing lock button
+    t =    42.94s Pressing lock button
+    t =    52.41s Tear Down
+Test Case '-[IslUI.U testIsland]' passed (54.799 seconds).
+Test Suite 'U' passed at 2026-12-24 06:44:31.106.
+	 Executed 1 test, with 0 failures (0 unexpected) in 54.799 (54.806) seconds
+Test Suite 'IslUI.xctest' passed at 2026-12-24 06:44:31.107.
+	 Executed 1 test, with 0 failures (0 unexpected) in 54.799 (54.807) seconds
+Test Suite 'All tests' passed at 2026-12-24 06:44:31.107.
+	 Executed 1 test, with 0 failures (0 unexpected) in 54.799 (54.812) seconds
+2026-12-24 06:44:31.729 xcodebuild[4396:17899] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 06:44:31.737 xcodebuild[4396:17899] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 06:44:31.777 xcodebuild[4396:17899] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 06:44:31.893 xcodebuild[4396:17899] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 06:44:31.894 xcodebuild[4396:17899] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 06:44:31.898 xcodebuild[4396:17899] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-24 06:44:32.281 xcodebuild[4396:17899] [MT] IDETestOperationsObserverDebug: 91.628 elapsed -- Testing started completed.
+2026-12-24 06:44:32.281 xcodebuild[4396:17899] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-24 06:44:32.281 xcodebuild[4396:17899] [MT] IDETestOperationsObserverDebug: 91.628 sec, +91.628 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/jateens-task-manager/jateens-task-manager/dd/Logs/Test/Test-Isl-2026.12.24_06-42-59-+0000.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
