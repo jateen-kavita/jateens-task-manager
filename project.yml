@@ -12,6 +12,7 @@ targets:
     type: app-extension
     platform: iOS
     sources: [W, Shared]
+    settings: {base: {PRODUCT_BUNDLE_IDENTIFIER: test.isl.Isl.W}}
     info: {path: W/Info.plist, properties: {NSExtension: {NSExtensionPointIdentifier: com.apple.widgetkit-extension}}}
   IslUI:
     type: bundle.ui-testing

@@ -19,7 +19,7 @@ jobs:
       - run: |
           xcrun simctl io $U recordVideo --codec h264 --force island.mov & P=$!
           sleep 2
-          xcodebuild test-without-building -project Isl.xcodeproj -scheme Isl -destination "id=$U" -derivedDataPath dd 2>&1 | tail -30 | tee test.txt || true
+          xcodebuild test-without-building -collect-test-diagnostics never -project Isl.xcodeproj -scheme Isl -destination "id=$U" -derivedDataPath dd 2>&1 | tail -30 | tee test.txt || true
           kill -INT $P; wait $P || true
       - if: always()
         run: |
