@@ -1,0 +1,13 @@
+30863:/Users/runner/work/jateens-task-manager/jateens-task-manager/ios/Pods/Headers/Public/RNWorklets/worklets/Compat/StableApi.h:14:2: error: "Define WORKLETS_STABLE_API_TARGET as a SemVer string in your native build settings to use the Worklets C++ API."
+30864-   14 | #error "Define WORKLETS_STABLE_API_TARGET as a SemVer string in your native build settings to use the Worklets C++ API."
+30865-      |  ^
+30866-1 error generated.
+30867-
+--
+30935:** BUILD FAILED **
+30936-
+30937-
+30938:The following build commands failed:
+30939-	CompileC /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/Build/Intermediates.noindex/Pods.build/Release-iphonesimulator/ExpoModulesWorkletsAdapter.build/Objects-normal/arm64/ExpoWorkletsBridgeProvider.o /Users/runner/work/jateens-task-manager/jateens-task-manager/node_modules/expo-modules-core/ios/WorkletsAdapter/ExpoWorkletsBridgeProvider.mm normal arm64 objective-c++ com.a
+30940-	Building workspace Daymark with scheme Daymark and configuration Release
+30941-(2 failures)

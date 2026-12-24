@@ -1,0 +1,40 @@
+SwiftExplicitDependencyGeneratePcm arm64 /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/SDKExplicitPrecompiledModules/Metal-7MDR9F26T83IMNADS2AXQETA0.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/SDKExplicitPrecompiledModules/CoreData-AINR7QN4WW3I2G09UV0OAIP86.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/SDKExplicitPrecompiledModules/CoreVideo-CQ2Z43SSRIIOWU5JOTVVJTJK7.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/SDKExplicitPrecompiledModules/CoreMotion-8EIYAMBB58DV2QWE0L4IVYS81.pcm
+
+SwiftExplicitDependencyGeneratePcm arm64 /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/SDKExplicitPrecompiledModules/QuartzCore-7RH2L6B2DT5IHVGW1K845H6IV.pcm
+
+PruneExplicitPrecompiledModules /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+
+note: Run script build phase '[CP-User] [RN]Check FBReactNativeSpec' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'React-RCTFBReactNativeSpec' from project 'Pods')
+note: Run script build phase '[CP-User] [Hermes] Replace Hermes for the right configuration, if needed' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'hermes-engine' from project 'Pods')
+note: Run script build phase '[CP-User] [RNDeps] Replace React Native Dependencies for the right configuration, if needed' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ReactNativeDependencies' from project 'Pods')
+note: Run script build phase '[CP-User] [RNCore] Replace React Native Core for the right configuration, if needed' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'React-Core-prebuilt' from project 'Pods')
+note: Run script build phase '[CP-User] [Expo] Switch ExpoPrint XCFramework for build configuration' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoPrint' from project 'Pods')
+note: Run script build phase '[CP-User] [Expo] Switch ExpoModulesWorklets XCFramework for build configuration' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoModulesWorklets' from project 'Pods')
+note: Run script build phase '[CP-User] Build ExpoModulesJSI xcframework' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoModulesJSI' from project 'Pods')
+note: Run script build phase '[CP-User] [Expo] Switch ExpoModulesCore XCFramework for build configuration' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoModulesCore' from project 'Pods')
+note: Run script build phase '[CP-User] [Expo] Switch ExpoImageManipulator XCFramework for build configuration' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoImageManipulator' from project 'Pods')
+note: Run script build phase '[CP-User] [Expo] Switch ExpoFont XCFramework for build configuration' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoFont' from project 'Pods')
+note: Run script build phase '[CP-User] [Expo] Switch ExpoFileSystem XCFramework for build configuration' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoFileSystem' from project 'Pods')
+note: Run script build phase '[Expo] Configure project' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoWidgetsTarget' from project 'Daymark')
+note: Run script build phase '[Expo] Configure project' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'Daymark' from project 'Daymark')
+note: Run script build phase 'Bundle React Native code and images' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'Daymark' from project 'Daymark')
+note: Run script build phase '[CP-User] Build ExpoWidgets Bundle' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoWidgets' from project 'Pods')
+note: Run script build phase '[CP-User] Prepare ExpoWidgets Resources' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'ExpoWidgets' from project 'Pods')
+note: Run script build phase '[CP-User] Generate app.config for prebuilt Constants.manifest' will be run during every build because the option to run the script phase "Based on dependency analysis" is unchecked. (in target 'EXConstants' from project 'Pods')
+** BUILD FAILED **
+
+
+The following build commands failed:
+	CompileC /Users/runner/work/jateens-task-manager/jateens-task-manager/dd/Build/Intermediates.noindex/Pods.build/Release-iphonesimulator/ExpoModulesWorkletsAdapter.build/Objects-normal/arm64/ExpoWorkletsBridgeProvider.o /Users/runner/work/jateens-task-manager/jateens-task-manager/node_modules/expo-modules-core/ios/WorkletsAdapter/ExpoWorkletsBridgeProvider.mm normal arm64 objective-c++ com.apple.c
+	Building workspace Daymark with scheme Daymark and configuration Release
+(2 failures)
