@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
-import { linkableTasks, noteTaskId, notesOf, noteTasks, type Note, type Task } from '../domain/planner'
+import { linkableTasks, noteTaskId, notesOf, noteTasks, starredFirst, type Note, type Task } from '../domain/planner'
 import { matches } from '../domain/search'
 import { relativeDateTime, relativeDay, repeatLabel } from '../ui/format'
 import { Press, PrimaryButton, Sheet, T, Tick } from '../ui/kit'
@@ -40,7 +40,7 @@ function NoteChoices({ task, onClose }: { task: Task; onClose: () => void }) {
   const linked = (note: Note) => noteTasks(note).includes(id)
   // A revision shows its topic's notes by itself.
   const inherited = useMemo(() => new Set(notesOf(plan, task).filter((note) => !noteTasks(note).includes(id)).map((note) => note.id)), [plan, task, id])
-  const shown = plan.notes.filter((note) => !query.trim() || matches(query, note.title, note.body))
+  const shown = starredFirst(plan.notes).filter((note) => !query.trim() || matches(query, note.title, note.body))
   const save = () => {
     const changed = plan.notes.filter((note) => flipped.includes(note.id)), add = changed.filter((note) => !linked(note)), drop = changed.filter(linked)
     if (!changed.length) return onClose()

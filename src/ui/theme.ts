@@ -10,7 +10,7 @@ export const light = {
   danger: '#C82829', dangerSoft: '#FDECEC', onDangerSoft: '#8B1516',
   warning: '#B25E00', warningSoft: '#FEF3E2', onWarningSoft: '#7A3E00',
   success: '#1F7A4C', successSoft: '#E6F6ED', onSuccessSoft: '#115130',
-  scrim: 'rgba(23,24,28,0.38)', tabbar: 'rgba(239,236,230,0.92)', obsidian: '#07080C',
+  star: '#B88000', scrim: 'rgba(23,24,28,0.38)', tabbar: 'rgba(239,236,230,0.92)', obsidian: '#07080C',
   shadow: {
     card: '-6px -6px 14px rgba(255,255,255,0.85), 6px 6px 16px rgba(170,162,146,0.45)',
     raised: '-3px -3px 8px rgba(255,255,255,0.9), 3px 3px 8px rgba(170,162,146,0.45)',
@@ -28,7 +28,7 @@ export const dark: Palette = {
   danger: '#FF8980', dangerSoft: '#3B181C', onDangerSoft: '#FFD6D3',
   warning: '#F5B452', warningSoft: '#362712', onWarningSoft: '#FFE1B5',
   success: '#5EE099', successSoft: '#133022', onSuccessSoft: '#C8F7DC',
-  scrim: 'rgba(7,8,12,0.6)', tabbar: 'rgba(31,35,48,0.92)', obsidian: '#07080C',
+  star: '#F5C451', scrim: 'rgba(7,8,12,0.6)', tabbar: 'rgba(31,35,48,0.92)', obsidian: '#07080C',
   shadow: {
     card: '-5px -5px 12px rgba(255,255,255,0.035), 6px 6px 16px rgba(0,0,0,0.55)',
     raised: '-2px -2px 6px rgba(255,255,255,0.04), 3px 3px 8px rgba(0,0,0,0.5)',

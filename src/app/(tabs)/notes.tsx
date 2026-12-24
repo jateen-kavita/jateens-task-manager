@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -7,9 +7,9 @@ import { useStore } from '../../features/store'
 import { clock, salutation } from '../../ui/format'
 import { Card, Empty, IconTile, Inset, Press, Screen, T, type IconName } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
-import { attachmentLimit, type Attachment } from '../../domain/planner'
+import { attachmentLimit, starredFirst, type Attachment } from '../../domain/planner'
 import { discard, pickPhotos, takePhoto } from '../../features/attachments'
-import { NoteTaskTag } from '../../features/TaskNotes'
+import { NoteTaskTag, StarButton } from '../../features/TaskNotes'
 import { useNoteDraft } from '../../features/useNoteDraft'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
 import { mmss } from '../../ui/format'
@@ -19,13 +19,14 @@ import { SearchField } from '../../ui/SearchField'
 const stamp = (value: number) => new Date(value).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + clock(value)
 
 export default function Notes() {
-  const { plan, now, colors, saveNote, toast, displayName } = useStore()
+  const { plan, now, colors, saveNote, setStar, toast, displayName } = useStore()
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [attached, setAttached] = useState<Attachment[]>([])
   const [query, setQuery] = useState('')
   const searching = !!query.trim()
-  const shown = searching ? searchNotes(plan, query) : plan.notes
+  const shown = starredFirst(searching ? searchNotes(plan, query) : plan.notes)
+  const starred = shown.filter((note) => note.starred).length
   useNoteDraft('instant', { title, body, attachments: attached }, !!(title.trim() || body.trim() || attached.length), (saved) => {
     setTitle(saved.title)
     setBody(saved.body)
@@ -92,11 +93,17 @@ export default function Notes() {
       </View>
     </Card>
 
-    <T v="label" color={colors.muted}>{searching ? (shown.length ? shown.length + (shown.length === 1 ? ' note' : ' notes') : 'No notes match') : 'Recent Notes'}</T>
     {plan.notes.length > 0 && <SearchField value={query} onChange={setQuery} placeholder="Search notes" />}
-    {shown.length ? shown.map((note) => <Press key={note.id} label={note.title || 'Untitled note'}
-      onPress={() => router.push({ pathname: '/note/[id]', params: { id: note.id } })}>
-      <Card style={{ flexDirection: 'row', gap: 12 }}>
+    {searching && <T v="label" color={colors.muted}>{shown.length ? shown.length + (shown.length === 1 ? ' note' : ' notes') : 'No notes match'}</T>}
+    {!searching && starred > 0 && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+      <MaterialIcons name="star" size={17} color={colors.star} />
+      <T v="label" color={colors.muted}>Starred · {starred}</T>
+    </View>}
+    {shown.length ? shown.map((note, i) => <Fragment key={note.id}>
+      {!searching && i === starred && <T v="label" color={colors.muted}>{starred ? 'Other notes' : 'Recent Notes'}</T>}
+      <Card style={{ flexDirection: 'row', gap: 4, paddingRight: 8 }}>
+        <Press label={note.title || 'Untitled note'} style={{ flex: 1, flexDirection: 'row', gap: 12 }}
+          onPress={() => router.push({ pathname: '/note/[id]', params: { id: note.id } })}>
         <IconTile icon="note-text-outline" tint={colors.muted} />
         <View style={{ flex: 1, gap: 3 }}>
           <T v="titleSm" numberOfLines={1}>{note.title || note.body.split('\n')[0] || (note.attachments?.length ? 'Media note' : 'Untitled note')}</T>
@@ -113,8 +120,10 @@ export default function Notes() {
             })}
           </View>}
         </View>
+        </Press>
+        <View style={{ marginTop: -8 }}><StarButton on={!!note.starred} onPress={() => void setStar(note.id, !note.starred)} /></View>
       </Card>
-    </Press>) : searching ? <T v="bodySm" color={colors.muted}>Try another word. Titles and note text are searched.</T>
+    </Fragment>) : searching ? <T v="bodySm" color={colors.muted}>Try another word. Titles and note text are searched.</T>
       : <Empty icon="note-outline" title="No notes yet" body="Quick thoughts, lists and things to remember will appear here." />}
   </Screen>
 }

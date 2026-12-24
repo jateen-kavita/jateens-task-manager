@@ -93,7 +93,7 @@ curl -X POST https://<api host>/v1/tasks/tick -H "Authorization: Bearer <the key
 
 A note may carry `taskId`, the id of the task it belongs to (for a repeating task, the repeating task's own id). Leave the field out for a
 normal note, and keep it when editing a note that has one. A note linked to several tasks has the others in `alsoTasks`, a list of ids; keep
-that too.
+that too. `starred: true` keeps a note at the top of the list; keep it as well.
 
 ## Deploying
 

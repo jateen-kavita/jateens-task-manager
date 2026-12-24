@@ -39,6 +39,8 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
       || !time(updatedAt) || (input.taskId !== undefined && !isId(input.taskId))) return
     const note: Note = { id, title:clean(title).trim(), body:clean(body), updatedAt }
     if (attachments.length) note.attachments = attachments
+    if (input.starred !== undefined && typeof input.starred !== 'boolean') return
+    if (input.starred) note.starred = true
     const also = input.alsoTasks ?? []
     if (!Array.isArray(also) || also.length >= noteLinkLimit || !also.every(isId)) return
     return withTasks(note, [...(input.taskId === undefined ? [] : [input.taskId as string]), ...also as string[]])
