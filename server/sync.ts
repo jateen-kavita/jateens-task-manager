@@ -1,6 +1,6 @@
 import type { PoolClient } from '@neondatabase/serverless'
 import { isId, isKind, sequence, readChange, type BootstrapPage, type Change, type ChangePage, type Mutation, type MutationResult } from '../src/domain/sync.ts'
-import type { Block, Note, Task } from '../src/domain/planner.ts'
+import { isSkippedOnce, type Block, type Note, type Task } from '../src/domain/planner.ts'
 import { database, transaction } from './database.ts'
 import { hash } from './auth.ts'
 
@@ -43,7 +43,7 @@ async function persistTask(client: PoolClient, ownerId: string, id: string, revi
        due_at=excluded.due_at,status=excluded.status,completed_at=excluded.completed_at,
        revision=excluded.revision,focused_seconds=excluded.focused_seconds,updated_at=now(),deleted_at=NULL`,
     [ownerId,id,timestamp(task.workAt),timestamp(task.workAt===null ? null : task.workAt+task.minutes*60_000),
-      timestamp(task.dueAt),task.doneAt===null ? 'open' : 'completed',timestamp(task.doneAt),revision,task.focusedSeconds])
+      timestamp(task.dueAt),task.doneAt===null ? 'open' : isSkippedOnce(task) ? 'skipped' : 'completed',timestamp(isSkippedOnce(task) ? null : task.doneAt),revision,task.focusedSeconds])
   const checklist = task.steps.map((step,position) => ({ id:stepKey(id,step.id), title:step.title, position, done:step.done }))
   await client.query(
     `UPDATE occurrence_checklist_items SET deleted_at=now(), updated_at=now(), revision=$3
@@ -172,4 +172,13 @@ export async function bootstrap(ownerId: string, snapshot: number | null, after:
   const changes=result.rows.slice(0,pageSize).map(readRow)
   const last=changes.at(-1)
   return { changes,snapshot:through,after:result.rows.length>pageSize && last ? last.kind+':'+last.id : null }
+}
+
+/** The newest version of every open task, and of the closed ones planned from `since` on: all that is needed to look at a day. */
+export async function currentTasks(ownerId: string, since: number): Promise<Change[]> {
+  const result=await database().query<ChangeRow>(
+    `SELECT * FROM (SELECT DISTINCT ON(record_id) entity,record_id,revision,sequence,value FROM sync_changes
+       WHERE owner_id=$1 AND entity='task' ORDER BY record_id,sequence DESC) latest
+     WHERE value IS NOT NULL AND (value->>'doneAt' IS NULL OR (value->>'workAt')::numeric>=$2)`,[ownerId,since])
+  return result.rows.map(readRow)
 }

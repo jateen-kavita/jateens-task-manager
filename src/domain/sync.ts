@@ -1,4 +1,4 @@
-import { attachmentLimit, attachmentTypes, noteLinkLimit, reminderLimit, skipLimit, taskColors, withTasks, type Attachment, type Block, type Note, type Task } from './planner.ts'
+import { attachmentBytes, attachmentLimit, attachmentTypes, joinSteps, noteLinkLimit, reminderLimit, skipLimit, taskColors, withTasks, type Attachment, type Block, type Note, type Task } from './planner.ts'
 
 export type SyncKind = 'task' | 'note' | 'block'
 export type SyncValue = Task | Note | Block
@@ -54,6 +54,8 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   const busy = input.busy ?? false
   const color = input.color ?? null
   const skips = input.skips ?? []
+  const carried = input.carried ?? 0
+  if (!integer(carried,0,Number.MAX_SAFE_INTEGER)) return
   if (typeof busy !== 'boolean') return
   if (!Array.isArray(skips) || skips.length > skipLimit || !skips.every(time)) return
   if (color !== null && !taskColors.includes(color as (typeof taskColors)[number])) return
@@ -82,6 +84,7 @@ export function readValue(kind: SyncKind, id: string, input: unknown): SyncValue
   if (color !== null) task.color = color as Task['color']
   // A task that stopped repeating keeps its skipped and missed days.
   if (skips.length) task.skips = [...new Set(skips as number[])].sort((a, b) => a - b)
+  if (carried) task.carried = carried as number
   return task
 }
 
@@ -92,11 +95,14 @@ function readAttachments(input: unknown): Attachment[] | undefined {
   for (const item of input) {
     if (!object(item) || !isId(item.id) || seen.has(item.id) || typeof item.mime !== 'string'
       || attachmentTypes[item.mime] === undefined || item.kind !== attachmentTypes[item.mime]
-      || !integer(item.size,1,attachmentLimit.bytes) || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)
-      || !time(item.createdAt) || (item.seconds !== undefined && !integer(item.seconds,0,86_400))) return
+      || !integer(item.size,1,attachmentBytes(attachmentTypes[item.mime])) || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)
+      || !time(item.createdAt) || (item.seconds !== undefined && !integer(item.seconds,0,86_400))
+      || (item.name !== undefined && !short(item.name,120))) return
     seen.add(item.id)
     const attachment: Attachment = { id:item.id, kind:attachmentTypes[item.mime], mime:item.mime, size:item.size, sha256:item.sha256, createdAt:item.createdAt }
     if (item.seconds !== undefined) attachment.seconds = item.seconds as number
+    const name = clean((item.name ?? '') as string).trim()
+    if (name) attachment.name = name
     parsed.push(attachment)
   }
   return parsed
@@ -145,7 +151,10 @@ export function mergeValues(kind: SyncKind, id: string, base: SyncValue | null |
     let value: unknown
     if (same(m[key], t[key]) || same(m[key], b[key])) value = t[key]
     else if (same(t[key], b[key])) value = m[key]
-    else if (key === 'updatedAt') value = Math.max(m[key] as number, t[key] as number)
+    else if (key === 'steps' && b.steps && m.steps && t.steps) {
+      value = joinSteps(b.steps as Task['steps'], m.steps as Task['steps'], t.steps as Task['steps'])
+      if (!value) return
+    } else if (key === 'updatedAt') value = Math.max(m[key] as number, t[key] as number)
     else if (key === 'focusedSeconds') value = Math.max(0, (m[key] as number) + (t[key] as number) - (b[key] as number))
     else if (key === 'doneAt' && m[key] !== null && t[key] !== null) value = Math.min(m[key] as number, t[key] as number)
     else return
