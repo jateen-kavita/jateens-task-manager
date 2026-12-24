@@ -93,7 +93,7 @@ curl -X POST https://<api host>/v1/tasks/tick -H "Authorization: Bearer <the key
 
 A note may carry `taskId`, the id of the task it belongs to (for a repeating task, the repeating task's own id). Leave the field out for a
 normal note, and keep it when editing a note that has one. A note linked to several tasks has the others in `alsoTasks`, a list of ids; keep
-that too.
+that too. `starred: true` keeps a note at the top of the list; keep it as well.
 
 ## Deploying
 
@@ -101,5 +101,4 @@ Migration `006_api_keys` adds the `api_keys` table (`owner_id`, `name`,
 `key_hash`, `created_at`, `last_used_at`, `revoked_at`) and grants the
 runtime role select, insert and update on it. It runs through the normal
 provisioning command on staging first, then through the existing
-production migration gate — no key is ever committed, and no production
-deploy is part of this change.
+production migration gate. No key is ever committed.
