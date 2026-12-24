@@ -3,7 +3,7 @@ import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialIcons } from '@expo/vector-icons'
 import { randomUUID } from 'expo-crypto'
-import { alignRepeat, minutesBetween, dayOf, dayStart, isSkipped, isSkippedOnce, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
+import { alignRepeat, minutesBetween, dayOf, dayStart, isSkipped, lastStep, isSkippedOnce, isSleep, minutesUntilLabel, reminderLimit, reminderOffsets, reminderTimes, remainingMinutes, taskColor, taskColors, withReminders, type Repeat, type Task } from '../domain/planner'
 import { DateTimeSheet } from '../ui/DateTimeSheet'
 import { clock, minutesLabel, progress, endLabel, relativeDateTime, dayInText } from '../ui/format'
 import { useDiscardGuard, Card, Check, Chip, Field, IconTile, Inset, NavHeader, Press, Row, Screen, SecondaryButton, Segmented, SlideAction, T, Toggle } from '../ui/kit'
@@ -123,13 +123,18 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
 
   const close = () => router.back()
 
+  // Ticking the last step ticks the task too. It waits for the step to be saved, then goes the way of the tick at the top.
+  const [finished, setFinished] = useState(false)
+  useEffect(() => { if (finished) { setFinished(false); toggleDone() } }, [finished])
+
   function toggle(stepId: string) {
+    const last = !isNew && !skipped && !skippedOnce && lastStep(draft, stepId, plan.session)
     const steps = draft.steps.map((item) => item.id === stepId ? { ...item, done: !item.done } : item)
     if (!isNew && baseline && baseline.steps.some((item) => item.id === stepId)) {
       // Checklist ticks on a saved task apply immediately, like a real checklist.
-      void toggleStep(draft.id, stepId)
+      void toggleStep(draft.id, stepId).then((ok) => { if (ok && last) setFinished(true) })
       setBaseline({ ...baseline, steps: baseline.steps.map((item) => item.id === stepId ? { ...item, done: !item.done } : item) })
-    }
+    } else if (last) setFinished(true)
     setDraft({ ...draft, steps })
   }
 
@@ -359,8 +364,8 @@ export function TaskForm({ original, initialWorkAt = null, day = null }: { origi
           return <View key={color} style={{ width: '20%', alignItems: 'center' }}>
             <Press label={color + ' colour'} haptic="select" selected={on} onPress={() => update({ color })}
               style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: on ? tints[color].solid : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-              <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: tints[color].soft, borderWidth: 2, borderColor: tints[color].solid, alignItems: 'center', justifyContent: 'center' }}>
-                {on && <MaterialIcons name="check" size={18} color={tints[color].on} />}
+              <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: tints[color].tile, borderWidth: 2, borderColor: tints[color].solid, alignItems: 'center', justifyContent: 'center' }}>
+                {on && <MaterialIcons name="check" size={18} color={colors.scheme === 'dark' ? tints[color].sign : tints[color].on} />}
               </View>
             </Press>
           </View>

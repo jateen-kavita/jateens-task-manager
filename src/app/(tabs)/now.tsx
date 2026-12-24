@@ -144,8 +144,8 @@ function CurrentCard({ task, now, focused, onStart, onDone }: { task: Task; now:
         <T v="headline">{task.title}</T>
         <T v="mono" color={colors.muted}>{slot ? clock(task.workAt!) + ' – ' + clock(end!) + ' · ' : ''}{minutesLabel(left)} left</T>
       </Press>
-      <View style={[neu(colors).raised, styles.badge, { backgroundColor: tint.soft }]}>
-        <MaterialCommunityIcons name={focused ? 'timer-sand' : 'timer-outline'} size={32} color={tint.solid} />
+      <View style={[neu(colors).raised, styles.badge, { backgroundColor: tint.tile }]}>
+        <MaterialCommunityIcons name={focused ? 'timer-sand' : 'timer-outline'} size={32} color={tint.sign} />
       </View>
     </View>
     {slot && <ProgressBar value={(now - task.workAt!) / (task.minutes * 60_000) * 100} />}

@@ -78,7 +78,7 @@ export function ChaseBar({ value: raw }: { value: number }) {
   return <View accessible accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
     onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ height: 36, justifyContent: 'flex-end' }}>
     <View style={{ height: 8, borderRadius: 4, backgroundColor: colors.inset, overflow: 'hidden', marginBottom: 4 }}>
-      <Animated.View style={{ height: 8, borderRadius: 4, backgroundColor: colors.primary,
+      <Animated.View style={{ height: 8, borderRadius: 4, backgroundColor: colors.fill,
         width: fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }) }} />
     </View>
     {!running && <SleepingCat height={sleep} style={{ position: 'absolute', right: -sleepWidth * 0.25, bottom: 8 }} />}

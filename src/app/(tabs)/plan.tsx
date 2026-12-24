@@ -38,7 +38,7 @@ function WeekRow({ week, today, last }: { week: ReturnType<typeof weekProgress>[
         <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center',
           backgroundColor: state === 'done' ? tint.solid : state === 'missed' ? colors.dangerSoft : 'transparent',
           borderWidth: state === 'open' || state === 'off' ? 1.5 : 0, borderColor: day === today ? colors.primary : colors.faint }}>
-          {state === 'done' ? <MaterialIcons name="check" size={16} color={colors.scheme === 'light' ? '#FFFFFF' : '#1B1E28'} />
+          {state === 'done' ? <MaterialIcons name="check" size={16} color={colors.scheme === 'light' ? '#FFFFFF' : colors.canvas} />
             : state === 'missed' ? <MaterialIcons name="close" size={15} color={colors.danger} /> : null}
         </View>
       </View>)}

@@ -62,6 +62,12 @@ export const attachmentLimit = { count: 12, bytes: 4_000_000 }
 export const attachmentTypes: Record<string, Attachment['kind']> = {
   'image/jpeg': 'image', 'image/png': 'image', 'image/heic': 'image', 'audio/mp4': 'audio',
 }
+/**
+ * Whether ticking step `id` finishes an open task: it was the last one left. Not while a focus session runs on the task; there
+ * only the swipe marks it done, so the timer never stops by itself.
+ */
+export const lastStep = (task: Pick<Task, 'id' | 'steps' | 'doneAt'>, id: string, session: Session | null) => task.doneAt === null && session?.taskId !== task.id
+  && task.steps.some((step) => step.id === id && !step.done) && task.steps.every((step) => step.done || step.id === id)
 export type Session = {
   taskId: string
   plannedSeconds: number
@@ -314,6 +320,7 @@ export function occurrenceId(id: string, at: number) {
 }
 /** Remembered per item: working out an id is slow, and items are never changed in place. */
 const copyChecks = new WeakMap<Task, Map<string, boolean>>()
+const allTicked = (task: Task) => task.steps.length > 0 && task.steps.every((step) => step.done)
 /** Whether `item` is the ticked (or reopened) day of the repeating task `id`. */
 export function isCopyOf(item: Task, id: string) {
   if (item.repeat || item.workAt === null) return false
@@ -520,11 +527,12 @@ export function completeInList(tasks: Task[], id: string, now: number, at?: numb
   const finishedId = occurrenceId(id, day)
   if (day !== task.workAt && tasks.some((item) => item.doneAt !== null && isCopyOf(item, id) && dayStart(item.workAt!) === dayStart(day))) return tasks
   const { repeat: _repeat, reminders: _, remindBefore: __, skips: ___, ...rest } = task
-  // Work recorded so far belongs to the open day; another day starts clean.
+  // Work recorded so far belongs to the open day; another day starts clean. A checklist ticked to the end belongs to the day it finished.
+  const whole = day !== task.workAt && allTicked(task)
   const finished: Task = { ...rest, id: finishedId, workAt: day, doneAt: now, dueAt: task.dueAt === null ? null : task.dueAt + (day - task.workAt),
-    ...(day === task.workAt ? {} : { focusedSeconds: 0, steps: task.steps.map((step) => ({ ...step, done: false })) }) }
+    ...(day === task.workAt ? {} : { focusedSeconds: 0, steps: task.steps.map((step) => ({ ...step, done: whole })) }) }
   const others = tasks.filter((item) => item.id !== finishedId)
-  if (day !== task.workAt) return [...others, finished]
+  if (day !== task.workAt) return [...others.map((item) => item.id === id && whole ? { ...item, steps: item.steps.map((step) => ({ ...step, done: false })) } : item), finished]
   return [...others.map((item) => item.id === id ? advance(others, task, now) : item), finished]
 }
 /** A repeating task moved on from its open day, past any day that was already ticked or skipped. */
@@ -765,9 +773,11 @@ export function undoTick(tasks: Task[], before: Task, at: number | null): Task[]
   if (!series?.repeat || series.workAt === null) return tasks.map((item) => item === finished ? reopen(item) : item)
   // Only the tick is taken back: a new name, time or colour given since then stays.
   const workAt = onDay(series.workAt, before.workAt), ticked = new Map(before.steps.map((step) => [step.id, step.done]))
-  return tasks.filter((item) => item.id !== finishedId).map((item) => item.id !== before.id || at !== before.workAt ? item : { ...item, workAt,
+  const steps = (item: Task) => item.steps.map((step) => ({ ...step, done: ticked.get(step.id) ?? step.done }))
+  if (at !== before.workAt) return tasks.filter((item) => item !== finished).map((item) => item === series && allTicked(before) ? { ...item, steps: steps(item) } : item)
+  return tasks.filter((item) => item.id !== finishedId).map((item) => item.id !== before.id ? item : { ...item, workAt,
     dueAt: item.dueAt === null ? null : item.dueAt - (item.workAt! - workAt), focusedSeconds: finished.focusedSeconds,
-    steps: item.steps.map((step) => ({ ...step, done: ticked.get(step.id) ?? step.done })) })
+    steps: steps(item) })
 }
 /** Ticks every sleep whose end has passed, at the time it ended. Returns the same plan when there is nothing to tick. */
 export function tickSleep(plan: Plan, now: number): Plan {

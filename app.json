@@ -80,7 +80,7 @@
           "backgroundColor": "#EFECE6",
           "dark": {
             "image": "./assets/images/icon.png",
-            "backgroundColor": "#1B1E28"
+            "backgroundColor": "#16151D"
           }
         }
       ],

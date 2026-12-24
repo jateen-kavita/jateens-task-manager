@@ -4,9 +4,10 @@ import type { Area, TaskColor } from '../domain/planner'
 
 export const light = {
   scheme: 'light' as 'light' | 'dark',
-  canvas: '#EFECE6', raised: '#EFECE6', inset: '#EAE6DE', low: '#F4F1EB', high: '#DDD8CC',
+  canvas: '#EFECE6', /** Pop-ups. */ sheet: '#EFECE6', /** Cards. */ raised: '#EFECE6', /** Buttons and tiles on a card. */ button: '#EFECE6', inset: '#EAE6DE', low: '#F4F1EB', high: '#DDD8CC',
   ink: '#17181C', muted: '#545560', faint: '#737480', line: '#DCD7CC',
-  primary: '#5B53C7', onPrimary: '#FFFFFF', primarySoft: '#E8E6FA', onPrimarySoft: '#241E78',
+  /** `primary` is for text, icons and lines; `fill` for purple areas, with `onPrimary` on top. */
+  primary: '#5B53C7', fill: '#5B53C7', onPrimary: '#FFFFFF', primarySoft: '#E8E6FA', onPrimarySoft: '#241E78',
   danger: '#C82829', dangerSoft: '#FDECEC', onDangerSoft: '#8B1516',
   warning: '#B25E00', warningSoft: '#FEF3E2', onWarningSoft: '#7A3E00',
   success: '#1F7A4C', successSoft: '#E6F6ED', onSuccessSoft: '#115130',
@@ -20,20 +21,24 @@ export const light = {
   },
 }
 export type Palette = typeof light
+/**
+ * Dark is built on its own, not turned around from light. Shadows barely show on black, so depth comes from surfaces that get
+ * lighter as they come closer: canvas, inset, sheet, card, button. The greys lean to violet, the text is the cream of the light theme.
+ */
 export const dark: Palette = {
   scheme: 'dark',
-  canvas: '#1B1E28', raised: '#1F2330', inset: '#161922', low: '#1B1E28', high: '#2A2F40',
-  ink: '#F4F3EE', muted: '#B4B8C4', faint: '#979BAB', line: '#343A4D',
-  primary: '#8982F9', onPrimary: '#13103D', primarySoft: '#262352', onPrimarySoft: '#E5E2FF',
-  danger: '#FF8980', dangerSoft: '#3B181C', onDangerSoft: '#FFD6D3',
-  warning: '#F5B452', warningSoft: '#362712', onWarningSoft: '#FFE1B5',
-  success: '#5EE099', successSoft: '#133022', onSuccessSoft: '#C8F7DC',
-  star: '#F5C451', scrim: 'rgba(7,8,12,0.6)', tabbar: 'rgba(31,35,48,0.92)', obsidian: '#07080C',
+  canvas: '#16151D', sheet: '#1E1D27', raised: '#252430', button: '#343243', inset: '#1D1C27', low: '#1E1D27', high: '#403D51',
+  ink: '#F5F2EC', muted: '#B8B4C2', faint: '#A09CAC', line: '#393747',
+  primary: '#ABA4FF', fill: '#6C63DF', onPrimary: '#FFFFFF', primarySoft: '#35315C', onPrimarySoft: '#E4E1FF',
+  danger: '#FF9E97', dangerSoft: '#44282D', onDangerSoft: '#FFE0DD',
+  warning: '#F7C274', warningSoft: '#40321F', onWarningSoft: '#FFE9C9',
+  success: '#84DBA6', successSoft: '#21392D', onSuccessSoft: '#D8F7E3',
+  star: '#FFD166', scrim: 'rgba(6,5,10,0.62)', tabbar: 'rgba(44,42,56,0.95)', obsidian: '#07080C',
   shadow: {
-    card: '-5px -5px 12px rgba(255,255,255,0.035), 6px 6px 16px rgba(0,0,0,0.55)',
-    raised: '-2px -2px 6px rgba(255,255,255,0.04), 3px 3px 8px rgba(0,0,0,0.5)',
-    inset: 'inset 3px 3px 7px rgba(0,0,0,0.55), inset -2px -2px 6px rgba(255,255,255,0.04)',
-    primary: '3px 5px 14px rgba(0,0,0,0.5), inset 1px 1px 2px rgba(255,255,255,0.3)',
+    card: '0px 10px 24px rgba(0,0,0,0.28), inset 0px 1px 0px rgba(255,255,255,0.05)',
+    raised: '0px 3px 8px rgba(0,0,0,0.26), inset 0px 1px 0px rgba(255,255,255,0.08)',
+    inset: 'inset 0px 2px 5px rgba(0,0,0,0.26), inset 0px 0px 0px 1px rgba(255,255,255,0.1)',
+    primary: '0px 6px 18px rgba(111,102,226,0.36), inset 0px 1px 1px rgba(255,255,255,0.3)',
     edge: 'rgba(255,255,255,0.05)',
   },
 }
@@ -59,9 +64,13 @@ export const type: Record<string, TextStyle> = {
   mono: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
 }
 
-/** Task colours: `solid` for icons and edges, `soft` for fills, `on` for text over the fill. */
-type Tint = { solid: string; soft: string; on: string }
-const tint = (solid: string, soft: string, on: string): Tint => ({ solid, soft, on })
+/**
+ * Task colours: `solid` for icons and edges, `soft` for fills, `on` for text over the fill, and `tile` with `sign` for the small
+ * icon squares. In the dark a tile is a clear pastel with a dark sign, so it stays as fresh as in the light.
+ */
+type Tint = { solid: string; soft: string; on: string; tile: string; sign: string }
+const tint = (solid: string, soft: string, on: string): Tint => ({ solid, soft, on, tile: soft, sign: solid })
+const darkTint = (solid: string, soft: string, on: string): Tint => ({ solid, soft, on, tile: solid, sign: dark.canvas })
 export const taskTints: Record<Palette['scheme'], Record<TaskColor, Tint>> = {
   light: {
     violet: tint('#5B53C7', '#DAD6FA', '#241E78'), blue: tint('#2563EB', '#CFE0FD', '#123A7A'), teal: tint('#0B7F75', '#BFEBE4', '#0B4A45'),
@@ -69,15 +78,22 @@ export const taskTints: Record<Palette['scheme'], Record<TaskColor, Tint>> = {
     red: tint('#C93434', '#FBCFCB', '#7E1717'), pink: tint('#C2327F', '#F9CDE4', '#7A1650'), brown: tint('#7D5034', '#E3CDBB', '#4F2F1B'),
     slate: tint('#555E6C', '#D0D6DF', '#2A323D'),
   },
+  // Clear, evenly bright fills: darker ones turn brown and maroon on a dark card.
   dark: {
-    violet: tint('#8982F9', '#342F70', '#E5E2FF'), blue: tint('#6FA3FF', '#1E3A6B', '#D6E5FF'), teal: tint('#3CC9BA', '#144A46', '#C9F7F0'),
-    green: tint('#5EE099', '#1B4A30', '#C8F7DC'), yellow: tint('#F0CB4B', '#4D3F0E', '#FFF0B8'), orange: tint('#F9A45C', '#57320F', '#FFE0C2'),
-    red: tint('#FF8980', '#5A2226', '#FFD6D3'), pink: tint('#F58AC2', '#56203F', '#FFD6EB'), brown: tint('#D0A183', '#46301F', '#F3DECF'),
-    slate: tint('#A8B3C2', '#343D4B', '#E3E9F1'),
+    violet: darkTint('#ABA4FF', '#453F86', '#EAE7FF'),
+    blue: darkTint('#8BB6FF', '#2C4B86', '#DFEBFF'),
+    teal: darkTint('#6BD6C9', '#20605A', '#D3F7F2'),
+    green: darkTint('#84DBA6', '#2A6345', '#D8F7E3'),
+    yellow: darkTint('#EED07A', '#665420', '#FFF2CC'),
+    orange: darkTint('#FFB783', '#754A26', '#FFE7D3'),
+    red: darkTint('#FF9E97', '#75383E', '#FFE0DD'),
+    pink: darkTint('#F7A6CE', '#703458', '#FFE0EF'),
+    brown: darkTint('#DDB79C', '#4C423F', '#F6E6DA'),
+    slate: darkTint('#B7C0CD', '#474F60', '#E8ECF2'),
   },
 }
 /** Sleep: the cat's own beige. */
-export const sleepTint: Record<Palette['scheme'], Tint> = { light: tint('#8A7655', '#E6DCC8', '#4A3E29'), dark: tint('#D3C3A3', '#3B362B', '#F1E9D8') }
+export const sleepTint: Record<Palette['scheme'], Tint> = { light: tint('#8A7655', '#E6DCC8', '#4A3E29'), dark: darkTint('#DECFB2', '#49443D', '#F4ECDC') }
 
 export const radius = { xs: 6, sm: 8, md: 12, lg: 16, xl: 24, full: 999 }
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, page: 16, tabbar: 116, footer: 88 }
@@ -90,14 +106,14 @@ export const areaIcon: Record<Area, 'briefcase-outline' | 'book-open-page-varian
 export const neu = (colors: Palette) => ({
   card: { backgroundColor: colors.raised, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.shadow.edge,
     boxShadow: colors.shadow.card } satisfies ViewStyle,
-  raised: { backgroundColor: colors.raised, borderRadius: radius.md, borderWidth: 1, borderColor: colors.shadow.edge,
+  raised: { backgroundColor: colors.button, borderRadius: radius.md, borderWidth: 1, borderColor: colors.shadow.edge,
     boxShadow: colors.shadow.raised } satisfies ViewStyle,
   inset: { backgroundColor: colors.inset, borderRadius: radius.md, boxShadow: colors.shadow.inset } satisfies ViewStyle,
   /** A selected round chip: purple and pressed into the surface. */
-  pressed: { backgroundColor: colors.primary, borderRadius: radius.full, boxShadow: colors.scheme === 'light'
+  pressed: { backgroundColor: colors.fill, borderRadius: radius.full, boxShadow: colors.scheme === 'light'
     ? 'inset 3px 3px 6px rgba(36,30,120,0.65), inset -2px -2px 5px rgba(170,163,255,0.55), 1px 1px 1px rgba(255,255,255,0.9)'
-    : 'inset 3px 3px 6px rgba(30,24,110,0.7), inset -2px -2px 5px rgba(214,210,255,0.5), 1px 1px 1px rgba(255,255,255,0.06)' } satisfies ViewStyle,
-  primary: { backgroundColor: colors.primary, borderRadius: radius.full, boxShadow: colors.shadow.primary,
+    : 'inset 0px 3px 6px rgba(34,27,120,0.6), inset 0px -1px 2px rgba(200,195,255,0.35)' } satisfies ViewStyle,
+  primary: { backgroundColor: colors.fill, borderRadius: radius.full, boxShadow: colors.shadow.primary,
     experimental_backgroundImage: colors.scheme === 'light'
-      ? 'linear-gradient(145deg, #6860D6, #4E46B8)' : 'linear-gradient(145deg, #9A94FF, #7A72EE)' } as ViewStyle,
+      ? 'linear-gradient(145deg, #6860D6, #4E46B8)' : 'linear-gradient(145deg, #6F66E0, #574EC6)' } as ViewStyle,
 })

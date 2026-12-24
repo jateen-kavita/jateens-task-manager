@@ -53,7 +53,7 @@ export default function Notifications() {
 
     {preview && <>
       <T v="label" color={colors.muted}>Next alert preview</T>
-      <View style={{ backgroundColor: colors.scheme === 'light' ? 'rgba(255,255,255,0.7)' : 'rgba(42,47,64,0.9)', borderRadius: 22, padding: 14, gap: 10, boxShadow: colors.shadow.raised }}>
+      <View style={{ backgroundColor: colors.scheme === 'light' ? 'rgba(255,255,255,0.7)' : colors.button, borderRadius: 22, padding: 14, gap: 10, boxShadow: colors.shadow.raised }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <View style={[neu(colors).primary, { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' }]}>
             <MaterialIcons name="check" size={14} color={colors.onPrimary} />
