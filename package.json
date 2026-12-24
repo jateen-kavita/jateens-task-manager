@@ -11,7 +11,7 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
     "@netlify/blobs": "^11.1.15",
-    "@netlify/functions": "^4.0.0"
+    "@netlify/functions": "^7.1.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

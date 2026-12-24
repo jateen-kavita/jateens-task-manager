@@ -6,7 +6,7 @@ Netlify deploys the API-only `staging-api` and `production-api` branches to two 
 
 ## What syncs
 
-Tasks, notes and busy blocks. A note carries its star, its linked tasks and the list of its photos and voice notes; the files themselves are uploaded separately after the note. The running focus session, break lengths, revision days, theme, sounds, snoozes and Recently deleted stay on the phone.
+Tasks, notes and busy blocks. A note carries its star, its linked tasks and the list of its photos, voice notes and PDFs; the files themselves are uploaded separately after the note. The running focus session, break lengths, revision days, theme, sounds, snoozes and Recently deleted stay on the phone.
 
 ## How a change travels
 
@@ -38,4 +38,5 @@ EXPO_PUBLIC_API_URL=https://jateens-daymark-staging.netlify.app npm run preview:
 - Refreshing a session returns a new 15-minute access token and keeps the same refresh token, so a lost answer cannot sign a phone out. Sign-out and a password change still revoke it.
 - New passwords need 8 to 72 characters. Older six-character passwords keep working until they are changed.
 - `netlify/functions/backup.ts` runs every night at 2:00 AM IST. It saves each account's tasks, notes and blocks as `<account id>/<YYYY-MM-DD>.json.gz` in the Netlify Blobs store `daily-backups`, outside Neon, and keeps 30 days. Photos and voice notes are in the store `note-attachments`.
+- One account that fails does not stop the others. The same run removes files of deleted accounts that could not be removed at the time; they are listed in the `account-cleanup` store.
 - **Settings → Restore from backup** adds back tasks and notes that are missing now. It uses `GET /v1/backups` and `GET /v1/backups/<day>`, which need a signed-in session. Deleting the account deletes its backups.

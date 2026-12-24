@@ -28,18 +28,22 @@ export type Task = {
   color?: TaskColor
   /** Days of a repeating task that were left out on purpose (any time on that day): never shown, never missed. */
   skips?: number[]
+  /** Of `focusedSeconds`, what was worked before the rest was planned again: `minutes` is then only that rest. Omitted when there is none. */
+  carried?: number
 }
 /** `days` are weekdays (0 = Sunday … 6 = Saturday). */
 export type Repeat = { every: 'day' } | { every: 'week'; days: number[] }
 export type Block = { id: string; title: string; start: number; end: number }
 export type Attachment = {
   id: string
-  kind: 'image' | 'audio'
+  kind: 'image' | 'audio' | 'pdf'
   mime: string
   size: number
   sha256: string
   createdAt: number
   seconds?: number
+  /** What a document was called when it was added. */
+  name?: string
 }
 export type Note = {
   id: string; title: string; body: string; updatedAt: number; attachments?: Attachment[]
@@ -58,10 +62,18 @@ export function starNote(note: Note, on: boolean): Note {
 }
 /** Tasks one note can be linked to. */
 export const noteLinkLimit = 50
-export const attachmentLimit = { count: 12, bytes: 4_000_000 }
+/** `part` is the most that is sent at once: a larger document travels in parts. */
+export const attachmentLimit = { count: 12, bytes: 4_000_000, pdf: 25_000_000, part: 4_000_000 }
+export const attachmentBytes = (kind: Attachment['kind']) => kind === 'pdf' ? attachmentLimit.pdf : attachmentLimit.bytes
 export const attachmentTypes: Record<string, Attachment['kind']> = {
-  'image/jpeg': 'image', 'image/png': 'image', 'image/heic': 'image', 'audio/mp4': 'audio',
+  'image/jpeg': 'image', 'image/png': 'image', 'image/heic': 'image', 'audio/mp4': 'audio', 'application/pdf': 'pdf',
 }
+/**
+ * Whether ticking step `id` finishes an open task: it was the last one left. Not while a focus session runs on the task; there
+ * only the swipe marks it done, so the timer never stops by itself.
+ */
+export const lastStep = (task: Pick<Task, 'id' | 'steps' | 'doneAt'>, id: string, session: Session | null) => task.doneAt === null && session?.taskId !== task.id
+  && task.steps.some((step) => step.id === id && !step.done) && task.steps.every((step) => step.done || step.id === id)
 export type Session = {
   taskId: string
   plannedSeconds: number
@@ -170,9 +182,16 @@ export function blockToTask(block: Block): Task {
 }
 /** Work left in a task. One that was focused for its whole length and is still open starts over. */
 export const remainingMinutes = (task: Task) => {
-  const left = task.minutes - Math.floor(task.focusedSeconds / 60)
+  const left = task.minutes - Math.floor(Math.max(0, task.focusedSeconds - (task.carried ?? 0)) / 60)
   return left > 0 ? left : task.minutes
 }
+/** The rest of a task that was worked on, planned for `workAt`: its slot is as long as what is left, and the time already worked stays on record. */
+export function planRest(task: Task, workAt: number, minutes: number): Task {
+  const { carried: _, ...rest } = task
+  return { ...rest, workAt, minutes, ...(task.focusedSeconds ? { carried: task.focusedSeconds } : {}) }
+}
+/** A deadline that is over before the work even starts. */
+export const dueTooEarly = (task: Pick<Task, 'workAt' | 'dueAt'>) => task.dueAt !== null && task.workAt !== null && task.dueAt < task.workAt
 /** A focus timer that starts now with the whole (remaining) length. */
 export function focusFromNow(task: Task, now: number) {
   const plannedSeconds = remainingMinutes(task) * 60
@@ -240,7 +259,7 @@ export function timeline(plan: Plan, now: number) {
   const all = plan.tasks.filter((task) => !task.doneAt)
   const open = all.filter((task) => !task.busy)
   // The open day of each task, then the coming days of repeating ones (from yesterday, for a turn that runs past midnight).
-  const days = all.filter((task) => task.workAt !== null).flatMap((task) => [task, ...repeatsBetween(task, now - 86_400_000, now + 7 * 86_400_000, plan.tasks).map((workAt) => ({ ...task, workAt }))])
+  const days = all.filter((task) => task.workAt !== null).flatMap((task) => [task, ...repeatsBetween(task, now - 86_400_000, now + 7 * 86_400_000, plan.tasks).map((workAt) => dayOf(task, workAt))])
     .sort((a, b) => a.workAt! - b.workAt!)
   const scheduled = days.filter((task) => !task.busy)
   const session = plan.session
@@ -267,7 +286,7 @@ export function timeline(plan: Plan, now: number) {
 export function comingUp(plan: Plan, now: number, limit: number, except?: string): Task[] {
   return plan.tasks.filter((task) => task.id !== except && !task.doneAt && task.workAt !== null).flatMap((task) => {
     const workAt = task.workAt! > now ? task.workAt! : repeatsBetween(task, now + 1, now + 7 * 86_400_000, plan.tasks)[0]
-    return workAt === undefined ? [] : [{ ...task, workAt }]
+    return workAt === undefined ? [] : [{ ...dayOf(task, workAt), workAt }]
   }).sort((a, b) => a.workAt - b.workAt).slice(0, limit)
 }
 /** The task to go on with after finishing one: the one due now, else the next one today, else one without a time. Not busy time or sleep. */
@@ -280,7 +299,9 @@ export function nextTask(plan: Plan, now: number): Task | null {
 export function repeatsBetween(task: Task, from: number, to: number, tasks: Task[] = []): number[] {
   if (!task.repeat || task.workAt === null || task.doneAt) return []
   const dates: number[] = []
-  let at = task.workAt
+  // Straight to the day before `from`: a task that is never ticked stays open on its first day, however long ago that was.
+  const ahead = Math.round((dayStart(from) - dayStart(task.workAt)) / 86_400_000) - 1
+  let at = ahead > 0 ? addDays(task.workAt, ahead) : task.workAt
   for (let i = 0; i < 400 && at < to; i++) {
     at = nextOccurrence(task.repeat, at, at)
     if (at >= from && at < to) dates.push(at)
@@ -292,24 +313,26 @@ export function repeatsBetween(task: Task, from: number, to: number, tasks: Task
 export const isSkipped = (task: Task, at: number) => !!task.skips?.some((skip) => dayStart(skip) === dayStart(at))
 /** The occurrence an alert at `time` is about: the last one that had started by then, or the open one. */
 export function occurrenceAt(task: Task, time: number, tasks: Task[]): number | null {
-  return repeatsBetween(task, 0, time + 1, tasks).at(-1) ?? task.workAt
+  return repeatsBetween(task, addDays(time, -60), time + 1, tasks).at(-1) ?? task.workAt
 }
 /** Completes a task. A repeating task moves to its next occurrence, today's at the earliest, with a fresh checklist instead of closing. */
 export function completeTask(task: Task, now: number): Task {
   if (!task.repeat || task.workAt === null) return { ...task, doneAt: task.doneAt ?? now }
   const workAt = nextOccurrence(task.repeat, task.workAt, Math.max(dayStart(now) - 1, task.workAt))
-  return { ...task, doneAt: null, focusedSeconds: 0, workAt,
+  const { carried: _, ...rest } = task
+  return { ...rest, doneAt: null, focusedSeconds: 0, workAt,
     dueAt: task.dueAt === null ? null : task.dueAt + (workAt - task.workAt),
     steps: task.steps.map((step) => ({ ...step, done: false })) }
 }
+function hashPart(id: string, at: number, part: number) {
+  let hash = 0x811c9dc5 ^ part
+  const text = part + id + at
+  for (let i = 0; i < text.length; i++) { hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193); hash ^= hash >>> 15 }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
 /** The same occurrence gets the same id on every device, so ticking it twice never leaves two copies. */
 export function occurrenceId(id: string, at: number) {
-  let out = ''
-  for (let part = 0; part < 4; part++) {
-    let hash = 0x811c9dc5 ^ part
-    for (const char of part + id + at) { hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193); hash ^= hash >>> 15 }
-    out += (hash >>> 0).toString(16).padStart(8, '0')
-  }
+  const out = [0, 1, 2, 3].map((part) => hashPart(id, at, part)).join('')
   return [out.slice(0, 8), out.slice(8, 12), '4' + out.slice(13, 16), '8' + out.slice(17, 20), out.slice(20)].join('-')
 }
 /** Remembered per item: working out an id is slow, and items are never changed in place. */
@@ -320,7 +343,7 @@ export function isCopyOf(item: Task, id: string) {
   let checks = copyChecks.get(item)
   if (!checks) copyChecks.set(item, checks = new Map())
   let result = checks.get(id)
-  if (result === undefined) checks.set(id, result = item.id === occurrenceId(id, item.workAt))
+  if (result === undefined) checks.set(id, result = item.id.startsWith(hashPart(id, item.workAt, 0)) && item.id === occurrenceId(id, item.workAt))
   return result
 }
 /** The days of a repeating task that have a copy of their own. Matched by day, so a ticked day still counts after the task's time changed. */
@@ -467,12 +490,14 @@ export function placeMissed(tasks: Task[], moves: { task: Task; at: number; to: 
 }
 /** Items taken away by an undo; they were never really there, so they don't belong in Recently deleted. */
 const unmade = new WeakSet<object>()
+/** A task as text, whatever order its fields are in: syncing puts them in an order of its own. */
+const plain = (task: Task) => JSON.stringify(Object.entries(task).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : 1))
 /** Takes back a change to several tasks: whatever is still as the change left it goes back to how it was before. */
 export function revertTasks(latest: Task[], before: Task[], after: Task[]): Task[] {
   const old = new Map(before.map((task) => [task.id, task])), made = new Map(after.map((task) => [task.id, task]))
   return latest.flatMap((task) => {
     const change = made.get(task.id), was = old.get(task.id)
-    if (!change || change === was || JSON.stringify(change) !== JSON.stringify(task)) return [task]
+    if (!change || change === was || plain(change) !== plain(task)) return [task]
     if (!was) unmade.add(task)
     return was ? [was] : []
   })
@@ -526,6 +551,20 @@ export function completeInList(tasks: Task[], id: string, now: number, at?: numb
   const others = tasks.filter((item) => item.id !== finishedId)
   if (day !== task.workAt) return [...others, finished]
   return [...others.map((item) => item.id === id ? advance(others, task, now) : item), finished]
+}
+/**
+ * Another day than the open one, opened on its own so that ticked steps and focus time belong to that day alone. It is the copy
+ * that ticking the day would make, only still open. Returns the list as it was, and no day, when that day is already closed.
+ */
+export function openDay(tasks: Task[], id: string, at: number): { tasks: Task[]; day: Task | null } {
+  const task = tasks.find((item) => item.id === id)
+  if (!task) return { tasks, day: null }
+  if (!task.repeat || task.workAt === null || dayStart(at) === dayStart(task.workAt)) return { tasks, day: task }
+  const made = tasks.find((item) => isCopyOf(item, id) && dayStart(item.workAt!) === dayStart(at))
+  if (made) return { tasks, day: made.doneAt === null ? made : null }
+  const { repeat: _, skips: __, ...rest } = dayOf(task, at)
+  const day: Task = { ...rest, id: occurrenceId(id, at) }
+  return { tasks: [...tasks, day], day }
 }
 /** A repeating task moved on from its open day, past any day that was already ticked or skipped. */
 function advance(tasks: Task[], task: Task, now: number): Task {
@@ -590,9 +629,10 @@ export function bringBackDay(tasks: Task[], id: string, at: number): Task[] {
     return workAt < task.workAt ? { ...back, workAt, dueAt: task.dueAt === null ? null : task.dueAt - (task.workAt - workAt) } : back
   })
 }
-/** A repeating task as it is on one of its days: that day's time and deadline. Other days than the open one have no focus time yet. */
+/** A repeating task as it is on one of its days: that day's time and deadline. Other days than the open one have no focus time and no ticked steps yet. */
 export const dayOf = (task: Task, at: number): Task => !task.repeat || task.workAt === null || at === task.workAt ? task
-  : { ...task, workAt: at, dueAt: task.dueAt === null ? null : task.dueAt + (at - task.workAt), focusedSeconds: 0 }
+  : { ...task, workAt: at, dueAt: task.dueAt === null ? null : task.dueAt + (at - task.workAt), focusedSeconds: 0,
+    steps: task.steps.some((step) => step.done) ? task.steps.map((step) => ({ ...step, done: false })) : task.steps }
 /** Changes one day of a repeating task: `value` (with an id of its own) takes that day's place, and the other days stay as they are. */
 export function moveDay(tasks: Task[], id: string, at: number, value: Task, now: number): Task[] {
   const { repeat: _, skips: __, ...rest } = value
@@ -816,7 +856,9 @@ export function stillRunning(tasks: Task[], now: number): { task: Task; at: numb
 /** Tasks and notes of a backup that are no longer in the plan. */
 export function missingFrom(plan: Plan, saved: { tasks: Task[]; notes: Note[] }) {
   const ids = new Set([...plan.tasks, ...plan.notes].map((item) => item.id))
-  return { tasks: saved.tasks.filter((task) => !ids.has(task.id)), notes: saved.notes.filter((note) => !ids.has(note.id)) }
+  // A day that was unticked since is not missing: its repeating task still has it. Only a deleted day is.
+  const unticked = (task: Task) => { const series = seriesOf(plan.tasks, task); return !!series && !isSkipped(series, task.workAt!) }
+  return { tasks: saved.tasks.filter((task) => !ids.has(task.id) && !unticked(task)), notes: saved.notes.filter((note) => !ids.has(note.id)) }
 }
 /** Adds back what a backup has and the plan doesn't. Nothing that is there now is changed. */
 export function restoreMissing(plan: Plan, saved: { tasks: Task[]; notes: Note[] }): Plan {
@@ -842,12 +884,33 @@ export function alignRepeat(task: Task): Task {
   const workAt = nextOccurrence(task.repeat, task.workAt, task.workAt)
   return { ...task, workAt, dueAt: task.dueAt === null ? null : task.dueAt + (workAt - task.workAt) }
 }
+/** Two edits of one checklist put together step by step; undefined when both changed the same step in different ways. */
+export function joinSteps(base: Task['steps'], mine: Task['steps'], theirs: Task['steps']): Task['steps'] | undefined {
+  const byId = (steps: Task['steps']) => new Map(steps.map((step) => [step.id, step]))
+  const old = byId(base), here = byId(mine), there = byId(theirs)
+  const same = (a: Task['steps'][number], b: Task['steps'][number]) => a.title === b.title && a.done === b.done
+  const joined: Task['steps'] = []
+  for (const step of theirs) {
+    const was = old.get(step.id), my = here.get(step.id)
+    if (!was) { joined.push(step); continue }
+    if (!my) { if (same(was, step)) continue; return }
+    if (my.title !== was.title && step.title !== was.title && my.title !== step.title) return
+    joined.push({ id: step.id, title: my.title !== was.title ? my.title : step.title, done: my.done !== was.done ? my.done : step.done })
+  }
+  for (const step of mine) if (!there.has(step.id)) {
+    const was = old.get(step.id)
+    if (!was) joined.push(step)
+    else if (!same(was, step)) return
+  }
+  return joined
+}
 /** What was changed here (`mine`, starting from `base`) put on top of a version that changed elsewhere meanwhile (`theirs`). */
 export function rebase<T extends object>(base: T, mine: T, theirs: T): T {
   const b = base as Record<string, unknown>, m = mine as Record<string, unknown>, t = theirs as Record<string, unknown>
   const result: Record<string, unknown> = {}
   for (const key of new Set([...Object.keys(t), ...Object.keys(m)])) {
-    const value = JSON.stringify(m[key]) === JSON.stringify(b[key]) ? t[key] : m[key]
+    const value = JSON.stringify(m[key]) === JSON.stringify(b[key]) ? t[key]
+      : key === 'steps' && b.steps && t.steps ? joinSteps(b.steps as Task['steps'], m.steps as Task['steps'], t.steps as Task['steps']) ?? m.steps : m[key]
     if (value !== undefined) result[key] = value
   }
   return result as T
@@ -910,7 +973,7 @@ export const nextGap = (task: Task) => revisionGaps[Math.min(revisionOf(task.tit
 /** The next revision of a finished task, at `workAt`. It is a study task too, so finishing it asks again. */
 export function revisionTask(task: Task, id: string, workAt: number, minutes = task.minutes): Task {
   const { count, topic } = revisionOf(task.title)
-  const { repeat: _, skips: __, ...rest } = task
+  const { repeat: _, skips: __, carried: ___, ...rest } = task
   const next: Task = { ...rest, id, minutes, title: ('Revision ' + (count + 1) + ' · ' + topic).slice(0, 160).replace(/[\ud800-\udbff]$/, ''), area: 'Study', workAt, dueAt: null, doneAt: null, focusedSeconds: 0,
     color: taskColor(task), steps: task.steps.map((step) => ({ ...step, done: false })) }
   return withReminders(next, reminderOffsets(task).length ? reminderOffsets(task) : [10, 0])

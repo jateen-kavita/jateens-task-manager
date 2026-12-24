@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { URL } from 'node:url'
 import { readdir, readFile } from 'node:fs/promises'
 import { Pool } from '@neondatabase/serverless'
-import { hashPassword, normalizeUsername, validUsername, createApiKey, listApiKeys, revokeApiKey, validApiKeyName } from './auth.ts'
+import { hashPassword, normalizeUsername, validNewPassword, validUsername, createApiKey, listApiKeys, revokeApiKey, validApiKeyName } from './auth.ts'
 
 const environment = process.env.DAYMARK_ENVIRONMENT
 const url = process.env.DATABASE_URL_UNPOOLED
@@ -74,8 +74,8 @@ try {
   } else if (!migrateOnly) {
     const username = normalizeUsername(process.env.DAYMARK_USERNAME ?? '')
     const password = process.env.DAYMARK_PASSWORD ?? ''
-    if (!validUsername(username) || password.length < 12 || password.length > 256) {
-      throw new Error('Supply a valid username and a password of 12–256 characters in the provisioning environment')
+    if (!validUsername(username) || password.length < 12 || !validNewPassword(password)) {
+      throw new Error('Supply a valid username and a password of 12–72 characters in the provisioning environment')
     }
     const passwordHash = await hashPassword(password)
     if (resetPassword) {
