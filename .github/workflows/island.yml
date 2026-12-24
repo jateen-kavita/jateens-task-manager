@@ -14,7 +14,8 @@ jobs:
       - run: |
           mkdir -p res; set -o pipefail
           W=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
-          xcodebuild build -workspace "$W" -scheme Daymark -sdk iphonesimulator -configuration Release -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath dd CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error:|SUCC|FAIL" | tee res/build.txt
+          xcodebuild build -workspace "$W" -scheme Daymark -sdk iphonesimulator -configuration Release -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath dd CODE_SIGN_IDENTITY=- > /tmp/full.log 2>&1 || F=1
+          grep -nE "(error|fatal error): |^error|\\*\\* BUILD|The following build commands failed" -A4 /tmp/full.log | grep -v "export " | cut -c1-400 | head -80 | tee res/build.txt; tail -40 /tmp/full.log | cut -c1-400 > res/tail.txt; gzip -c /tmp/full.log > res/full.log.gz; [ -z "$F" ]
       - run: |
           which xcodegen || brew install xcodegen
           U=$(xcrun simctl list devices available | grep -E "iPhone 18 Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
