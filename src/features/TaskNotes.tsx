@@ -30,7 +30,10 @@ export function TaskNotes({ task }: { task: Task }) {
       <Press label={noteTitle(note)} haptic="select" onPress={() => router.push({ pathname: '/note/[id]', params: { id: note.id } })}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11 }}>
         <View style={{ flex: 1, gap: 2 }}>
-          <T v="titleSm" numberOfLines={1}>{noteTitle(note)}</T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            {note.starred && <MaterialIcons name="star" size={15} color={colors.star} accessibilityLabel="Starred" />}
+            <T v="titleSm" numberOfLines={1} style={{ flexShrink: 1 }}>{noteTitle(note)}</T>
+          </View>
           <T v="mono" color={colors.muted}>{relativeDay(note.updatedAt, now)}, {clock(note.updatedAt)}</T>
           {!!note.title && !!note.body.trim() && <T v="bodySm" color={colors.muted} numberOfLines={1}>{note.body.trim().replace(/\s+/g, ' ')}</T>}
         </View>
@@ -58,6 +61,15 @@ export function TaskTag({ task, onRemove }: { task: Task; onRemove?: () => void 
     </Press>
     {onRemove && <Press label="Unlink from task" haptic="select" onPress={onRemove} style={{ padding: 7 }}><MaterialIcons name="close" size={15} color={tint.solid} /></Press>}
   </View>
+}
+
+/** The star of a note: tap to keep the note at the top, tap again to let it go. */
+export function StarButton({ on, onPress }: { on: boolean; onPress: () => void }) {
+  const { colors } = useStore()
+  return <Press label={on ? 'Remove star' : 'Star this note'} role="checkbox" selected={on} haptic="light" onPress={onPress}
+    style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+    <MaterialIcons name={on ? 'star' : 'star-border'} size={25} color={on ? colors.star : colors.muted} />
+  </Press>
 }
 
 /** The tasks a note is linked to, in the list of notes. */

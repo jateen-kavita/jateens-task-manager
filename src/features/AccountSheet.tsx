@@ -80,7 +80,7 @@ export function AccountActions({ cloud }: { cloud: WorkspaceControls }) {
       <ThemeContext.Provider value={colors}>
         <SafeAreaView style={[styles.sheet, { backgroundColor: colors.canvas }]}>
           <View style={styles.header}>
-            <T v="titleLg" accessibilityRole="header">{deleting ? 'Delete account' : 'Change password'}</T>
+            <T v="headline" accessibilityRole="header">{deleting ? 'Delete account' : 'Change password'}</T>
             <Pressable accessibilityRole="button" onPress={close} hitSlop={10} disabled={working}>
               <T v="label" color={colors.primary}>Cancel</T>
             </Pressable>

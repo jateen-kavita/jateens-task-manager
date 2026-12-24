@@ -6,10 +6,10 @@ import { useStore } from '../../features/store'
 import { clock, shortDate } from '../../ui/format'
 import { Card, Chip, Inset, NavHeader, Press, Screen, SecondaryButton, T, useDiscardGuard } from '../../ui/kit'
 import { neu, radius, type } from '../../ui/theme'
-import { attachmentLimit, noteLinkLimit, noteTasks, withTasks, type Attachment, type Note } from '../../domain/planner'
+import { attachmentLimit, noteLinkLimit, noteTasks, starNote, withTasks, type Attachment, type Note } from '../../domain/planner'
 import { discard, pickPhotos, takePhoto } from '../../features/attachments'
 import { LinkTasks } from '../../features/LinkSheets'
-import { TaskTag } from '../../features/TaskNotes'
+import { StarButton, TaskTag } from '../../features/TaskNotes'
 import { useNoteDraft } from '../../features/useNoteDraft'
 import { AttachmentStrip, useVoiceRecorder } from '../../features/AttachmentBits'
 import { mmss } from '../../ui/format'
@@ -18,7 +18,7 @@ import type { IconName } from '../../ui/kit'
 
 export default function NoteEditor() {
   const { id, task: taskId } = useLocalSearchParams<{ id: string; task?: string }>()
-  const { plan, colors, saveNote, deleteNote, toast } = useStore()
+  const { plan, colors, saveNote, setStar, deleteNote, toast } = useStore()
   const [original] = useState<Note | null>(() => plan.notes.find((note) => note.id === id) ?? null)
   const [draft, setDraft] = useState<Note>(() => original ?? { id: randomUUID(), title: '', body: '', updatedAt: Date.now(), ...(taskId ? { taskId } : {}) })
   const files = draft.attachments ?? []
@@ -55,13 +55,16 @@ export default function NoteEditor() {
     </Press>
   }
   const close = () => router.back()
+  // On a saved note the star counts at once, like in the list; a new note takes it along when it is saved.
+  const starred = !!(original ? plan.notes.find((note) => note.id === original.id) : draft)?.starred
+  const star = () => original ? void setStar(original.id, !starred) : setDraft((note) => starNote(note, !note.starred))
   const ids = noteTasks(draft)
   const linked = plan.tasks.filter((task) => ids.includes(task.id))
   const [linking, setLinking] = useState(false)
 
   return <Screen header={<NavHeader title={original ? 'Note' : 'New Note'} back="Cancel" onBack={close}
-    right={<Press label="Save" onPress={save} disabled={!dirty} style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 16, minHeight: 38, justifyContent: 'center' }]}>
-      <T v="label" color={colors.primary}>Save</T></Press>} />}>
+    rightWidth={124} right={<View style={{ flexDirection: 'row', alignItems: 'center' }}><StarButton on={starred} onPress={star} /><Press label="Save" onPress={save} disabled={!dirty} style={[neu(colors).raised, { borderRadius: radius.full, paddingHorizontal: 16, minHeight: 38, justifyContent: 'center' }]}>
+      <T v="label" color={colors.primary}>Save</T></Press></View>} />}>
     {original && <T v="mono" color={colors.muted}>Edited {shortDate(original.updatedAt)} · {clock(original.updatedAt)}</T>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
       {linked.map((task) => <TaskTag key={task.id} task={task} onRemove={() => setDraft((note) => withTasks(note, noteTasks(note).filter((id) => id !== task.id)))} />)}

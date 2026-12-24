@@ -47,6 +47,14 @@ export type Note = {
   taskId?: string
   /** Further tasks the note is linked to (see noteTasks). Apart from `taskId`, so older versions still understand the first link. */
   alsoTasks?: string[]
+  /** Kept at the top of the notes. */
+  starred?: true
+}
+/** Starred notes first; otherwise in the order they came in. */
+export const starredFirst = <N extends Pick<Note, 'starred'>>(notes: N[]) => [...notes.filter((note) => note.starred), ...notes.filter((note) => !note.starred)]
+export function starNote(note: Note, on: boolean): Note {
+  const { starred: _, ...rest } = note
+  return on ? { ...rest, starred: true } : rest
 }
 /** Tasks one note can be linked to. */
 export const noteLinkLimit = 50
@@ -655,12 +663,12 @@ export function withTasks(note: Note, ids: string[]): Note {
   const [first, ...others] = [...new Set(ids)]
   return { ...rest, ...(first ? { taskId: first } : {}), ...(others.length ? { alsoTasks: others } : {}) }
 }
-/** Notes linked to a task, newest first. A revision also has the notes of its topic and of the topic's other revisions. */
+/** Notes linked to a task, starred ones and then the newest first. A revision also has the notes of its topic and of the topic's other revisions. */
 export const notesOf = (plan: Plan, task: Task) => {
   const ids = new Set([noteTaskId(plan.tasks, task)])
   const { count, topic } = revisionOf(task.title)
   if (count) for (const other of plan.tasks) if (revisionOf(other.title).topic === topic) ids.add(noteTaskId(plan.tasks, other))
-  return plan.notes.filter((note) => noteTasks(note).some((id) => ids.has(id))).sort((a, b) => b.updatedAt - a.updatedAt)
+  return starredFirst(plan.notes.filter((note) => noteTasks(note).some((id) => ids.has(id))).sort((a, b) => b.updatedAt - a.updatedAt))
 }
 /** Links and unlinks notes of one task; the notes themselves stay as they are. */
 export const linkNotes = (notes: Note[], taskId: string, linked: Set<string>, unlinked: Set<string>) => notes.map((note) => {

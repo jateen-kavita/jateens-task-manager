@@ -1,4 +1,4 @@
-import { dayStart, isFinished, isSkippedOnce, missedRepeats, skippedDays, type Plan, type Repeat, type Task } from './planner.ts'
+import { dayStart, isFinished, isSkippedOnce, missedRepeats, starredFirst, skippedDays, type Plan, type Repeat, type Task } from './planner.ts'
 
 const two = (value: number) => String(value).padStart(2, '0')
 /** Local date and time in a form that sorts and that Excel understands. */
@@ -70,7 +70,7 @@ export function planHtml(plan: Pick<Plan, 'tasks' | 'notes'>, photos: Record<str
   const anytime = withDays(plan.tasks, now).filter((task) => task.workAt === null)
   const done = plan.tasks.filter(isFinished).length
   const count = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's')
-  const notes = [...plan.notes].sort((a, b) => b.updatedAt - a.updatedAt).map((note) => {
+  const notes = starredFirst([...plan.notes].sort((a, b) => b.updatedAt - a.updatedAt)).map((note) => {
     const sounds = (note.attachments ?? []).filter((item) => item.kind === 'audio').length
     return '<div class="note"><div class="name">' + safe(note.title || 'Untitled') + '</div><div class="sub">' + longDay(note.updatedAt) + '</div><div>' + safe(note.body) + '</div>'
       + (note.attachments ?? []).flatMap((item) => photos[item.id] ? ['<img src="' + photos[item.id] + '">'] : []).join('')

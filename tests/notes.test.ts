@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { completeInList, emptyPlan, linkableTasks, linkNotes, notesOf, noteTasks, revisionTasks, withTasks, type Note, type Task } from '../src/domain/planner.ts'
+import { completeInList, emptyPlan, linkableTasks, linkNotes, notesOf, noteTasks, revisionTasks, starNote, starredFirst, withTasks, type Note, type Task } from '../src/domain/planner.ts'
 import { mergeValues, readValue } from '../src/domain/sync.ts'
 
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
@@ -45,4 +45,16 @@ test('a repeating task is offered once, finished tasks only in a search', () => 
   const tasks = completeInList([any, later, daily, done, task(5, 'Sleep', { workAt: at(23, 22) })], daily.id, at(23, 10))
   assert.deepEqual(linkableTasks(tasks, false).map((item) => item.title), ['Gym', 'Later', 'Any'])
   assert.deepEqual(linkableTasks(tasks, true).map((item) => item.title), ['Gym', 'Later', 'Any', 'Done one'])
+})
+test('starred notes come first, in their own order, and the star survives sync', () => {
+  const list = [note(50, 'A'), starNote(note(51, 'B'), true), note(52, 'C'), starNote(note(53, 'D'), true)]
+  assert.deepEqual(starredFirst(list).map((item) => item.title), ['B', 'D', 'A', 'C'])
+  assert.deepEqual(readValue('note', id(51), list[1]), list[1])
+  assert.deepEqual(starNote(list[1], false), note(51, 'B'))
+  assert.equal(readValue('note', id(51), { ...list[1], starred: 'yes' }), undefined)
+  // A star given on one device and text written on another both stay.
+  const base = withTasks(note(50, 'A'), [id(1)])
+  assert.deepEqual(mergeValues('note', id(50), base, { ...base, body: 'New' }, starNote(base, true)), { ...note(50, 'A'), body: 'New', starred: true, taskId: id(1) })
+  const plan = { ...emptyPlan, tasks: [task(1, 'CSAT')], notes: [withTasks(note(60, 'New one'), [id(1)]), starNote(withTasks(note(50, 'Old star'), [id(1)]), true)] }
+  assert.deepEqual(notesOf(plan, plan.tasks[0]).map((item) => item.title), ['Old star', 'New one'])
 })
