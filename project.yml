@@ -1,0 +1,23 @@
+name: Isl
+options: {bundleIdPrefix: test.isl, deploymentTarget: {iOS: "17.0"}}
+settings: {base: {CODE_SIGNING_ALLOWED: "NO", SWIFT_VERSION: "5.0", GENERATE_INFOPLIST_FILE: "NO", MARKETING_VERSION: "1", CURRENT_PROJECT_VERSION: "1"}}
+targets:
+  Isl:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    info: {path: App/Info.plist, properties: {NSSupportsLiveActivities: true, UILaunchScreen: {}}}
+    dependencies: [{target: IslW}]
+  IslW:
+    type: app-extension
+    platform: iOS
+    sources: [W, Shared]
+    info: {path: W/Info.plist, properties: {NSExtension: {NSExtensionPointIdentifier: com.apple.widgetkit-extension}}}
+  IslUI:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UI]
+    settings: {base: {GENERATE_INFOPLIST_FILE: "YES"}}
+    dependencies: [{target: Isl}]
+schemes:
+  Isl: {build: {targets: {Isl: all, IslUI: [test]}}, test: {targets: [IslUI]}}

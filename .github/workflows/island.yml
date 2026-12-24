@@ -1,0 +1,27 @@
+name: Island timer test (simulator only)
+on: push
+permissions: {contents: write}
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          which xcodegen || brew install xcodegen
+          xcodegen
+          xcrun simctl list devices available | grep -E "^--|Pro" | tee out.txt
+          U=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}"); echo "U=$U" >> $GITHUB_ENV
+          xcrun simctl boot $U; xcrun simctl bootstatus $U
+      - run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Isl.xcodeproj -scheme Isl -destination "id=$U" -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- 2>&1 | grep -E "error|warning: |SUCC|FAIL" | tee build.txt
+      - run: |
+          xcrun simctl io $U recordVideo --codec h264 --force island.mov & P=$!
+          sleep 2
+          xcodebuild test-without-building -project Isl.xcodeproj -scheme Isl -destination "id=$U" -derivedDataPath dd 2>&1 | tail -30 | tee test.txt || true
+          kill -INT $P; wait $P || true
+      - if: always()
+        run: |
+          git checkout --orphan r; git reset -q; mkdir -p res; mv out.txt build.txt test.txt island.mov res/ 2>/dev/null || true
+          git -c user.name=Claude -c user.email=noreply@anthropic.com add -f res && git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm results && git push -f origin HEAD:refs/heads/${GITHUB_REF_NAME}-results
