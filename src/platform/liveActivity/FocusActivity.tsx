@@ -1,7 +1,7 @@
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets'
 import { Button, HStack, Image, ProgressView, Rectangle, Spacer, Text, VStack } from '@expo/ui/swift-ui'
 import {
-  Animation, animation, background, buttonStyle, clipShape, contentTransition, font, foregroundStyle, frame, labelsHidden, lineLimit,
+  background, buttonStyle, clipShape, font, foregroundStyle, frame, labelsHidden, lineLimit,
   minimumScaleFactor, monospacedDigit, multilineTextAlignment, padding, resizable, shapes, tint,
 } from '@expo/ui/swift-ui/modifiers'
 
@@ -54,19 +54,17 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
   // iOS gives a ticking timer all the width it can find, so each one is sized to the digits it shows: 9:59, 59:59 or 1:59:59.
   const seconds = (endsAt - startsAt) / 1000
   const digits = props.paused ? props.remainingLabel.length : seconds > 36000 ? 8 : seconds > 3600 ? 7 : seconds >= 600 ? 5 : 4
-  // Odometer-style: iOS is asked to roll each digit as it changes. The countdown uses the plain timer style, the one iOS is known
-  // to roll; it would count up again after the end, so it rests at 0:00 once the activity is out of date.
+  // iOS changes a ticking timer in one step, whatever content transition is set (checked frame by frame on iOS 27): only a number that
+  // the app itself sends can roll, and a sleeping app can't send one every second. The interval timer matches the app's own countdown,
+  // stops at 0:00 by itself, and reads 24:-- on a dimmed Lock Screen, where the plain date timer turned into "24 minu…".
   const timer = (countsDown: boolean, size: number, color: string, alignment: 'center' | 'leading' | 'trailing') => {
     const mods = [font({ size, weight: countsDown ? 'bold' : 'medium', design: 'monospaced' }), monospacedDigit(), foregroundStyle(color),
-      multilineTextAlignment(alignment), lineLimit(1), minimumScaleFactor(0.6),
-      contentTransition('numericText', { countsDown }), animation(Animation.smooth({ duration: 0.4 }), props.endsAt),
-      frame({ width: Math.ceil(digits * size * 0.63) + 2, alignment })]
+      multilineTextAlignment(alignment), lineLimit(1), minimumScaleFactor(0.6), frame({ width: Math.ceil(digits * size * 0.63) + 2, alignment })]
     return props.paused ? <Text modifiers={mods}>{countsDown ? props.remainingLabel : props.elapsedLabel}</Text>
-      : countsDown ? onNext ? <Text timerInterval={range} countsDown modifiers={mods} /> : environment.isStale ? <Text modifiers={mods}>0:00</Text> : <Text date={range.upper} dateStyle="timer" modifiers={mods} />
-      : <Text timerInterval={range} countsDown={false} modifiers={mods} />
+      : <Text timerInterval={range} countsDown={countsDown} modifiers={mods} />
   }
   // The window is shaded like a drum: dark at the top and bottom edges, lighter across the middle.
-  const odometer = (size: number) => <HStack modifiers={[padding({ horizontal: 8, vertical: 2 }),
+  const clockWindow = (size: number) => <HStack modifiers={[padding({ horizontal: 8, vertical: 2 }),
     background({ type: 'linearGradient', colors: ['#0C0E14', '#2A2F40', '#0C0E14'], startPoint: { x: 0.5, y: 0 }, endPoint: { x: 0.5, y: 1 } },
       shapes.roundedRectangle({ cornerRadius: 9 }))]}>{timer(true, size, props.paused ? variant : ink, 'center')}</HStack>
 
@@ -83,7 +81,7 @@ const FocusActivity = (props: FocusActivityProps, environment: LiveActivityEnvir
       <Text modifiers={[font({ size: 13 }), foregroundStyle(variant), lineLimit(1)]}>{subtitle}</Text>
     </VStack>
     <Spacer minLength={8} />
-    {odometer(clockSize)}
+    {clockWindow(clockSize)}
   </HStack>
 
   // Time done, the bar iOS moves by itself, and when the session ends.
