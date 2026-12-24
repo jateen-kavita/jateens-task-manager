@@ -71,6 +71,7 @@ Ask me to revise is a switch on a task. Ticking such a task asks when to revise 
 
 - Starting late asks whether to count from the planned start or from now.
 - Breaks are optional. Focus is 5 to 240 minutes and a break 1 to 60. Breaks count inside the task's time, so it still ends on time, and a session never ends with a break.
+- The button on Now follows the timer: Pause while it runs, Resume while it is paused, and Open focus during a break or when time is up. Tapping the black bar always opens the focus screen.
 - A break can be skipped or made 5 minutes longer. The lengths can be changed while a session runs.
 - When the time is up, the screen offers Reschedule remaining work. **The swipe at the bottom is the only control on that screen that marks the task done.**
 - Only real focus time is recorded, not breaks.

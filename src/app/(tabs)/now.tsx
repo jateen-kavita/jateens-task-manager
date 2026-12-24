@@ -3,7 +3,7 @@ import { View } from 'react-native'
 import { router } from 'expo-router'
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons'
 import { dayStart, isFinished, isSleep, remainingMinutes, remainingSeconds, timeline, type Task } from '../../domain/planner'
-import { onBreak, sessionAt } from '../../domain/rounds'
+import { focusLeft, onBreak, sessionAt } from '../../domain/rounds'
 import { SyncNotice } from '../../features/SyncNotice'
 import { useStore } from '../../features/store'
 import { MissedCard } from '../../features/MissedPlanner'
@@ -20,7 +20,7 @@ function startsIn(at: number, now: number) {
 }
 
 export default function Now() {
-  const { plan, now, colors, setPlanning, startFocus, setDone, displayName } = useStore()
+  const { plan, now, colors, setPlanning, startFocus, setDone, togglePause, displayName } = useStore()
   const [tick, setTick] = useState(Date.now)
   const running = !!plan.session && plan.session.deadline !== null
   useEffect(() => {
@@ -34,6 +34,9 @@ export default function Now() {
   const next = upcoming[0]
   const doneToday = plan.tasks.filter((task) => isFinished(task) && !isSleep(task) && task.doneAt! >= dayStart(now)).sort((a, b) => b.doneAt! - a.doneAt!)
   const later = current || block ? upcoming.slice(0, 4) : upcoming.slice(1, 5)
+  // The button says what a tap does to the timer: pause it while it runs, resume it while it is paused. A break, and a timer that
+  // has run out, are dealt with on the focus screen.
+  const timer: TimerState = !focusTask || !session ? 'none' : session.deadline === null ? 'paused' : onBreak(session) || focusLeft(session, tick) === 0 ? 'open' : 'running'
   const start = (task: Task) => focusTask?.id === task.id ? router.push('/focus') : void startFocus(task)
 
   return <Screen tabbar>
@@ -57,7 +60,7 @@ export default function Now() {
       </View>
     </Press>}
 
-    {current ? <CurrentCard task={current} now={now} focused={focused} onStart={() => start(current)} onDone={() => void setDone(current, true)} />
+    {current ? <CurrentCard task={current} now={now} timer={focused ? timer : 'none'} onTimer={() => focused && (timer === 'running' || timer === 'paused') ? void togglePause() : start(current)} onDone={() => void setDone(current, true)} />
       : block ? <Card style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={[neu(colors).inset, styles.badge]}><MaterialCommunityIcons name="lock-clock" size={30} color={colors.primary} /></View>
@@ -131,8 +134,11 @@ export default function Now() {
   </Screen>
 }
 
+type TimerState = 'none' | 'running' | 'paused' | 'open'
+const timerButton = { none: ['play-arrow', 'Start focus'], running: ['pause', 'Pause'], paused: ['play-arrow', 'Resume'], open: ['timer', 'Open focus'] } as const
+
 /** The task happening now: its slot, time left in it, and the actions. */
-function CurrentCard({ task, now, focused, onStart, onDone }: { task: Task; now: number; focused: boolean; onStart: () => void; onDone: () => void }) {
+function CurrentCard({ task, now, timer, onTimer, onDone }: { task: Task; now: number; timer: TimerState; onTimer: () => void; onDone: () => void }) {
   const { colors } = useStore()
   const tint = useTint(task)
   const slot = task.workAt !== null && task.workAt <= now
@@ -145,14 +151,14 @@ function CurrentCard({ task, now, focused, onStart, onDone }: { task: Task; now:
         <T v="mono" color={colors.muted}>{slot ? clock(task.workAt!) + ' – ' + clock(end!) + ' · ' : ''}{minutesLabel(left)} left</T>
       </Press>
       <View style={[neu(colors).raised, styles.badge, { backgroundColor: tint.tile }]}>
-        <MaterialCommunityIcons name={focused ? 'timer-sand' : 'timer-outline'} size={32} color={tint.sign} />
+        <MaterialCommunityIcons name={timer !== 'none' ? 'timer-sand' : 'timer-outline'} size={32} color={tint.sign} />
       </View>
     </View>
     {slot && <ProgressBar value={(now - task.workAt!) / (task.minutes * 60_000) * 100} />}
     <TaskChips task={task} now={now} />
     <View style={{ flexDirection: 'row', gap: 10 }}>
       <SecondaryButton style={{ flex: 1 }} icon="check" tone="primary" label={task.repeat ? 'Done for now' : 'Mark done'} onPress={onDone} />
-      <PrimaryButton style={{ flex: 1 }} icon="play-arrow" label={focused ? 'Resume' : 'Start focus'} onPress={onStart} />
+      <PrimaryButton style={{ flex: 1 }} icon={timerButton[timer][0]} label={timerButton[timer][1]} onPress={onTimer} />
     </View>
   </Card>
 }
